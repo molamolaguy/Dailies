@@ -1,3 +1,18 @@
+# Dailies 1.11.1
+
+Reliable link, icon, and page checks for Cloudflare-protected games (such as **FE Guess**), occasional background link maintenance for the built-in **Popular Daily Games** list, and a clearer floating navigation dock. It installs over 1.11.0 and keeps everything, every setting included. If you're on 1.11.0, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Fixed link, icon & page checks on CDN-protected games.** Added an invisible Chromium `WebView` (`PageRenderer`) fallback to **Check links**, **Refresh icons** (including same-origin icon byte caching via `FaviconCache.put`), and **Check Game Pages for Changes → Check now**, plus explicit TLS SNI and browser navigation headers in `SafeHttp`, so sites like `fe-guess.com` that block plain `HttpURLConnection` requests with HTTP `403` verify and refresh cleanly.
+- **Background link maintenance for Popular Daily Games.** Scheduled a lightweight biweekly `WorkManager` pass (`CatalogLinkChecker`) on unmetered Wi-Fi with battery not low to check all 69 pre-suggested games in `KnownGames.CATALOG`, automatically adopting permanent (`301`/`308`) or cross-domain moves, healing `404` subpaths to working site roots, and hiding genuinely dead (`404`/`410`) sites while ignoring login/paywall redirects and `403` CDN walls.
+- **Clearer floating bottom navigation dock.** Reduced `.m4-floating-dock` backdrop blur by another 20% (`4.8px` → `3.84px`).
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.11.0
 
 Faster game preloading, distinct **Failed** vs. **Missed** outcome tracking, smarter duplicate game prevention across URLs and logged results, and more reliable automatic result capture & player polish. It installs over 1.10.3 and keeps everything, every setting included. If you're on 1.10.3, you can install it from **Settings → About → Check now**.
