@@ -34,10 +34,13 @@ object SafeHttp {
     class Response(
         val code: Int, val finalUrl: String, val contentType: String?, val body: ByteArray,
         /** Response headers, names lower-cased, first value of each (1.6.2). */
-        val headers: Map<String, String> = emptyMap()
+        val headers: Map<String, String> = emptyMap(),
+        /** True when there were no temporary (302/303/307) redirect hops along the chain. */
+        val allPermanentRedirects: Boolean = true
     )
 
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+    private val PERMANENT_REDIRECT_CODES = setOf(301, 308)
     private val SENSITIVE_HEADERS = setOf("cookie", "authorization", "proxy-authorization")
     private val LOCAL_TLDS = setOf(".localhost", ".local", ".internal", ".corp", ".lan", ".home", ".arpa")
 
@@ -58,6 +61,7 @@ object SafeHttp {
         var current = url
         val initialOrigin = originKey(runCatching { URL(url) }.getOrNull())
         var activeHeaders = headers
+        var allPermanent = true
         repeat(maxRedirects + 1) {
             val u = runCatching { URL(current) }.getOrNull() ?: return null
             val scheme = u.protocol.lowercase(Locale.US)
@@ -85,6 +89,7 @@ object SafeHttp {
                 }
                 val code = conn.responseCode
                 if (code in REDIRECT_CODES) {
+                    if (code !in PERMANENT_REDIRECT_CODES) allPermanent = false
                     val loc = conn.getHeaderField("Location")?.trim()?.replace(" ", "%20") ?: return null
                     val nextUrl = runCatching { URL(u, loc) }.getOrNull() ?: return null
                     val nextOrigin = originKey(nextUrl)
@@ -110,7 +115,7 @@ object SafeHttp {
                 conn.headerFields?.forEach { (k, v) -> if (k != null && !v.isNullOrEmpty()) hdrs[k.lowercase(Locale.US)] = v[0] }
                 // A body cut off at maxBytes isn't the whole file.
                 if (out.size() >= maxBytes) hdrs["x-dailies-truncated"] = "1"
-                return Response(code, current, conn.contentType, out.toByteArray(), hdrs)
+                return Response(code, current, conn.contentType, out.toByteArray(), hdrs, allPermanent)
             } catch (e: Exception) {
                 return null
             } finally {
@@ -214,13 +219,28 @@ object SafeHttp {
             return s
         }
 
+        private fun withSni(sock: Socket, host: String): Socket {
+            if (sock is javax.net.ssl.SSLSocket && host.isNotBlank() && !host.contains(':') &&
+                !Regex("^[0-9.]+$").matches(host)
+            ) {
+                runCatching {
+                    val params = sock.sslParameters
+                    if (params.serverNames.isNullOrEmpty()) {
+                        params.serverNames = listOf(javax.net.ssl.SNIHostName(host))
+                        sock.sslParameters = params
+                    }
+                }
+            }
+            return sock
+        }
+
         private fun connectPinned(port: Int, localAddr: InetAddress? = null, localPort: Int = 0): Socket {
             if (!isPublicAddress(pinned)) throw IOException("Refused connection to a non-public address")
             val raw = Socket()
             try {
                 if (localAddr != null) raw.bind(InetSocketAddress(localAddr, localPort))
                 raw.connect(InetSocketAddress(pinned, port), timeoutMs.coerceAtLeast(1))
-                return delegate.createSocket(raw, originalHost, port, true)
+                return withSni(delegate.createSocket(raw, originalHost, port, true), originalHost)
             } catch (e: Throwable) {
                 runCatching { raw.close() }
                 if (e is IOException) throw e
@@ -232,7 +252,8 @@ object SafeHttp {
         override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
         override fun createSocket(s: Socket, host: String?, port: Int, autoClose: Boolean): Socket {
             checked(s)
-            return delegate.createSocket(s, host ?: originalHost, port, autoClose)
+            val targetHost = host ?: originalHost
+            return withSni(delegate.createSocket(s, targetHost, port, autoClose), targetHost)
         }
         override fun createSocket(host: String?, port: Int): Socket = connectPinned(port)
         override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =

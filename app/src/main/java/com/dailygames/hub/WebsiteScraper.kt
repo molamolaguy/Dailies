@@ -338,7 +338,16 @@ object WebsiteScraper {
         // SafeHttp: public hosts only, every redirect hop checked, 10 s overall deadline, size cap.
         val resp = SafeHttp.get(
             normalizedUrl,
-            headers = mapOf("User-Agent" to USER_AGENT, "Accept" to "text/html,application/xhtml+xml"),
+            headers = mapOf(
+                "User-Agent" to USER_AGENT,
+                "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language" to "en-US,en;q=0.9",
+                "Upgrade-Insecure-Requests" to "1",
+                "Sec-Fetch-Dest" to "document",
+                "Sec-Fetch-Mode" to "navigate",
+                "Sec-Fetch-Site" to "none",
+                "Sec-Fetch-User" to "?1"
+            ),
             maxBytes = MAX_HTML_CHARS * 2,
             deadlineMs = 10_000
         )
@@ -388,8 +397,10 @@ object WebsiteScraper {
         } else {
             rawExtras
         }
+        val recoverableError = error == "bot_challenge" || error == "fetch_failed" ||
+            error == "http_401" || error == "http_403" || error == "http_429" || error == "http_503"
         // Where the rendered page ended up (a redirect the plain fetch didn't get to follow).
-        if (!renderedIsChallenge && (resp == null || error == "bot_challenge" || error == "http_403")) {
+        if (!renderedIsChallenge && (resp == null || recoverableError)) {
             renderedJson?.optString("url")?.takeIf { it.startsWith("http") }?.let { finalUrl = it; result.put("finalUrl", it) }
         }
 
@@ -399,7 +410,6 @@ object WebsiteScraper {
         val embeds = embeddedGameLinks(html, finalUrl, extras.frames)
         if (embeds.isNotEmpty()) result.put("embeds", JSONArray(embeds))
         result.put("rendered", renderedUseful)
-        val recoverableError = error == "bot_challenge" || error == "fetch_failed" || error == "http_403"
         if (error != null && !(renderedUseful && recoverableError)) {
             result.put("ok", false)
             result.put("error", error)

@@ -88,3 +88,31 @@ test('sameGame matches entry aliases and also-links while keeping sibling games 
   assert.equal(known.sameGame('https://octordle.com/', 'https://octordle.com/daily-sequence'), false);
 });
 
+test('applyLinkUpdates updates moved URLs, preserves old/new aliases, flags dead entries, and resets cleanly', () => {
+  const fe = known.CATALOG.find((e) => e.name === 'FE Guess');
+  const globle = known.CATALOG.find((e) => e.name === 'Globle');
+  assert.equal(known.entryKey(fe), 'fe-guess.com');
+  assert.equal(known.entryKey(globle), 'globle-game.com');
+
+  const applied = known.applyLinkUpdates({
+    checkedAt: 1700000000000,
+    updates: {
+      'fe-guess.com': { status: 'moved', url: 'https://feguess.example/daily' },
+      'sedecordle.com': { status: 'dead' }
+    }
+  });
+  assert.equal(applied, 2);
+  assert.equal(fe.url, 'https://feguess.example/daily');
+  assert.equal(known.find('https://feguess.example/daily').name, 'FE Guess');
+  assert.equal(known.find('https://fe-guess.com/').name, 'FE Guess');
+  assert.equal(known.sameGame('https://fe-guess.com/', 'https://feguess.example/daily'), true);
+  assert.equal(known.CATALOG.find((e) => e.name === 'Sedecordle').dead, true);
+
+  // Applying an empty updates map restores the original bundled catalog cleanly.
+  assert.equal(known.applyLinkUpdates({ updates: {} }), 0);
+  assert.equal(fe.url, undefined);
+  assert.equal(globle.url, 'https://globle-game.com/game');
+  assert.equal(known.CATALOG.find((e) => e.name === 'Sedecordle').dead, undefined);
+});
+
+

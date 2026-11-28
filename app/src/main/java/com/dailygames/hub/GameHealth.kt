@@ -22,6 +22,17 @@ import java.util.concurrent.TimeUnit
  */
 object GameHealth {
     private const val UA = "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+    private val BROWSER_HEADERS = mapOf(
+        "User-Agent" to UA,
+        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language" to "en-US,en;q=0.9",
+        "Upgrade-Insecure-Requests" to "1",
+        "Sec-Fetch-Dest" to "document",
+        "Sec-Fetch-Mode" to "navigate",
+        "Sec-Fetch-Site" to "none",
+        "Sec-Fetch-User" to "?1"
+    )
+    private val DEAD_TITLE_RE = Regex("""^(?:404\b|410\b|page not found\b|not found\b|error 404\b)""", RegexOption.IGNORE_CASE)
 
     data class Game(val id: String, val url: String, val icon: String)
 
@@ -71,17 +82,35 @@ object GameHealth {
         return "ok" to null
     }
 
+    /**
+     * Pure: classifies a [PageRenderer] result when plain HTTP was blocked by a CDN (e.g. Cloudflare 403
+     * on `fe-guess.com` while the real Chromium WebView loads the game normally). Returns null if the
+     * rendered page is empty or is itself a bot challenge.
+     */
+    fun classifyRendered(originalUrl: String, rendered: JSONObject?): Pair<String, String?>? {
+        if (rendered == null) return null
+        val title = rendered.optString("title").trim()
+        val text = rendered.optString("text").trim()
+        if (WebsiteScraper.looksLikeBotChallenge(title) || WebsiteScraper.looksLikeBotChallenge(text)) return null
+        val metaCount = rendered.optJSONObject("meta")?.length() ?: 0
+        if (title.isEmpty() && text.length < 40 && metaCount == 0) return null
+        if (title.isNotEmpty() && DEAD_TITLE_RE.containsMatchIn(title)) return "dead" to null
+        val finalUrl = rendered.optString("url").takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            ?: originalUrl
+        return classify(originalUrl, 200, finalUrl, false)
+    }
+
     /** The site of a URL without leading "www." or "m.". */
     fun siteOf(url: String): String? = runCatching {
         URI(url).host?.lowercase(Locale.US)?.removePrefix("www.")?.removePrefix("m.")
     }.getOrNull()
 
-    fun checkLinks(json: String): String {
+    fun checkLinks(json: String, renderFallback: ((String) -> JSONObject?)? = null): String {
         val games = parseGames(json)
         val results = inParallel(games) { g ->
             val resp = SafeHttp.get(
                 g.url,
-                mapOf("User-Agent" to UA, "Accept" to "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language" to "en-US,en;q=0.9"),
+                BROWSER_HEADERS,
                 maxBytes = 64 * 1024,
                 deadlineMs = 12_000
             )
@@ -92,7 +121,23 @@ object GameHealth {
             JSONObject().put("id", g.id).put("status", status).put("code", resp?.code ?: 0).apply { if (moved != null) put("finalUrl", moved) }
         }
         val out = JSONArray()
-        results.forEachIndexed { i, r -> out.put(r ?: JSONObject().put("id", games[i].id).put("status", "unreachable").put("code", 0)) }
+        results.forEachIndexed { i, r ->
+            var item = r ?: JSONObject().put("id", games[i].id).put("status", "unreachable").put("code", 0)
+            val status = item.optString("status")
+            if (renderFallback != null && (status == "blocked" || status == "unreachable")) {
+                val rendered = runCatching { renderFallback(games[i].url) }.getOrNull()
+                val recovered = classifyRendered(games[i].url, rendered)
+                if (recovered != null) {
+                    val (newStatus, moved) = recovered
+                    item = JSONObject()
+                        .put("id", games[i].id)
+                        .put("status", newStatus)
+                        .put("code", if (newStatus == "dead") 404 else 200)
+                        .apply { if (moved != null) put("finalUrl", moved) }
+                }
+            }
+            out.put(item)
+        }
         return out.toString()
     }
 
@@ -108,6 +153,26 @@ object GameHealth {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         return maxOf(0, minOf(opts.outWidth, opts.outHeight))
+    }
+
+    /** Decodes a `data:<mime>;base64,<payload>` string from [PageRenderer]'s `iconData`. */
+    fun decodeIconDataUrl(
+        dataUrl: String,
+        b64Decode: (String) -> ByteArray = { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+    ): Pair<ByteArray, String>? {
+        if (!dataUrl.startsWith("data:", ignoreCase = true)) return null
+        val comma = dataUrl.indexOf(',')
+        if (comma <= 5) return null
+        val header = dataUrl.substring(5, comma)
+        if (!header.contains(";base64", ignoreCase = true)) return null
+        val rawMime = header.substringBefore(';').trim().lowercase(Locale.US)
+        val bytes = runCatching { b64Decode(dataUrl.substring(comma + 1).trim()) }.getOrNull()
+            ?: return null
+        if (bytes.isEmpty()) return null
+        val mime = if (rawMime.startsWith("image/")) rawMime else FaviconCache.sniffMime(bytes)
+        if (!mime.startsWith("image/")) return null
+        if (mime.contains("svg") && !FaviconCache.isSafeSvg(bytes)) return null
+        return bytes to mime
     }
 
     /** Pure: the best candidate, if it beats the current icon's size. */
@@ -127,18 +192,56 @@ object GameHealth {
         "$scheme://$host$portPart"
     }.getOrNull()
 
-    fun refreshIcons(json: String, cache: FaviconCache?): String {
+    /** Caches `iconData` from [PageRenderer] into [cache] if present and returns `(url, width)`. */
+    fun cacheRenderedIcon(
+        rendered: JSONObject?,
+        cache: FaviconCache?,
+        b64Decode: (String) -> ByteArray = { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+    ): Pair<String, Int>? {
+        val iconObj = rendered?.optJSONObject("iconData") ?: return null
+        val url = iconObj.optString("url").trim()
+        if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return null
+        val (bytes, mime) = decodeIconDataUrl(iconObj.optString("dataUrl"), b64Decode) ?: return null
+        val w = iconWidth(bytes, mime)
+        if (w <= 0) return null
+        cache?.put(url, bytes, mime)
+        return url to w
+    }
+
+    fun refreshIcons(
+        json: String,
+        cache: FaviconCache?,
+        renderFallback: ((String) -> JSONObject?)? = null
+    ): String {
         val games = parseGames(json)
         val results = inParallel(games) { g ->
-            val width = { url: String -> FaviconCache.download(url)?.let { (b, m) -> iconWidth(b, m) } ?: 0 }
+            val width = { url: String ->
+                val cachedIcon = cache?.takeIf { it.isCached(url) }?.load(url)
+                if (cachedIcon != null) iconWidth(cachedIcon.bytes, cachedIcon.mimeType)
+                else FaviconCache.download(url)?.let { (b, m) -> iconWidth(b, m) } ?: 0
+            }
             val isS2 = isGoogleS2Fallback(g.icon)
             val current = if (g.icon.startsWith("http", true) && !isS2) width(g.icon) else 0
-            val scraped = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false).optJSONObject("parsed")?.optString("faviconUrl") }.getOrNull().orEmpty()
+            var scrapeRes = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false) }.getOrNull()
+            var renderedIconPair: Pair<String, Int>? = null
+            if (renderFallback != null && (scrapeRes == null || !scrapeRes.optBoolean("ok", false))) {
+                val rendered = runCatching { renderFallback(g.url) }.getOrNull()
+                if (rendered != null) {
+                    renderedIconPair = cacheRenderedIcon(rendered, cache)
+                    scrapeRes = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false) { rendered } }.getOrNull() ?: scrapeRes
+                }
+            }
+            val scraped = scrapeRes?.optJSONObject("parsed")?.optString("faviconUrl").orEmpty()
             val origin = originOf(g.url)
-            val candidates = listOfNotNull(
+            val candidateUrls = listOfNotNull(
+                renderedIconPair?.first,
                 scraped.takeIf { it.startsWith("http", true) && !isGoogleS2Fallback(it) },
                 origin?.let { "$it/apple-touch-icon.png" }
-            ).distinct().filter { it != g.icon }.map { it to width(it) }
+            ).distinct().filter { it != g.icon }
+            val candidates = candidateUrls.map { u ->
+                val w = if (renderedIconPair?.first == u) renderedIconPair.second else width(u)
+                u to w
+            }
             val better = pickBetter(current, candidates)
             // Same address but the cached copy may be an old, smaller one: fetch it again next time.
             if (better == null && current > 0) cache?.forget(g.icon)
