@@ -363,34 +363,36 @@ class HubSmokeTest {
             while (!server.isClosed) {
                 val client = runCatching { server.accept() }.getOrNull() ?: break
                 Thread {
-                    client.use { sock ->
-                        sock.soTimeout = 3000
-                        val reader = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-                        val reqLine = runCatching { reader.readLine() }.getOrNull().orEmpty()
-                        while (runCatching { reader.readLine() }.getOrNull()?.isNotEmpty() == true) {
-                            // drain headers
+                    runCatching {
+                        client.use { sock ->
+                            sock.soTimeout = 3000
+                            val reader = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                            val reqLine = runCatching { reader.readLine() }.getOrNull().orEmpty()
+                            while (runCatching { reader.readLine() }.getOrNull()?.isNotEmpty() == true) {
+                                // drain headers
+                            }
+                            val n = hits.incrementAndGet()
+                            val out = sock.getOutputStream()
+                            if (n == 1) {
+                                // First hit (SafeHttp.get): simulate Cloudflare 403 block.
+                                val body = "<html><title>Just a moment...</title></html>".toByteArray()
+                                val head = "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(body)
+                            } else if (reqLine.contains("favicon") || reqLine.contains("apple-touch-icon")) {
+                                val svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='#cba854'/></svg>".toByteArray()
+                                val head = "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nContent-Length: ${svg.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(svg)
+                            } else {
+                                // Subsequent hit (PageRenderer WebView): real game page loads normally.
+                                val body = "<!doctype html><html><head><title>FE Guess</title></head><body>Guess today's Fire Emblem character in 8 tries.</body></html>".toByteArray()
+                                val head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(body)
+                            }
+                            out.flush()
                         }
-                        val n = hits.incrementAndGet()
-                        val out = sock.getOutputStream()
-                        if (n == 1) {
-                            // First hit (SafeHttp.get): simulate Cloudflare 403 block.
-                            val body = "<html><title>Just a moment...</title></html>".toByteArray()
-                            val head = "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-                            out.write(head.toByteArray(Charsets.ISO_8859_1))
-                            out.write(body)
-                        } else if (reqLine.contains("favicon") || reqLine.contains("apple-touch-icon")) {
-                            val svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='#cba854'/></svg>".toByteArray()
-                            val head = "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nContent-Length: ${svg.size}\r\nConnection: close\r\n\r\n"
-                            out.write(head.toByteArray(Charsets.ISO_8859_1))
-                            out.write(svg)
-                        } else {
-                            // Subsequent hit (PageRenderer WebView): real game page loads normally.
-                            val body = "<!doctype html><html><head><title>FE Guess</title></head><body>Guess today's Fire Emblem character in 8 tries.</body></html>".toByteArray()
-                            val head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-                            out.write(head.toByteArray(Charsets.ISO_8859_1))
-                            out.write(body)
-                        }
-                        out.flush()
                     }
                 }.start()
             }
