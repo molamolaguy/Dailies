@@ -66,6 +66,21 @@ class FaviconCache(
 
     fun isCached(sourceUrl: String): Boolean = isFetchable(sourceUrl) && dataFile(keyFor(sourceUrl)).exists()
 
+    /** Stores validated icon bytes directly into the cache (e.g. fetched via [PageRenderer] on CDN-walled sites). */
+    fun put(sourceUrl: String, bytes: ByteArray, rawMime: String): Boolean {
+        if (!isFetchable(sourceUrl) || bytes.isEmpty() || bytes.size > MAX_BYTES) return false
+        val declared = rawMime.substringBefore(';').trim().lowercase(Locale.US)
+        val mime = if (declared.startsWith("image/")) declared else sniffMime(bytes)
+        if (!mime.startsWith("image/")) return false
+        if (mime.contains("svg") && !isSafeSvg(bytes)) return false
+        val key = keyFor(sourceUrl)
+        synchronized(locks[(key.hashCode() and 0x7fffffff) % locks.size]) {
+            failures.remove(key)
+            save(key, bytes, mime)
+        }
+        return true
+    }
+
     private fun fetchAndStore(sourceUrl: String, key: String): Icon? {
         val fetched = runCatching { fetcher(sourceUrl) }.getOrNull() ?: return null
         val (bytes, rawMime) = fetched
@@ -146,6 +161,8 @@ class FaviconCache(
 
     companion object {
         const val INTERCEPT_HOST = "favicon.dailes.invalid"
+        private const val ICON_UA =
+            "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
         private const val MAX_BYTES = 512 * 1024
         private const val MAX_CACHE_BYTES = 20L * 1024 * 1024
         private const val MAX_AGE_MS = 30L * 24 * 3600 * 1000
@@ -166,7 +183,11 @@ class FaviconCache(
         fun download(url: String): Pair<ByteArray, String>? {
             val resp = SafeHttp.get(
                 url,
-                headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) Dailies/1.0", "Accept" to "image/*"),
+                headers = mapOf(
+                    "User-Agent" to ICON_UA,
+                    "Accept" to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                    "Accept-Language" to "en-US,en;q=0.9"
+                ),
                 maxBytes = MAX_BYTES + 1,
                 deadlineMs = 5000
             ) ?: return null

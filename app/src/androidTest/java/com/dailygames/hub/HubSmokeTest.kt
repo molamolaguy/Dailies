@@ -354,5 +354,83 @@ class HubSmokeTest {
             s.js("state.games=[]; state.historyLogs=[]; saveState(); flushSyncNativeNow(); 'ok'")
         }
     }
+
+    @Test
+    fun checkLinksRecoversBlockedPageViaPageRendererInHub() {
+        val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val hits = java.util.concurrent.atomic.AtomicInteger(0)
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val client = runCatching { server.accept() }.getOrNull() ?: break
+                Thread {
+                    runCatching {
+                        client.use { sock ->
+                            sock.soTimeout = 3000
+                            val reader = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                            val reqLine = runCatching { reader.readLine() }.getOrNull().orEmpty()
+                            while (runCatching { reader.readLine() }.getOrNull()?.isNotEmpty() == true) {
+                                // drain headers
+                            }
+                            val n = hits.incrementAndGet()
+                            val out = sock.getOutputStream()
+                            if (n == 1) {
+                                // First hit (SafeHttp.get): simulate Cloudflare 403 block.
+                                val body = "<html><title>Just a moment...</title></html>".toByteArray()
+                                val head = "HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(body)
+                            } else if (reqLine.contains("favicon") || reqLine.contains("apple-touch-icon")) {
+                                val svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='28' fill='#cba854'/></svg>".toByteArray()
+                                val head = "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nContent-Length: ${svg.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(svg)
+                            } else {
+                                // Subsequent hit (PageRenderer WebView): real game page loads normally.
+                                val body = "<!doctype html><html><head><title>FE Guess</title></head><body>Guess today's Fire Emblem character in 8 tries.</body></html>".toByteArray()
+                                val head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                                out.write(head.toByteArray(Charsets.ISO_8859_1))
+                                out.write(body)
+                            }
+                            out.flush()
+                        }
+                    }
+                }.start()
+            }
+        }.apply { isDaemon = true; start() }
+
+        val prevAllow = SafeHttp.allowPrivateHostsForTests
+        SafeHttp.allowPrivateHostsForTests = true
+        try {
+            val url = "http://127.0.0.1:${server.localPort}/"
+            ActivityScenario.launch(HubActivity::class.java).use { s ->
+                s.waitForJs("String(typeof window.AndroidBridge === 'object' && typeof startLinkCheck === 'function')", "\"true\"")
+                s.js(
+                    "window.__linkCheckOut = '';" +
+                        "const origCb = window.onLinksChecked;" +
+                        "window.onLinksChecked = function(id, json) { window.__linkCheckOut = json; origCb(id, json); };" +
+                        "state.games = [{id:'fe-guess',name:'FE Guess',url:${org.json.JSONObject.quote(url)},resetTime:'00:00',resetZone:'utc',status:'ready',streak:0,notifyEnabled:false,dayHistory:{}}];" +
+                        "openGameHealth(); startLinkCheck(); 'ok'"
+                )
+                val end = System.currentTimeMillis() + 15_000
+                var outJson = ""
+                while (System.currentTimeMillis() < end) {
+                    val raw = s.js("window.__linkCheckOut")
+                    outJson = (org.json.JSONTokener(raw).nextValue() as? String).orEmpty()
+                    if (outJson.isNotEmpty()) break
+                    Thread.sleep(250)
+                }
+                assertTrue("checkLinks returned JSON", outJson.isNotEmpty())
+                val first = org.json.JSONArray(outJson).getJSONObject(0)
+                assertEquals("ok", first.getString("status"))
+                assertEquals(200, first.getInt("code"))
+                s.js("closeModal('modalGameHealth'); state.games=[]; saveState(); flushSyncNativeNow(); 'ok'")
+            }
+        } finally {
+            SafeHttp.allowPrivateHostsForTests = prevAllow
+            runCatching { server.close() }
+            serverThread.join(1000)
+        }
+    }
 }
+
 
