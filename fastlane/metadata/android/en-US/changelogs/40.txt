@@ -1,0 +1,3 @@
+- Fixed Check links, Refresh icons, and Check Game Pages for Changes on Cloudflare-protected games (such as FE Guess) via a rendered WebView fallback and cached icon prefetching.
+- Added an occasional background Wi-Fi check to keep pre-suggested Popular Daily Games links up to date.
+- Reduced bottom navigation bar backdrop blur by another 20%.

@@ -1,8 +1,8 @@
-# Dailies 1.11.0: How the App Works
+# Dailies 1.11.1: How the App Works
 
 - **App name**: Dailies
 - **Package ID**: `com.dailygames.hub`
-- **Version**: `1.11.0` (`versionCode = 39`)
+- **Version**: `1.11.1` (`versionCode = 40`)
 - **Android**: 7.0 (API 24) or newer; built for Android 17 (API 37)
 - **Layout target**: large phones such as the Pixel XL line (about 448 CSS px wide), checked down to 360 px
 - **License**: GPL-3.0 (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
@@ -703,5 +703,12 @@ Measured in the real WebView on the CI emulator (`SwipeTimingDeviceTest`, logcat
 - **Duplicate game & result detection (`hub-core.js`, `known-games.js`, `index.html`)**: canonicalized entry subpaths (`/game`, `/play`, `/daily`, `/today`), wired cross-domain `KnownGames.sameGame` aliases across all add/import/restore flows while preserving multi-game portals, and added `shareResultSignature` / `findDuplicateByResult` (`#modalDuplicateGame`) to offer merging or keeping games separate when logged results match.
 - **Auto-logger & quiet player re-entry (`share-hook.js`, `GameActivity`, `GameStore`, `HubActivity`)**: added unclipped below-the-fold button probing (`pressableBelowFold`), debounced `scroll` scanning, split-node completion header matching, `Today's guesses` stat-pair recognition, and `disabled`/container opacity transition watching for Globle and Krillion; re-entering a Completed-with-result or Failed game hides the player's `Log` pill, disables the auto-logger/clipboard listener, and skips `#returnPrompt` on exit.
 - **Toast stack, scraper & debug build polish (`WebsiteScraper`, `index.html`, `app.css`, `app/build.gradle.kts`)**: stacked multiple simultaneous toasts into a skewed card deck with independent `4500ms` timers, exempted passive Cloudflare JSD scripts on `200 OK` pages (`fe-guess.com`) from bot-challenge errors, and added `.debug` (`Dailies Debug`) side-by-side debug APK configuration.
+
+## 46. New in 1.11.1
+
+- **CDN-blocked link, icon & recheck fallback (`GameHealth`, `PageRenderer`, `HubActivity`, `FaviconCache`, `SafeHttp`)**: wired invisible `PageRenderer` fallback (`renderPageBlocking`) into `GameHealth.checkLinks`, `GameHealth.refreshIcons` (with same-origin icon byte prefetching into `FaviconCache.put`), and `HubActivity.recheckGamesNow` whenever plain `SafeHttp` receives HTTP `403` / blocked responses (such as `fe-guess.com`), alongside explicit `SNIHostName` on pinned TLS sockets and standard browser navigation headers.
+- **Occasional background Popular Games link maintenance (`CatalogLinkChecker`, `known-games.js`, `index.html`)**: added a biweekly `WorkManager` pass on unmetered Wi-Fi + battery not low that checks all bundled `KnownGames.CATALOG` entries, adopting permanent (`301`/`308`) or cross-domain moves, healing subpath `404`s to working site roots, and flagging genuinely dead (`404`/`410`) sites via `KnownGames.applyLinkUpdates`.
+- **Navigation dock blur polish (`app.css`)**: reduced `.m4-floating-dock` backdrop blur by another 20% (`4.8px` → `3.84px`).
+
 
 
