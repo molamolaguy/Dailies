@@ -74,12 +74,41 @@ class HubActivity : ComponentActivity() {
     private val faviconCacheDelegate = lazy { FaviconCache(File(filesDir, "favicons")) }
     private val faviconCache by faviconCacheDelegate
     private var pageRenderer: PageRenderer? = null
+    private val renderLock = Any()
     private var gamePrewarmer: GamePrewarmer? = null
     private val pendingBackupFile = AtomicReference<File?>(null)
     private val pendingCsvFile = AtomicReference<File?>(null)
 
     private fun prewarmer(): GamePrewarmer =
         gamePrewarmer ?: GamePrewarmer(scaffoldRoot).also { gamePrewarmer = it }
+
+    /**
+     * Renders [rawUrl] in an invisible [PageRenderer] WebView on the main thread when plain HTTP is
+     * blocked by a CDN (such as Cloudflare 403 on `fe-guess.com`), serializing renders one at a time.
+     */
+    private fun renderPageBlocking(rawUrl: String, timeoutMs: Long = RENDER_TIMEOUT_MS): JSONObject? = synchronized(renderLock) {
+        if (isFinishing || isDestroyed) return null
+        val url = WebsiteScraper.normalizeUrl(rawUrl)
+        val target = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val web = target.scheme?.lowercase(Locale.US).let { it == "http" || it == "https" }
+        if (!web || !SafeHttp.isAllowedForScrape(url)) return null
+        val done = java.util.concurrent.CountDownLatch(1)
+        var renderedJson: JSONObject? = null
+        runOnUiThread {
+            if (isFinishing || isDestroyed || !::scaffoldRoot.isInitialized) {
+                done.countDown()
+                return@runOnUiThread
+            }
+            val renderer = pageRenderer ?: PageRenderer(scaffoldRoot).also { pageRenderer = it }
+            renderer.render(url, timeoutMs) { json ->
+                renderedJson = json
+                done.countDown()
+            }
+        }
+        runCatching { done.await(timeoutMs + 2_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        renderedJson?.let { runCatching { GameHealth.cacheRenderedIcon(it, faviconCache) } }
+        renderedJson
+    }
 
     private class BackupTooLargeException : Exception()
 
@@ -201,6 +230,7 @@ class HubActivity : ComponentActivity() {
             runCatching { DailyRefreshWorker.refreshAndSchedule(appCtx) }
             runCatching { AutoBackup.schedule(appCtx) }
             runCatching { GameRecheck.schedule(appCtx) }
+            runCatching { CatalogLinkChecker.schedule(appCtx) }
         }.start()
 
         // Edge-to-edge: draw behind the status & navigation bars.
@@ -1300,10 +1330,25 @@ class HubActivity : ComponentActivity() {
         fun recheckGamesNow() {
             val appCtx = applicationContext
             Thread {
-                val n = runCatching { GameRecheck.run(appCtx, force = true) }.getOrDefault(-1)
+                val n = runCatching {
+                    GameRecheck.run(appCtx, force = true, scrape = { url ->
+                        val plain = WebsiteScraper.fetchAndScrape(url, maxScriptUrls = 1, maxScriptBytes = 512 * 1024)
+                        if (plain.optBoolean("ok", false)) {
+                            plain
+                        } else {
+                            WebsiteScraper.fetchAndScrape(url, maxScriptUrls = 1, maxScriptBytes = 512 * 1024) {
+                                renderPageBlocking(url)
+                            }
+                        }
+                    })
+                }.getOrDefault(-1)
                 runOnUiThread { if (!isFinishing && !isDestroyed) runJs("window.onRecheckDone && window.onRecheckDone($n)") }
             }.start()
         }
+
+        /** Background link check results for the built-in Popular Daily Games catalogue, or "". */
+        @JavascriptInterface
+        fun getCatalogLinkUpdates(): String = CatalogLinkChecker.readJson(applicationContext)
 
         /** A game was logged (or removed): its preloaded files aren't needed any more. */
         @JavascriptInterface
@@ -1476,7 +1521,7 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun checkLinks(requestId: Int, gamesJson: String) {
             Thread {
-                val json = GameHealth.checkLinks(gamesJson)
+                val json = GameHealth.checkLinks(gamesJson) { url -> renderPageBlocking(url) }
                 runOnUiThread { if (!isFinishing && !isDestroyed) runJs("window.onLinksChecked && window.onLinksChecked($requestId, ${jsQuote(json)})") }
             }.start()
         }
@@ -1485,7 +1530,7 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun refreshIcons(requestId: Int, gamesJson: String) {
             Thread {
-                val json = GameHealth.refreshIcons(gamesJson, faviconCache)
+                val json = GameHealth.refreshIcons(gamesJson, faviconCache) { url -> renderPageBlocking(url) }
                 runOnUiThread { if (!isFinishing && !isDestroyed) runJs("window.onIconsRefreshed && window.onIconsRefreshed($requestId, ${jsQuote(json)})") }
             }.start()
         }
@@ -1535,6 +1580,7 @@ class HubActivity : ComponentActivity() {
                     }
                     val res = WebsiteScraper.fetchAndScrape(rawUrl) {
                         runCatching { renderDone.await(RENDER_TIMEOUT_MS + 2_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                        renderedJson?.let { runCatching { GameHealth.cacheRenderedIcon(it, faviconCache) } }
                         renderedJson
                     }
                     res.put("requestId", requestId)
@@ -1576,6 +1622,17 @@ class HubActivity : ComponentActivity() {
             val a = current?.get() ?: return
             val json = JSONObject().put("state", state).put("percent", percent).put("message", message ?: "").toString()
             a.runOnUiThread { a.runJs("window.onUpdateStatus && window.onUpdateStatus(${a.jsSafeJson(json)})") }
+        }
+
+        /** Pushes fresh popular-game link check overrides to the live hub page if open. */
+        fun notifyCatalogLinksUpdated(json: String) {
+            val a = current?.get() ?: return
+            if (a.isFinishing || a.isDestroyed) return
+            a.runOnUiThread {
+                if (!a.isFinishing && !a.isDestroyed) {
+                    a.runJs("window.onCatalogLinksUpdated && window.onCatalogLinksUpdated(${a.jsSafeJson(json)})")
+                }
+            }
         }
 
         private const val ASSET_PREFIX = "file:///android_asset/"

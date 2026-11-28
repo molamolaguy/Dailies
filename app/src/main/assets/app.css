@@ -1974,7 +1974,7 @@ html:not(.web) .web-only { display: none !important; }
   background: linear-gradient(rgba(255, 255, 255, var(--nav-sheen)), rgba(255, 255, 255, calc(var(--nav-sheen) * 0.35))),
               color-mix(in srgb, var(--md-container-low) var(--nav-alpha), transparent) !important;
   border-color: rgba(255, 255, 255, var(--nav-edge)) !important;
-  -webkit-backdrop-filter: blur(4.8px) saturate(var(--nav-sat)); backdrop-filter: blur(4.8px) saturate(var(--nav-sat));
+  -webkit-backdrop-filter: blur(3.84px) saturate(var(--nav-sat)); backdrop-filter: blur(3.84px) saturate(var(--nav-sat));
 }
 [data-amoled="true"] .m4-floating-dock {
   background: rgba(0, 0, 0, 0.78);

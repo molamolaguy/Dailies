@@ -3832,11 +3832,34 @@
 
     // ---- Popular games picker (known-games.js) ----
     const catalogUrl = (e) => e.url || `https://${e.host}${e.path || '/'}`;
+    function applyCatalogUpdatesPayload(raw) {
+      if (typeof KnownGames === 'undefined' || typeof KnownGames.applyLinkUpdates !== 'function') return;
+      try {
+        const parsed = typeof raw === 'string' ? (raw.trim() ? JSON.parse(raw) : null) : raw;
+        if (!parsed || typeof parsed !== 'object') return;
+        KnownGames.applyLinkUpdates(parsed);
+      } catch (e) {}
+    }
+    function loadCatalogLinkUpdates() {
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.getCatalogLinkUpdates === 'function') {
+          const raw = window.AndroidBridge.getCatalogLinkUpdates();
+          if (raw) applyCatalogUpdatesPayload(raw);
+        }
+      } catch (e) {}
+    }
+    window.onCatalogLinksUpdated = function (payload) {
+      applyCatalogUpdatesPayload(payload);
+      if (isModalOpen('modalBrowseGames')) renderBrowseGames();
+    };
     function renderBrowseGames() {
       const list = document.getElementById('browseGamesList');
       if (!list) return;
       const q = String((document.getElementById('browseGamesSearch') || {}).value || '').trim().toLowerCase();
-      const entries = KnownGames.CATALOG.filter((e) => !q || `${e.name} ${e.host} ${e.category} ${e.desc}`.toLowerCase().includes(q));
+      const entries = KnownGames.CATALOG.filter((e) => {
+        if (!q) return !e.dead;
+        return `${e.name} ${e.host} ${e.category} ${e.desc}`.toLowerCase().includes(q);
+      });
       const groups = new Map();
       entries.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
         if (!groups.has(e.category)) groups.set(e.category, []);
@@ -3848,10 +3871,12 @@
         ${items.map((e) => {
           const url = catalogUrl(e);
           const added = Boolean(findGameByUrl(url));
-          return `<button type="button" class="browse-row" data-browse-url="${escapeHtml(url)}"${added ? ' disabled' : ''}>
+          const unavailable = Boolean(e.dead) && !added;
+          const badge = added ? 'Added' : (unavailable ? 'Offline' : 'Add');
+          return `<button type="button" class="browse-row" data-browse-url="${escapeHtml(url)}"${(added || unavailable) ? ' disabled' : ''}>
             <span class="browse-icon">${renderGameIconHtml(getDefaultFaviconUrl(url), e.name, 'w-5 h-5')}</span>
             <span class="browse-text"><span class="browse-name">${escapeHtml(e.name)}</span><span class="browse-desc">${escapeHtml(e.desc)}</span></span>
-            <span class="browse-add">${added ? 'Added' : 'Add'}</span>
+            <span class="browse-add">${badge}</span>
           </button>`;
         }).join('')}`).join('');
     }
@@ -9065,6 +9090,7 @@
       maybeShowWhatsNew();
       // What the weekly check of the game pages found, once the hub has settled (1.8.5).
       setTimeout(() => whenIdle(() => maybeShowRecheck(false), 3000), 3500);
+      setTimeout(() => whenIdle(loadCatalogLinkUpdates, 3000), 1500);
       // Draw Streaks & Log and Settings ahead while idle, so the first swipe to them doesn't (1.8.4).
       queueTabPrerender();
       setTimeout(() => whenIdle(checkAllResetSuggestions, 3000), 2500);
