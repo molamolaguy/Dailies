@@ -60,5 +60,87 @@ class GameHealthTest {
         assertEquals(0, GameHealth.iconWidth("<html><body>404</body></html>".toByteArray(), "image/svg+xml"))
         assertEquals(0, GameHealth.iconWidth("<svg><script>alert(1)</script></svg>".toByteArray(), "image/svg+xml"))
     }
+
+    @Test
+    fun classifyRenderedRecoversCloudflareBlockedGameAndDetectsMovesOrChallenges() {
+        val feUrl = "https://fe-guess.com/"
+        val validRendered = org.json.JSONObject()
+            .put("title", "FE Guess — Daily Fire Emblem Character")
+            .put("url", "https://fe-guess.com/")
+            .put("text", "Guess today's Fire Emblem character in 8 tries.")
+        assertEquals("ok" to null, GameHealth.classifyRendered(feUrl, validRendered))
+
+        val movedRendered = org.json.JSONObject()
+            .put("title", "FE Guess")
+            .put("url", "https://feguess.gg/play")
+            .put("text", "Guess today's Fire Emblem character in 8 tries.")
+        assertEquals("moved" to "https://feguess.gg/play", GameHealth.classifyRendered(feUrl, movedRendered))
+
+        val challengeRendered = org.json.JSONObject()
+            .put("title", "Just a moment...")
+            .put("url", feUrl)
+            .put("text", "Verify you are human by completing the action below.")
+        assertNull(GameHealth.classifyRendered(feUrl, challengeRendered))
+
+        val deadRendered = org.json.JSONObject()
+            .put("title", "404 Page Not Found")
+            .put("url", feUrl)
+            .put("text", "Sorry, nothing is here.")
+        assertEquals("dead" to null, GameHealth.classifyRendered(feUrl, deadRendered))
+    }
+
+    @Test
+    fun checkLinksUsesRenderFallbackWhenPlainHttpGets403() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/blocked") { ex ->
+            val body = "<html><title>Just a moment...</title></html>".toByteArray()
+            ex.responseHeaders.add("Server", "cloudflare")
+            ex.sendResponseHeaders(403, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        val prevAllow = SafeHttp.allowPrivateHostsForTests
+        SafeHttp.allowPrivateHostsForTests = true
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/blocked"
+            val gamesJson = org.json.JSONArray()
+                .put(org.json.JSONObject().put("id", "fe").put("url", url).put("icon", ""))
+                .toString()
+
+            // Without fallback: 403 is classified as "blocked".
+            val withoutFallback = org.json.JSONArray(GameHealth.checkLinks(gamesJson)).getJSONObject(0)
+            assertEquals("blocked", withoutFallback.getString("status"))
+            assertEquals(403, withoutFallback.getInt("code"))
+
+            // With PageRenderer fallback: recovers cleanly to "ok" (200).
+            val withFallback = org.json.JSONArray(
+                GameHealth.checkLinks(gamesJson) {
+                    org.json.JSONObject()
+                        .put("title", "FE Guess")
+                        .put("url", url)
+                        .put("text", "Guess the Fire Emblem character in up to 8 guesses.")
+                }
+            ).getJSONObject(0)
+            assertEquals("ok", withFallback.getString("status"))
+            assertEquals(200, withFallback.getInt("code"))
+        } finally {
+            SafeHttp.allowPrivateHostsForTests = prevAllow
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun decodeIconDataUrlValidatesImagesAndRejectsUnsafeSvg() {
+        val decoder: (String) -> ByteArray = { s -> java.util.Base64.getDecoder().decode(s) }
+        val safeSvg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'></svg>".toByteArray()
+        val encodedSafe = java.util.Base64.getEncoder().encodeToString(safeSvg)
+        val ok = GameHealth.decodeIconDataUrl("data:image/svg+xml;base64,$encodedSafe", decoder)
+        assertEquals("image/svg+xml", ok?.second)
+
+        val badSvg = "<svg><script>evil()</script></svg>".toByteArray()
+        val encodedBad = java.util.Base64.getEncoder().encodeToString(badSvg)
+        assertNull(GameHealth.decodeIconDataUrl("data:image/svg+xml;base64,$encodedBad", decoder))
+    }
 }
+
 

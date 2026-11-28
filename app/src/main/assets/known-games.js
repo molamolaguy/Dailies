@@ -316,5 +316,67 @@
     return Boolean(b && a === b);
   }
 
-  return { CATALOG, find, sameGame };
+  /** Stable identifier (`<host><path>`) matching CatalogLinkChecker.kt. */
+  function entryKey(entry) {
+    if (!entry || typeof entry !== 'object') return '';
+    const h = entry._origHost !== undefined ? entry._origHost : entry.host;
+    const p = entry._origPath !== undefined ? entry._origPath : (entry.path || '');
+    return `${h || ''}${p || ''}`;
+  }
+
+  /**
+   * Applies background link-check overrides (`{ "<host><path>": { status: "moved"|"dead", url?: "..." } }`,
+   * or the wrapper `{ checkedAt, updates: {...} }`) idempotently to `CATALOG`.
+   * Returns the number of entries with an active override.
+   */
+  function applyLinkUpdates(raw) {
+    const map = raw && typeof raw === 'object'
+      ? (raw.updates && typeof raw.updates === 'object' && !Array.isArray(raw.updates) ? raw.updates : raw)
+      : {};
+    let count = 0;
+    CATALOG.forEach((entry) => {
+      if (entry._origHost === undefined) {
+        entry._origHost = entry.host;
+        entry._origPath = entry.path || '';
+        entry._origHasUrl = Object.prototype.hasOwnProperty.call(entry, 'url');
+        entry._origUrl = entry.url;
+        entry._origAlso = Array.isArray(entry.also) ? entry.also.map((a) => Object.assign({}, a)) : null;
+      }
+      // Reset to original bundled state first so recovered sites clear stale overrides cleanly.
+      if (entry._origHasUrl) entry.url = entry._origUrl;
+      else delete entry.url;
+      if (entry._origAlso) entry.also = entry._origAlso.map((a) => Object.assign({}, a));
+      else delete entry.also;
+      delete entry.dead;
+
+      const key = entryKey(entry);
+      const upd = key && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+      if (!upd || typeof upd !== 'object') return;
+      if (upd.status === 'dead') {
+        entry.dead = true;
+        count += 1;
+        return;
+      }
+      if (upd.status === 'moved' && typeof upd.url === 'string' && /^https?:\/\//i.test(upd.url.trim())) {
+        const cleanUrl = upd.url.trim();
+        const parsed = parse(cleanUrl);
+        if (!parsed || !parsed.host) return;
+        entry.url = cleanUrl;
+        const cleanPath = parsed.path.replace(/\/+$/, '');
+        const aliasList = Array.isArray(entry.also) ? entry.also.slice() : [];
+        const exists = (h, p) => (entry.host === h && (entry.path || '') === p)
+          || aliasList.some((a) => a.host === h && (a.path || '') === p);
+        if (cleanPath) {
+          if (!exists(parsed.host, cleanPath)) aliasList.push({ host: parsed.host, path: cleanPath });
+        } else if (!exists(parsed.host, '')) {
+          aliasList.push({ host: parsed.host });
+        }
+        if (aliasList.length) entry.also = aliasList;
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  return { CATALOG, find, sameGame, entryKey, applyLinkUpdates };
 });
