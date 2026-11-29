@@ -1427,7 +1427,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.11.1';
+    const APP_VERSION = '1.11.2';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4930,6 +4930,10 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.11.2': [
+        ['layers', 'Expanded 2-column Calendar cards', 'Removed the duplicate Best Streak tile above Score stats so Current and Plays expand across 2 columns without wrapping onto extra lines.'],
+        ['palette', 'Crisp Cobalt Blue for Failed days', 'Replaced the orange Failed highlight across the calendar, Daily Hub, day details, and Score History with Cobalt Blue so it stands cleanly apart from Gold, streak amber, and Missed red.']
+      ],
       '1.11.1': [
         ['wrench', 'Fixed link, icon & page checks on CDN-protected games', 'Check links, Refresh icons, and Check Game Pages for Changes now fall back to a rendered WebView check when sites like FE Guess block plain HTTP requests (403).'],
         ['link', 'Self-updating Popular Daily Games', 'An occasional background check on Wi-Fi verifies the built-in popular daily game links, adopting permanent redirects and hiding dead sites automatically.'],

@@ -1,0 +1,2 @@
+- Removed the redundant Best Streak card from the Completion Calendar so Current and Plays expand across 2 columns without wrapping.
+- Replaced the orange Failed-day highlight with crisp Cobalt Blue across the calendar, Daily Hub, day details, and Score History so it stands apart from Gold, streak amber, and Missed red.

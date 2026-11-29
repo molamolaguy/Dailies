@@ -1,3 +1,17 @@
+# Dailies 1.11.2
+
+Expanded 2-column Completion Calendar summary cards that keep **Current** and **Plays** on a single line, and a distinct Cobalt Blue highlight for **Failed** days so it never blends with Gold, streak amber, or **Missed** red. It installs over 1.11.1 and keeps everything, every setting included. If you're on 1.11.1, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Expanded 2-column Calendar summary tiles.** Removed the redundant **Best streak** tile from the Completion Calendar (best streak remains displayed right below in **Score stats** and in the Weekly/Monthly Recap) and switched the calendar's summary strip to a 2-column layout (`.stat-tiles.cal-tiles`) so **Current** and **Plays** expand cleanly without wrapping onto multiple lines.
+- **Distinct Cobalt Blue highlight for Failed days.** Replaced the warm orange/amber highlight (`#f59e0b` / `#fde68a` / `#d97706`) used for **Failed** outcomes across calendar cells, status pills & legend dots, day detail chips, Score History badges, and the manual log picker with crisp Cobalt Blue (`#3b82f6` / `#60a5fa` / `#bfdbfe` on dark & AMOLED, `#2563eb` / `#1e40af` on light), keeping **Completed**, **Failed**, and **Missed** unmistakably distinct across every theme (including Gold and Ruby).
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.11.1
 
 Reliable link, icon, and page checks for Cloudflare-protected games (such as **FE Guess**), occasional background link maintenance for the built-in **Popular Daily Games** list, and a clearer floating navigation dock. It installs over 1.11.0 and keeps everything, every setting included. If you're on 1.11.0, you can install it from **Settings → About → Check now**.
