@@ -331,12 +331,7 @@
         </div>
 
         <!-- Summary tiles -->
-        <div class="stat-tiles pt-3 border-t border-slate-800">
-          <div class="stat-tile">
-            <p class="k">Best streak</p>
-            <p id="calSummaryLongestStreak" class="v text-amber-300"><span class="v-emoji" aria-hidden="true">🔥</span>0d</p>
-            <p id="calSummaryGameName" class="s">—</p>
-          </div>
+        <div class="stat-tiles cal-tiles pt-3 border-t border-slate-800">
           <div class="stat-tile">
             <p class="k">Current</p>
             <p id="calSummaryCurrentStreak" class="v text-indigo-300">0d</p>
@@ -345,7 +340,7 @@
           <div class="stat-tile">
             <p class="k">Plays</p>
             <p id="calSummaryTotalPlays" class="v text-emerald-300">0</p>
-            <p id="calSummarySubPlays" class="s">0 won · 0 failed · 0 missed</p>
+            <p id="calSummarySubPlays" class="s">0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span></p>
           </div>
         </div>
 
@@ -6233,10 +6228,8 @@
       const selectEl = document.getElementById('calendarGameSelect');
       const monthLabelEl = document.getElementById('calendarMonthLabel');
       const gridEl = document.getElementById('calendarDaysGrid');
-      const longestEl = document.getElementById('calSummaryLongestStreak');
       const totalPlaysEl = document.getElementById('calSummaryTotalPlays');
       const currentStreakEl = document.getElementById('calSummaryCurrentStreak');
-      const summaryNameEl = document.getElementById('calSummaryGameName');
       const subPlaysEl = document.getElementById('calSummarySubPlays');
       const monthCountsEl = document.getElementById('calSummaryMonthCounts');
       if (!selectEl || !gridEl) return;
@@ -6248,12 +6241,11 @@
         const forget = document.getElementById('btnForgetRemovedGame');
         if (forget) forget.classList.add('hidden');
         gridEl.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-400">Add a game on the Daily Hub to view its calendar.</div>';
-        if (summaryNameEl) summaryNameEl.textContent = 'No games';
-        if (longestEl) longestEl.innerHTML = '<span class="v-emoji" aria-hidden="true">🔥</span>0d';
+        const zeroCountsHtml = '0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span>';
         if (totalPlaysEl) totalPlaysEl.textContent = '0';
-        if (subPlaysEl) subPlaysEl.textContent = '0 won · 0 failed · 0 missed';
+        if (subPlaysEl) subPlaysEl.innerHTML = zeroCountsHtml;
         if (currentStreakEl) currentStreakEl.textContent = '0d';
-        if (monthCountsEl) monthCountsEl.innerHTML = '0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span>';
+        if (monthCountsEl) monthCountsEl.innerHTML = zeroCountsHtml;
         return;
       }
 
@@ -6348,15 +6340,12 @@
       }
       forgetBtn.classList.toggle('hidden', isActiveGame);
 
-      const bestStreak = Math.max(game.bestStreak || 0, game.streak || 0);
       const totalPlays = Math.max(game.totalPlayed || 0, monthCompletedCount + monthFailedCount + monthMissedCount);
       const totalWon = game.totalWon || 0;
       const histCounts = HubCore.historyCounts(game.dayHistory);
       const totalFailed = histCounts.failed || 0;
       const totalMissed = Math.max(0, totalPlays - totalWon - totalFailed);
 
-      if (summaryNameEl) summaryNameEl.textContent = game.name;
-      if (longestEl) longestEl.innerHTML = `<span class="v-emoji" aria-hidden="true">🔥</span>${Number(bestStreak) || 0}d`;
       if (totalPlaysEl) totalPlaysEl.textContent = String(totalPlays);
       if (subPlaysEl) subPlaysEl.innerHTML = `${totalWon} <span class="ico ico-check" aria-hidden="true"></span> ${totalFailed} <span class="ico ico-failed" aria-hidden="true"></span> ${totalMissed} <span class="ico ico-close" aria-hidden="true"></span>`;
       if (currentStreakEl) currentStreakEl.textContent = `${game.streak || 0}d`;
@@ -8444,7 +8433,7 @@
           btn.className = pick === 'missed'
             ? 'status-pick-btn icon-label w-full py-2.5 px-2.5 rounded-full border border-rose-500 bg-rose-500/20 text-rose-300 font-bold text-xs'
             : (pick === 'failed'
-              ? 'status-pick-btn icon-label w-full py-2.5 px-2.5 rounded-full border border-amber-500 bg-amber-500/20 text-amber-300 font-bold text-xs'
+              ? 'status-pick-btn status-pick-failed icon-label w-full py-2.5 px-2.5 rounded-full border font-bold text-xs'
               : 'status-pick-btn icon-label w-full py-2.5 px-2.5 rounded-full border border-emerald-500 bg-emerald-500/20 text-emerald-300 font-bold text-xs');
         } else {
           btn.className = 'status-pick-btn icon-label w-full py-2.5 px-2.5 rounded-full border border-slate-700 bg-slate-800 text-slate-300 font-semibold text-xs';
