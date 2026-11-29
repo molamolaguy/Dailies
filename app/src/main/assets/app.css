@@ -651,8 +651,9 @@ html, body, * { scrollbar-width: none; }
 .status-completed .dot, .status-dot.status-completed { background: var(--md-primary); }
 .status-missed { color: #fecdd3; border-color: rgba(244, 63, 94, 0.35); background: rgba(244, 63, 94, 0.14); }
 .status-missed .dot, .status-dot.status-missed { background: #fb7185; }
-.status-failed { color: #fde68a; border-color: rgba(245, 158, 11, 0.40); background: rgba(245, 158, 11, 0.15); }
-.status-failed .dot, .status-dot.status-failed { background: #fbbf24; }
+.status-failed { color: #bfdbfe; border-color: rgba(96, 165, 250, 0.42); background: rgba(59, 130, 246, 0.16); }
+.status-failed .dot, .status-dot.status-failed { background: #60a5fa; }
+.status-pick-failed { border-color: #3b82f6; background-color: rgba(59, 130, 246, 0.20); color: #bfdbfe; }
 .status-dot { width: 9px; height: 9px; border: 0; }
 
 /* ---- Game card (regular: 26px standalone tonal card) ---- */
@@ -739,7 +740,7 @@ html, body, * { scrollbar-width: none; }
 .cal-cell .mark { font-size: 10.5px; line-height: 1; font-weight: 800; }
 .cal-cell.empty { background: transparent; border-color: transparent; }
 .cal-cell.done { background: rgba(16, 185, 129, 0.20); border-color: rgba(16, 185, 129, 0.55); color: #bbf7d0; font-weight: 700; }
-.cal-cell.failed { background: rgba(245, 158, 11, 0.19); border-color: rgba(245, 158, 11, 0.52); color: #fde68a; font-weight: 700; }
+.cal-cell.failed { background: rgba(59, 130, 246, 0.20); border-color: rgba(96, 165, 250, 0.55); color: #bfdbfe; font-weight: 700; }
 .cal-cell.missed { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.50); color: #fecdd3; font-weight: 700; }
 .cal-cell.today {
   --today-c: var(--md-primary); color: #fff; font-weight: 750; position: relative; z-index: 1;
@@ -752,6 +753,7 @@ html, body, * { scrollbar-width: none; }
 
 /* ---- Stat tiles (Google Finance metric cards) ---- */
 .stat-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.stat-tiles.cal-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stat-tile { min-width: 0; padding: 10px 11px; border-radius: 16px; background: var(--md-container-low); border: 1px solid var(--md-outline); }
 .stat-tile .k { font-size: 11px; font-weight: 650; color: #8f97a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat-tile .v { font-size: 20px; line-height: 25px; font-weight: 800; white-space: nowrap; }
@@ -788,7 +790,7 @@ details.hist-row > .hist-sum:active { background: rgba(255, 255, 255, 0.05); bac
 .hist-status { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 9999px; }
 .hist-status .ico { width: 14px; height: 14px; vertical-align: 0; }
 .hist-status.ok { color: #86efc0; background: rgba(16, 185, 129, 0.16); }
-.hist-status.fail { color: #fcd34d; background: rgba(245, 158, 11, 0.18); }
+.hist-status.fail { color: #93c5fd; background: rgba(59, 130, 246, 0.18); }
 .hist-status.bad { color: #fda4af; background: rgba(244, 63, 94, 0.16); }
 .hist-meta { display: inline-flex; gap: 8px; font-size: 11px; font-weight: 600; color: #8f97a8; white-space: nowrap; }
 .hist-streak { color: #fcd34d; }
@@ -818,7 +820,7 @@ html[data-theme="light"] .hist-when, html[data-theme="light"] .hist-sum > .chev 
 html[data-theme="light"] .hist-line { color: var(--lt-muted); }
 html[data-theme="light"] .hist-line mark { background: rgba(234, 179, 8, 0.35); }
 html[data-theme="light"] .hist-status.ok { color: var(--lt-good); background: rgba(16, 185, 129, 0.14); }
-html[data-theme="light"] .hist-status.fail { color: #92400e; background: rgba(245, 158, 11, 0.14); }
+html[data-theme="light"] .hist-status.fail { color: #1e40af; background: rgba(37, 99, 235, 0.12); }
 html[data-theme="light"] .hist-status.bad { color: var(--lt-bad); background: rgba(179, 38, 30, 0.09); }
 html[data-contrast="high"] .hist-day-count, html[data-contrast="high"] .hist-meta, html[data-contrast="high"] .hist-line { color: #d5dae4; }
 html[data-theme="light"][data-contrast="high"] .hist-day-count, html[data-theme="light"][data-contrast="high"] .hist-meta,
@@ -829,12 +831,12 @@ html[data-theme="light"][data-contrast="high"] .hist-line { color: var(--lt-stro
   color: #d5dae4; background: var(--md-container-high); white-space: nowrap;
 }
 .day-chip.ok { color: #86efc0; background: rgba(16, 185, 129, 0.16); }
-.day-chip.fail { color: #fde68a; background: rgba(245, 158, 11, 0.18); }
+.day-chip.fail { color: #bfdbfe; background: rgba(59, 130, 246, 0.18); }
 .day-chip.bad { color: #fda4af; background: rgba(244, 63, 94, 0.16); }
 .day-chip.streak { color: #fcd34d; }
 html[data-theme="light"] .day-chip { color: var(--lt-strong); }
 html[data-theme="light"] .day-chip.ok { color: #116a43; }
-html[data-theme="light"] .day-chip.fail { color: #92400e; background: rgba(245, 158, 11, 0.14); }
+html[data-theme="light"] .day-chip.fail { color: #1e40af; background: rgba(37, 99, 235, 0.12); }
 html[data-theme="light"] .day-chip.bad { color: var(--lt-bad); }
 html[data-theme="light"] .day-chip.streak { color: #8a5a00; }
 
@@ -1205,6 +1207,7 @@ html[data-gold="true"][data-theme="light"] .text-indigo-200 { color: #1F1707; }
 .stat-tile .k, .stat-tile .s { white-space: normal; overflow-wrap: anywhere; }
 .stat-tile .v-emoji { font-size: 0.72em; margin-right: 3px; vertical-align: 0.08em; }
 .stat-tile .s { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cal-tiles .stat-tile .k, .cal-tiles .stat-tile .s { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ==========================================================================
    Optical centring (1.1.0 -> M3 Expressive balanced pills).
@@ -1310,8 +1313,9 @@ html[data-theme="light"] .status-completed {
 html[data-theme="light"] .status-completed .dot, html[data-theme="light"] .status-dot.status-completed { background: var(--md-primary); }
 html[data-theme="light"] .status-missed { color: var(--lt-bad); border-color: rgba(179, 38, 30, 0.32); background: rgba(179, 38, 30, 0.08); }
 html[data-theme="light"] .status-missed .dot, html[data-theme="light"] .status-dot.status-missed { background: var(--lt-bad-dot); }
-html[data-theme="light"] .status-failed { color: #92400e; border-color: rgba(217, 119, 6, 0.36); background: rgba(245, 158, 11, 0.12); }
-html[data-theme="light"] .status-failed .dot, html[data-theme="light"] .status-dot.status-failed { background: #d97706; }
+html[data-theme="light"] .status-failed { color: #1e40af; border-color: rgba(37, 99, 235, 0.36); background: rgba(37, 99, 235, 0.10); }
+html[data-theme="light"] .status-failed .dot, html[data-theme="light"] .status-dot.status-failed { background: #2563eb; }
+html[data-theme="light"] .status-pick-failed { border-color: #2563eb; background-color: rgba(37, 99, 235, 0.12); color: #1e40af; }
 html[data-theme="light"] .gc-title, html[data-theme="light"] .cal-month, html[data-theme="light"] .hist-name,
 html[data-theme="light"] .alert-row .name, html[data-theme="light"] .return-title { color: var(--lt-on-surface); }
 html[data-theme="light"] .gc-meta, html[data-theme="light"] .cal-legend, html[data-theme="light"] .stat-tile .s,
@@ -1323,7 +1327,7 @@ html[data-theme="light"] .hist-date, html[data-theme="light"] .hist-pager .page-
 html[data-theme="light"] .gc-countdown .time, html[data-theme="light"] .hist-score, html[data-theme="light"] .return-btn { color: var(--lt-strong); }
 html[data-theme="light"] .cal-cell, html[data-theme="light"] .hist-pager .page-label, html[data-theme="light"] .return-cycle button { color: var(--lt-variant); }
 html[data-theme="light"] .cal-cell.done { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 150, 100, 0.5); color: var(--lt-good); }
-html[data-theme="light"] .cal-cell.failed { background: rgba(245, 158, 11, 0.13); border-color: rgba(217, 119, 6, 0.45); color: #92400e; }
+html[data-theme="light"] .cal-cell.failed { background: rgba(37, 99, 235, 0.11); border-color: rgba(37, 99, 235, 0.45); color: #1e40af; }
 html[data-theme="light"] .cal-cell.missed { background: rgba(179, 38, 30, 0.09); border-color: rgba(179, 38, 30, 0.4); color: #8C1D18; }
 html[data-theme="light"] .cal-cell.today {
   color: var(--lt-on-surface);
