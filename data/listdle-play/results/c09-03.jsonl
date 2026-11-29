@@ -1,0 +1,1 @@
+{"id": 613, "name": "Peerkle", "status": "no_share", "share_text": "", "score": "solved 1 of 5 (once)", "notes": "Solved on screen with a 'Share result' button, but clicking it captured no clipboard/share text; tile placement via helper was flaky and progress is not kept between runs."}
