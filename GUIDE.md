@@ -1,8 +1,8 @@
-# Dailies 1.11.1: How the App Works
+# Dailies 1.11.2: How the App Works
 
 - **App name**: Dailies
 - **Package ID**: `com.dailygames.hub`
-- **Version**: `1.11.1` (`versionCode = 40`)
+- **Version**: `1.11.2` (`versionCode = 41`)
 - **Android**: 7.0 (API 24) or newer; built for Android 17 (API 37)
 - **Layout target**: large phones such as the Pixel XL line (about 448 CSS px wide), checked down to 360 px
 - **License**: GPL-3.0 (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
@@ -709,6 +709,12 @@ Measured in the real WebView on the CI emulator (`SwipeTimingDeviceTest`, logcat
 - **CDN-blocked link, icon & recheck fallback (`GameHealth`, `PageRenderer`, `HubActivity`, `FaviconCache`, `SafeHttp`)**: wired invisible `PageRenderer` fallback (`renderPageBlocking`) into `GameHealth.checkLinks`, `GameHealth.refreshIcons` (with same-origin icon byte prefetching into `FaviconCache.put`), and `HubActivity.recheckGamesNow` whenever plain `SafeHttp` receives HTTP `403` / blocked responses (such as `fe-guess.com`), alongside explicit `SNIHostName` on pinned TLS sockets and standard browser navigation headers.
 - **Occasional background Popular Games link maintenance (`CatalogLinkChecker`, `known-games.js`, `index.html`)**: added a biweekly `WorkManager` pass on unmetered Wi-Fi + battery not low that checks all bundled `KnownGames.CATALOG` entries, adopting permanent (`301`/`308`) or cross-domain moves, healing subpath `404`s to working site roots, and flagging genuinely dead (`404`/`410`) sites via `KnownGames.applyLinkUpdates`.
 - **Navigation dock blur polish (`app.css`)**: reduced `.m4-floating-dock` backdrop blur by another 20% (`4.8px` → `3.84px`).
+
+## 47. New in 1.11.2
+
+- **2-column Completion Calendar summary strip (`index.html`, `app.css`)**: removed the redundant `Best streak` `.stat-tile` from `#viewStats` (leaving best streak in `#gameScoreStats` and `#recapCard`) and added `.stat-tiles.cal-tiles` (`repeat(2, minmax(0, 1fr))` with single-line `.s` sublabels) so `Current` and `Plays` expand cleanly without wrapping.
+- **Cobalt Blue Failed-day palette (`app.css`, `index.html`)**: replaced the orange/amber Failed highlight across `.cal-cell.failed`, `.status-failed`, `.hist-status.fail`, `.day-chip.fail`, and `.status-pick-failed` (dark & light themes) with high-contrast Cobalt Blue (`#3b82f6` / `#60a5fa` / `#bfdbfe` on dark, `#2563eb` / `#1e40af` on light) so Failed days stay distinct from Gold, streak amber, and rose-red Missed days.
+
 
 
 
