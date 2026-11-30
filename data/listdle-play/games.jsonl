@@ -909,3 +909,62 @@
 {"id": 909, "sheet_row": 969, "name": "Years Apart", "url": "https://logicers.com/years-apart/", "goal": "", "desc": "Two real events and one in between. Slide it to where it falls, then see the years.", "note": "From the site"}
 {"id": 910, "sheet_row": 970, "name": "Yesternerd", "url": "https://yesternerd.app/", "goal": "Highest score", "desc": "Four daily history games: name the face or artifact behind a torn portrait in as few tears as possible, guess the historical figure from when and where they were born and died, and sort 16 tiles into four hidden groups.", "note": "From the site"}
 {"id": 911, "sheet_row": 971, "name": "Your Call", "url": "https://logicers.com/your-call/", "goal": "", "desc": "A real moment from history and three choices. Make your call, then see what the leader actually did. One moment a day.", "note": "From the site"}
+{"id": 1001, "sheet_row": 2, "name": "Wordle", "url": "https://www.nytimes.com/games/wordle", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1002, "sheet_row": 3, "name": "Connections", "url": "https://www.nytimes.com/games/connections", "goal": "4 mistakes", "desc": "", "note": "original list"}
+{"id": 1003, "sheet_row": 4, "name": "Strands", "url": "https://www.nytimes.com/games/strands", "goal": "Find all theme words", "desc": "", "note": "original list"}
+{"id": 1004, "sheet_row": 5, "name": "Contexto", "url": "https://contexto.me/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1005, "sheet_row": 6, "name": "Globle", "url": "https://globle-game.com/game", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1006, "sheet_row": 7, "name": "Nerdle", "url": "https://nerdlegame.com/", "goal": "6 equations", "desc": "", "note": "original list"}
+{"id": 1007, "sheet_row": 8, "name": "Waffle", "url": "https://wafflegame.net/", "goal": "15 swaps", "desc": "", "note": "original list"}
+{"id": 1008, "sheet_row": 9, "name": "FE Guess", "url": "https://fe-guess.com/", "goal": "8 guesses", "desc": "", "note": "original list"}
+{"id": 1009, "sheet_row": 10, "name": "Framed", "url": "https://framed.wtf/", "goal": "6 frames", "desc": "", "note": "original list"}
+{"id": 1010, "sheet_row": 11, "name": "PokeDoku", "url": "https://pokedoku.com/", "goal": "9 shots (3x3 grid)", "desc": "", "note": "original list"}
+{"id": 1011, "sheet_row": 12, "name": "Travle", "url": "https://travle.earth/", "goal": "Shortest path", "desc": "", "note": "original list"}
+{"id": 1012, "sheet_row": 13, "name": "Krillion · The Daily Dive", "url": "https://krillion.io/", "goal": "Daily Dive", "desc": "", "note": "original list"}
+{"id": 1013, "sheet_row": 14, "name": "Spelling Bee", "url": "https://www.nytimes.com/puzzles/spelling-bee", "goal": "Reach Genius", "desc": "", "note": "original list"}
+{"id": 1014, "sheet_row": 15, "name": "Mini Crossword", "url": "https://www.nytimes.com/crosswords/game/mini", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1015, "sheet_row": 16, "name": "The Crossword", "url": "https://www.nytimes.com/crosswords/game/daily", "goal": "Solve the grid", "desc": "", "note": "original list"}
+{"id": 1016, "sheet_row": 17, "name": "Letter Boxed", "url": "https://www.nytimes.com/puzzles/letter-boxed", "goal": "Fewest words", "desc": "", "note": "original list"}
+{"id": 1017, "sheet_row": 18, "name": "Tiles", "url": "https://www.nytimes.com/puzzles/tiles", "goal": "Longest combo", "desc": "", "note": "original list"}
+{"id": 1018, "sheet_row": 19, "name": "NYT Sudoku", "url": "https://www.nytimes.com/puzzles/sudoku", "goal": "Easy, medium and hard", "desc": "", "note": "original list"}
+{"id": 1019, "sheet_row": 20, "name": "Pips", "url": "https://www.nytimes.com/games/pips", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1020, "sheet_row": 21, "name": "Connections: Sports Edition", "url": "https://www.nytimes.com/athletic/connections-sports-edition", "goal": "4 mistakes", "desc": "", "note": "original list"}
+{"id": 1021, "sheet_row": 22, "name": "Queens", "url": "https://www.linkedin.com/games/queens", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1022, "sheet_row": 23, "name": "Tango", "url": "https://www.linkedin.com/games/tango", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1023, "sheet_row": 24, "name": "Zip", "url": "https://www.linkedin.com/games/zip", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1024, "sheet_row": 25, "name": "Pinpoint", "url": "https://www.linkedin.com/games/pinpoint", "goal": "Fewest clues", "desc": "", "note": "original list"}
+{"id": 1025, "sheet_row": 26, "name": "Crossclimb", "url": "https://www.linkedin.com/games/crossclimb", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1026, "sheet_row": 27, "name": "Mini Sudoku", "url": "https://www.linkedin.com/games/mini-sudoku", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1027, "sheet_row": 28, "name": "Quordle", "url": "https://www.merriam-webster.com/games/quordle", "goal": "9 guesses", "desc": "", "note": "original list"}
+{"id": 1028, "sheet_row": 29, "name": "Octordle", "url": "https://octordle.com/", "goal": "13 guesses", "desc": "", "note": "original list"}
+{"id": 1029, "sheet_row": 30, "name": "Semantle", "url": "https://semantle.com/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1030, "sheet_row": 31, "name": "Squaredle", "url": "https://squaredle.app/", "goal": "Find every word", "desc": "", "note": "original list"}
+{"id": 1031, "sheet_row": 32, "name": "Wordiply", "url": "https://wordiply.com/", "goal": "Longest word", "desc": "", "note": "original list"}
+{"id": 1032, "sheet_row": 33, "name": "Phrazle", "url": "https://solitaired.com/phrazle", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1033, "sheet_row": 34, "name": "Weaver", "url": "https://wordwormdormdork.com/", "goal": "Fewest steps", "desc": "", "note": "original list"}
+{"id": 1034, "sheet_row": 35, "name": "Bracket City", "url": "https://www.theatlantic.com/games/bracket-city", "goal": "Solve every bracket", "desc": "", "note": "original list"}
+{"id": 1035, "sheet_row": 36, "name": "Crosswordle", "url": "https://crosswordle.com/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1036, "sheet_row": 37, "name": "Thrice", "url": "https://thricegame.com/", "goal": "15 points", "desc": "", "note": "original list"}
+{"id": 1037, "sheet_row": 38, "name": "Worldle", "url": "https://worldle.teuteuf.fr/", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1038, "sheet_row": 39, "name": "Tradle", "url": "https://oec.world/en/games/tradle", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1039, "sheet_row": 40, "name": "Flagle", "url": "https://flagle.io/", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1040, "sheet_row": 41, "name": "TimeGuessr", "url": "https://timeguessr.com/", "goal": "50,000 points", "desc": "", "note": "original list"}
+{"id": 1041, "sheet_row": 42, "name": "Countryle", "url": "https://countryle.com/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1042, "sheet_row": 43, "name": "GeoGrid", "url": "https://geogridgame.com/", "goal": "9 answers", "desc": "", "note": "original list"}
+{"id": 1043, "sheet_row": 44, "name": "Mathler", "url": "https://mathler.com/", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1044, "sheet_row": 45, "name": "Clues by Sam", "url": "https://cluesbysam.com/", "goal": "No mistakes", "desc": "", "note": "original list"}
+{"id": 1045, "sheet_row": 46, "name": "Murdle", "url": "https://murdle.com/", "goal": "Solve the case", "desc": "", "note": "original list"}
+{"id": 1046, "sheet_row": 47, "name": "Chess.com Daily Puzzle", "url": "https://www.chess.com/daily-chess-puzzle", "goal": "Solve it", "desc": "", "note": "original list"}
+{"id": 1047, "sheet_row": 48, "name": "Puzzmo", "url": "https://www.puzzmo.com/today", "goal": "Today's puzzles", "desc": "", "note": "original list"}
+{"id": 1048, "sheet_row": 49, "name": "Daily Jigsaw", "url": "https://www.jigsawexplorer.com/daily-jigsaw", "goal": "Fastest time", "desc": "", "note": "original list"}
+{"id": 1049, "sheet_row": 50, "name": "putt.day", "url": "https://putt.day/", "goal": "Fewest strokes", "desc": "", "note": "original list"}
+{"id": 1050, "sheet_row": 51, "name": "Episode", "url": "https://framed.wtf/episode", "goal": "6 frames", "desc": "", "note": "original list"}
+{"id": 1051, "sheet_row": 52, "name": "Moviedle", "url": "https://moviedle.app/", "goal": "6 tries", "desc": "", "note": "original list"}
+{"id": 1052, "sheet_row": 53, "name": "Bandle", "url": "https://bandle.app/", "goal": "6 tries", "desc": "", "note": "original list"}
+{"id": 1053, "sheet_row": 54, "name": "Actorle", "url": "https://actorle.com/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1054, "sheet_row": 55, "name": "Costcodle", "url": "https://costcodle.com/", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1055, "sheet_row": 56, "name": "Loldle", "url": "https://loldle.net/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1056, "sheet_row": 57, "name": "Pokedle", "url": "https://pokedle.net/", "goal": "Fewest guesses", "desc": "", "note": "original list"}
+{"id": 1057, "sheet_row": 58, "name": "Gamedle", "url": "https://gamedle.wtf/", "goal": "6 guesses", "desc": "", "note": "original list"}
+{"id": 1058, "sheet_row": 59, "name": "Immaculate Grid", "url": "https://www.immaculategrid.com/", "goal": "9 guesses", "desc": "", "note": "original list"}
+{"id": 1059, "sheet_row": 60, "name": "Nintendoku", "url": "https://n-puzzle.com/en/nintendoku", "goal": "9 guesses", "desc": "", "note": "original list"}
