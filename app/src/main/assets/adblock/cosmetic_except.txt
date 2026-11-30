@@ -1170,6 +1170,8 @@ hulu.com	.ad-root
 humano.com	img[width="728"][height="90"]
 humix.com	.ez-video-wrap
 hvg.hu	[class="articleitem clear smallimage imgleft"]
+hwcooling.net	.ad-banner-300x250
+hwcooling.net	.advertisement-banner
 hwzone.co.il	#adSense
 ianseo.net	.ad-container
 ianseo.net	.ad-left
@@ -1665,7 +1667,7 @@ nectr.com.au	.ad-tag
 nejm.org	.adplaceholder
 neos-easygames.com	#ad_block
 neowin.net	#ipsLayout_contentWrapper > .ipsResponsive_hidePhone
-net77.cc	.ad-unit:not(.textads)
+net11.cc	.ad-unit:not(.textads)
 netafull.net	.category-ad:not(html):not(body)
 netmile.co.jp	.ad-area:not(.text-ad)
 netspeed.com.tr	#adWrapper
