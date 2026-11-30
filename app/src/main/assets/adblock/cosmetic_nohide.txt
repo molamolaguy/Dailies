@@ -97,6 +97,7 @@ console.cloud.google.com	generic
 contacts.google.com	generic
 content.googleapis.com	all
 content.newegg.com	all
+content.st	generic
 copypastecharacter.com	generic
 cpmlink.net	generic
 crawlist.net	generic
@@ -128,7 +129,6 @@ embed.wcostream.com	generic
 ewybory.eu	generic
 exeygo.com	generic
 extractpics.com	generic
-familyhandyman.com	generic
 fansonlinehub.com	generic
 fastmail.com	generic
 faucetcrypto.com	generic
@@ -359,6 +359,7 @@ vknsorgula.net	generic
 vnhax.com	generic
 walftech.com	generic
 watch.globaltv.com	generic
+watchnow7.space	generic
 web.any.do	all
 web.basemark.com	generic
 web.telegram.org	generic
