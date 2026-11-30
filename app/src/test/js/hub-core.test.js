@@ -635,3 +635,42 @@ test('the same game behind a different link is recognised (1.8.13)', () => {
   assert.equal(core.gameNameKey('The NYT Wordle - Play Online'), 'wordle');
   assert.equal(core.gameNameKey('Krillion | The Daily Dive'), 'krillion');
 });
+
+test('isFailedShareResult on real share texts (captured Nov 30 2026)', () => {
+  const failed = [
+    "Wordle 1,990 X/6\n\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜⬜\n⬜⬜⬜⬜🟩\n⬜⬜⬜🟨🟨\n⬜⬜⬜🟩🟩\n⬜⬜⬜🟩🟩",
+    "Connections\nPuzzle #1268\n🟪🟦🟪🟩\n🟩🟪🟩🟨\n🟪🟩🟨🟪\n🟪🟦🟩🟨",
+    "Waffle\n#waffle1774 X/5\n\n🟩⬛⬛⬛🟩\n🟩⬜⬛⬜🟩\n⬛🟩🟩⬛⬛\n⬛⬜⬛⬜⬛\n🟩⬛⬛⬛🟩\n\n💔 streak: 0\nwafflegame.net",
+    "FE Guess #169 · 30/11/2026\nNot found (8/8)\n\n🟥🟥🟧🟥🟩🟥🟥\n🟥🟥🟧🟥🟩🟥🟥\n🟥🟥🟧🟥🟩🟥🟥\n🟥🟩🟧🟥🟩🟥🟥\n🟥🟥🟧🟥🟩🟥🟥\n🟥🟧🟧🟥🟩🟥🟥\n🟥🟧🟧🟥🟩🟥🟥\n🟥🟧🟧🟥🟩🟥🟥",
+    "Framed #1725\n🎥 🟥 🟥 🟥 🟥 🟥 🟥\n\nhttps://framed.wtf",
+    "​Connections: Sports Edition #798\n🔵🟡🟡🟣\n🟢🟢🟡🔵\n🔵🟢🟣🟣\n🟣🔵🟡🟢\nPlay the puzzle: https://www.nytimes.com/athletic/connections-sports-edition/?share=true",
+    "🙂 Daily Quordle 1771\n🟥🟥\n🟥🟥\nm-w.com/games/quordle/",
+    "Semantle #1766\n❌ 4 Guesses\n🥈 0/1000\n💡 0 Hints\nsemantle.com",
+    "I played contexto.me 11/30/2026 but I gave up in 2 guesses.\n\n 0\n🟨🟨 2\n 0",
+    "Couldn't get the Nov 30 Actorle. Can you?\n🟨⬛⬛⬛⬛⬛⬛⬛\nhttps://actorle.com/s/yAXP37H",
+    "🔍 Gamedle (Guess): #1495 🟥🟥🟥🟥🟥🟥🟥🟥🟥🟥\nhttps://gamedle.wtf/guess",
+    "#Tradle #1730 X/6\n🟩🟩⬜⬜⬜\n🟩🟩⬜⬜⬜\n🟩🟩⬜⬜⬜\n🟩🟩⬜⬜⬜\n🟩🟩🟩🟩⬜\n🟩🟩🟩🟨⬜\nhttps://oec.world/en/games/tradle",
+    "Flagle\n#Flagle #1743 (30.11.2026) X/6\n🟥🟥🟥\n🟥🟥🟥\n\nhttps://www.flagle.io/?utm_source=share&utm_medium=native",
+    "Bandle #1566 x/6\n⬛⬛⬛⬛⬛⬛\nFound: 0/1 (0%)\n#Bandle \nhttps://bandle.app"
+];
+  const solved = [
+    "Strands #1002\n“Flat and round”\n🔵🔵🔵🔵\n🔵🔵🟡",
+    "Globle Stats\n🌎 Nov 30, 2026 🌍\n🔥 1 | Avg. Guesses: 16\n⬜🟨🟥🟥⬜🟨🟨🟧\n🟧🟨🟥🟨🟧🟨🟨🟩 = 16\n\nhttps://globle-game.com\n#globle",
+    "#travle #1447 +0 (Perfect)\n✅✅✅✅\nhttps://travle.earth",
+    "Queens #943 | 0:14 👑\nlnkd.in/queens.",
+    "Pinpoint #943\n📌 ⬜ ⬜ ⬜ ⬜ (1/5)\nlnkd.in/pinpoint.",
+    "Weaver #1748\n\nMUSE\n🟩🟩⬜⬜\n🟩🟩⬜⬜\n🟩🟩🟩⬜\n🟩🟩🟩🟩\nWISH",
+    "#Worldle #1774 (30.11.2026) 1/6 (100%)\n🔥 Current Win Streak: 1 days\n🟩🟩🟩🟩🟩🎉\n\nhttps://worldle.teuteuf.fr/share",
+    "TimeGuessr #1279 — 13,252/50,000\n\n1️⃣ 🏆5,534 · 📅 19y · 🌍 197.7mi\n2️⃣ 🏆285 · 📅 49y · 🌍 6467.1mi\n3️⃣ 🏆2,951 · 📅 10y · 🌍 7723.0mi\n4️⃣ 🏆3,829 · 📅 20y · 🌍 830.0mi\n5️⃣ 🏆653 · 📅 31y · 🌍 7065.3mi\n\nhttps://timeguessr.com",
+    "🔷🔷❌\n❌⚡️⚡️\n❌🌈❌\nScore: 452.9 | Rank: 908/972\nBoard #968 | ♾️ Mode: Off\nhttps://geogridgame.com/s/NVDmCENrYf",
+    "Mathler #1762 — Solved in 4 guesses\n\n🟩⬜⬜🟨⬜🟨\n🟩🟨⬜⬜⬜⬜\n🟨🟨🟨⬜⬜🟨\n🟩🟩🟩🟩🟩🟩\n\nCan you beat me? mathler.com",
+    "I found #LoLdle champion #1607 in classic mode in 70 shots  ⚔️\n🟩🟥🟧🟩🟧🟥🟩\n🟥🟩🟥🟩🟥🟥⬇️\n🟥🟥🟥🟩🟥🟥🟩\n🟩🟩🟥🟩🟩🟥⬇️\n🟩🟩🟩🟩🟩🟩🟩\n➕6️⃣5️⃣ more\nhttps://loldle.net",
+    "I found #Pokédle pokémon #1144 in classic mode in 28 shots  ⚔️\n🟥🟥🟥🟥🟩⬇️⬇️\n🟥🟥🟥🟥🟩⬆️⬆️\n🟥🟥🟥🟥🟩⬆️⬆️\n🟥🟩🟥🟥🟩⬇️⬇️\n🟥🟧🟥🟥🟩⬆️🟩\n➕2️⃣3️⃣ more\nhttps://pokedle.net",
+    "🎮 NintenDoku, Daily, Nov 30, 2026\n\n4/9, 274/1200 pts\n\n🟩🟩⬜\n\n⬜🟩⬜\n\n⬜🟩⬜\n\n🔥 1 day streak\n\nhttps://www.n-puzzle.com/en/nintendoku",
+    "Krillion #138 🦐\n60\n\n🦑⬛⬛⬛⬛⬛⬛"
+];
+  failed.forEach((t) => assert.equal(core.isFailedShareResult(t), true, t));
+  solved.forEach((t) => assert.equal(core.isFailedShareResult(t), false, t));
+  // GeoGrid: the score, not the rank.
+  assert.equal(core.parseResultValue("🔷🔷❌\n❌⚡️⚡️\n❌🌈❌\nScore: 452.9 | Rank: 908/972\nBoard #968 | ♾️ Mode: Off\nhttps://geogridgame.com/s/NVDmCENrYf").value, 452.9);
+});

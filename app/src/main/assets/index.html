@@ -1444,7 +1444,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.9.3';
+    const APP_VERSION = '1.9.4';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4649,6 +4649,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.9.4': [
+        ['🎯', 'Results read right', 'Auto-logging now spots more missed days: given-up games, FE Guess\'s "Not found", Actorle\'s "Couldn\'t get" and Connections: Sports Edition. LoLdle, Pokédle and GeoGrid wins are no longer marked as missed, and GeoGrid logs your score, not your rank.']
+      ],
       '1.9.3': [
         ['💎', 'A step-cut ruby icon', 'The Ruby app icon is a step-cut gem now: smooth bands that follow the star\'s shape, instead of the wedges that looked like a pinwheel up close.'],
         ['📅', 'Today stands out', 'Today on the calendar has a brighter ring and a soft glow round it.']

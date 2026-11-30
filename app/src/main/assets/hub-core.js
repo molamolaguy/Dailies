@@ -610,23 +610,35 @@
   // A share result that says the puzzle was NOT solved ("X/6", "Next time", Connections with four
   // mistakes). Auto-logging records these as Missed (with the score) instead of Solved.
   const FAILED_FRACTION_RE = /(?<![0-9A-Za-z_/])x[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9/])/i;
-  const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t solve|failed(?![ \t\u00A0]+to(?![A-Za-z]))|out of (?:guesses|tries|lives))(?![A-Za-z0-9_])/i;
+  const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t solve|failed(?![ \t\u00A0]+to(?![A-Za-z]))|out of (?:guesses|tries|lives)|gave up|not found|couldn[’']?t (?:get|find|solve))(?![A-Za-z0-9_])/i;
+  // Semantle gave up: "❌ 4 Guesses".
+  const FAILED_CROSS_COUNT_RE = /^[ \t\u00A0]*\u274C[ \t\u00A0]*[0-9]+[ \t\u00A0]*guess/im;
   const GROUP_SQUARES = new Set(['\u{1F7E8}', '\u{1F7E9}', '\u{1F7E6}', '\u{1F7EA}']); // yellow green blue purple
+  // Connections: Sports Edition uses circles. Strands uses blue and yellow circles too, so circles only
+  // count as group colours when green or purple ones are there.
+  const GROUP_CIRCLES = new Set(['\u{1F7E1}', '\u{1F7E2}', '\u{1F535}', '\u{1F7E3}']);
+  const PICTO_RE = /\p{Extended_Pictographic}/gu;
   function isFailedShareResult(text) {
     const t = String(text || '').trim();
     if (!t) return false;
-    if (FAILED_FRACTION_RE.test(t) || FAILED_PHRASE_RE.test(t)) return true;
+    if (FAILED_FRACTION_RE.test(t) || FAILED_PHRASE_RE.test(t) || FAILED_CROSS_COUNT_RE.test(t)) return true;
     // Framed-style rows: every attempt red (🟥 / ❌) and no green anywhere means it was never solved.
+    // The reds must be most of the emoji: GeoGrid marks wrong cells ❌ among other symbols.
     const cellsAll = Array.from(t);
     const reds = cellsAll.filter((c) => c === '\u{1F7E5}' || c === '❌').length;
-    if (reds >= 3 && !cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅')) return true;
-    // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved.
-    if (reds >= 1 && /[0-9]\uFE0F?\u20E3/.test(t)) return true;
+    const pictos = (t.match(PICTO_RE) || []).length;
+    if (reds >= 3 && reds * 2 > pictos && !cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅')) return true;
+    // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved. (Not Loldle's
+    // "➕6️⃣5️⃣ more" rows count.)
+    const noMore = t.replace(/\u2795(?:[0-9]\uFE0F?\u20E3)+[ \t\u00A0]*more/gi, '');
+    if (reds >= 1 && /[0-9]\uFE0F?\u20E3/.test(noMore)) return true;
     // Connections-style grid: rows of four group colours; a mixed row is a mistake, four ends the game.
     let mixedRows = 0;
+    const circles = /[\u{1F7E2}\u{1F7E3}]/u.test(t);
+    const isGroup = (c) => GROUP_SQUARES.has(c) || (circles && GROUP_CIRCLES.has(c));
     t.split('\n').forEach((line) => {
-      const cells = Array.from(line.replace(/[ \t\u00A0️]/g, ''));
-      if (cells.length === 4 && cells.every((c) => GROUP_SQUARES.has(c)) && new Set(cells).size > 1) mixedRows += 1;
+      const cells = Array.from(line.replace(/[ \t\u00A0️\u200B]/g, ''));
+      if (cells.length === 4 && cells.every(isGroup) && new Set(cells).size > 1) mixedRows += 1;
     });
     return mixedRows >= 4;
   }
@@ -699,7 +711,8 @@
       if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
     }
     m = POINTS_OF_RE.exec(t);
-    if (m && num(m[1]) <= num(m[2])) {
+    // Not a rank ("Rank: 908/972").
+    if (m && num(m[1]) <= num(m[2]) && !/rank[ \t\u00A0]*[:#]?[ \t\u00A0]*$/i.test(t.slice(0, m.index))) {
       const value = num(m[1]);
       return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
     }
