@@ -115,4 +115,26 @@ test('applyLinkUpdates updates moved URLs, preserves old/new aliases, flags dead
   assert.equal(known.CATALOG.find((e) => e.name === 'Sedecordle').dead, undefined);
 });
 
+test('expanded catalog contains 950+ live games, excludes dead/hijacked domains, and KnownGames.search ranks closest matches', () => {
+  assert.ok(known.CATALOG.length >= 950, `expected >= 950 catalog entries, got ${known.CATALOG.length}`);
+  assert.equal(known.CATALOG.some((e) => e.host === 'moviedle.app'), false);
+
+  const wordleHits = known.search('wordle', 5);
+  assert.ok(wordleHits.length > 0);
+  assert.equal(wordleHits[0].name, 'Wordle');
+
+  const globleHits = known.search('globle', 5);
+  assert.equal(globleHits[0].name, 'Globle');
+  assert.equal(known.entryUrl(globleHits[0]), 'https://globle-game.com/game');
+
+  const feHits = known.search('feguess', 5);
+  assert.ok(feHits.some((e) => e.name === 'FE Guess'));
+
+  // Dead entries flagged by background checks are hidden from autocomplete suggestions.
+  known.applyLinkUpdates({ updates: { 'fe-guess.com': { status: 'dead' } } });
+  assert.equal(known.search('fe guess', 10).some((e) => e.name === 'FE Guess'), false);
+  known.applyLinkUpdates({ updates: {} });
+});
+
+
 

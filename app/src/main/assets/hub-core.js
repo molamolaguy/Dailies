@@ -549,24 +549,24 @@
   const strictTrim = (s) => String(s == null ? '' : s).replace(STRICT_TRIM_RE, '');
   const asciiLower = (s) => String(s == null ? '' : s).replace(/[A-Z]/g, (c) => c.toLowerCase());
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&');
-  const GRID_CELL = '(?:[\\u2B1B\\u2B1C\\u26AB\\u26AA\\u2705\\u274C\\u{1F7E0}-\\u{1F7EB}\\u{1F534}\\u{1F535}]|[0-9]\\uFE0F?\\u20E3)';
-  // Two result squares / circles / keycaps side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🟥 🟩").
+  const GRID_CELL = '(?:[\\u2B1B\\u2B1C\\u26AB\\u26AA\\u2705\\u274C\\u{1F7E0}-\\u{1F7EB}\\u{1F534}\\u{1F535}\\u{1F947}-\\u{1F949}\\u2605\\u2606]|[0-9]\\uFE0F?\\u20E3)';
+  // Two result squares / circles / keycaps / medals / stars side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🥉🥇", "★★★☆☆").
   const STRICT_GRID_RE = new RegExp(`${GRID_CELL}\\uFE0F?[ ]?${GRID_CELL}`, 'u');
   // A single one only counts with the game's name or a puzzle number ("✅ milk" is a shopping list).
   const STRICT_GLYPH_RE = new RegExp(GRID_CELL, 'u');
   const SINGLE_URL_RE = /^https?:\/\/[^ \t\n\r\f\v\u00A0]+$/;
   const STRICT_FRACTION_RE = /(?<![0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*([0-9]{1,2})(?![0-9/])/g;
   const STRICT_CONTEXT_RE = /#[ \u00A0]?[0-9]|(?<![a-z0-9_])(?:puzzle|guess|guesses|guessed|tries|attempts?|mistakes?|streak)(?![a-z0-9_])/;
-  const STRICT_COUNTED_RE = /(?<![a-z0-9_])[0-9]+[ \t\u00A0]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)[ \t\u00A0]+in[ \t\u00A0]+[0-9]|(?<![a-z0-9_])(?:score|combo)[ \t\u00A0]*:[ \t\u00A0]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\u00A0]+(?:under|over)[ \t\u00A0]+par(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\u00A0]*\/[ \t\u00A0]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9])|\n[ \t\u00A0]*[0-9][0-9,]*[ \t\u00A0]*(?:\n|$)/;
+  const STRICT_COUNTED_RE = /(?<![a-z0-9_])[0-9]+(?:\.[0-9]+)?[ \t\u00A0]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|s|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?|flips?|hops?|jumps?|gates?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)(?:[ \t\u00A0]+it)?[ \t\u00A0]+in[ \t\u00A0]+[0-9]|(?<![a-z0-9_])on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try(?![a-z0-9_])|(?<![a-z0-9_])(?:score|combo)[ \t\u00A0]*[:=]?[ \t\u00A0]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\u00A0]+(?:out[ \t\u00A0]+of|of)[ \t\u00A0]+[0-9][0-9,]*(?![0-9])|(?<![a-z0-9_])off[ \t\u00A0]+by[ \t\u00A0]+[$€£]?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\u00A0]+(?:under|over)[ \t\u00A0]+(?:par|perfect)(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\u00A0]*\/[ \t\u00A0]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9])|\n[ \t\u00A0]*[0-9][0-9,]*[ \t\u00A0]*(?:\n|$)/;
   // A solve time like "0:42" or "1:05:12" (not a clock time such as "9:14 am").
   const STRICT_TIME_RE = /(?<![0-9:\/])[0-9]{1,2}:[0-5][0-9](?::[0-5][0-9])?(?![0-9:])(?![ \t\u00A0]*[ap]\.?m(?![a-z]))/;
-  const STRICT_HELP_RE = /(?<![a-z0-9_])(?:how to play|you have[ \t\u00A0]+[0-9]+|you get[ \t\u00A0]+[0-9]+|in[ \t\u00A0]+[0-9]+[ \t\u00A0]+(?:tries|guesses|attempts|chances)|guess the|find the|can you|each guess|tap to|rules|allowed)(?![a-z0-9_])/;
-  const STRICT_PUZZLE_NO_RE = /#[ \u00A0]?[0-9]{2}/;
+  const STRICT_HELP_RE = /^can you(?![a-z0-9_])|(?<![a-z0-9_])(?:how to play|you have[ \t\u00A0]+[0-9]+|you get[ \t\u00A0]+[0-9]+|in[ \t\u00A0]+[0-9]+[ \t\u00A0]+(?:tries|guesses|attempts|chances)|guess the|find the|each guess|tap to|rules|allowed)(?![a-z0-9_])/;
+  const STRICT_PUZZLE_NO_RE = /#[ \u00A0]?[0-9]{2}|(?<![a-z0-9_])puzzle[ \t\u00A0]+#?[0-9]{1,5}(?![0-9])/;
   // Results scored in other units (Krillion's "4,250m" depth, "87%", "1,200 xp").
-  const STRICT_MEASURED_RE = /(?<![a-z0-9_])[0-9][0-9,.]*[ \t\u00A0]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth)(?![a-z0-9_])/;
-  // A rank instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor").
-  const STRICT_RANK_RE = /(?<![a-z0-9_])(?:i got to|i reached|rank[ \t\u00A0]*:)[ \t\u00A0]*[a-z]|\(perfect\)/;
-  const STRICT_SOLVED_RE = /(?<![a-z0-9_])(?:solved|completed|finished|beat|scored)(?![a-z0-9_])/;
+  const STRICT_MEASURED_RE = /(?<![a-z0-9_])[0-9][0-9,.]*[ \t\u00A0]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth|sharp)(?![a-z0-9_])/;
+  // A rank or outcome phrase instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor", "spot on", "beat me").
+  const STRICT_RANK_RE = /(?<![a-z0-9_])(?:i got to|i reached|rank[ \t\u00A0]*:)[ \t\u00A0]*[a-z]|\(perfect\)|(?<![a-z0-9_])(?:spot on|beat me|surrendered|the answer was)(?![a-z0-9_])/;
+  const STRICT_SOLVED_RE = /(?<![a-z0-9_])(?:solved|completed|finished|beat|scored|passed|spot on|surrendered)(?![a-z0-9_])/;
   const STRICT_EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}⭐]/u;
   const NAME_PREFIX_RE = /^(?:the|nyt|daily)[ ]+/;
   const LINE_START_RE = /^(?:$|[0-9]+(?![0-9]*[:.\/])|[ \t\u00A0]*#|[ \t\u00A0]+[0-9][0-9,]{2,}(?![0-9,]*[:.\/]|[0-9,]*[ \t\u00A0]*m(?![a-z]))|[ \t\u00A0]+[-\u2013\u2014][ \t\u00A0]+)/;
@@ -700,18 +700,38 @@
   }
 
   // A share result that says the puzzle was NOT solved ("X/6", "Next time", Connections with four
-  // mistakes). Auto-logging records these as Missed (with the score) instead of Solved.
+  // mistakes). Auto-logging records these as Failed instead of Solved.
   const FAILED_FRACTION_RE = /(?<![0-9A-Za-z_/])x[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9/])/i;
-  const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t solve|failed(?![ \t\u00A0]+to(?![A-Za-z]))|out of (?:guesses|tries|lives)|you lost|game over|perdiste|has perdido|perdu|echec|échec|verloren|leider nicht|hai perso|não conseguiu)(?![A-Za-z0-9_])/i;
+  const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t (?:solve|get it)|couldn[’']t (?:get|find|solve)|failed(?![ \t\u00A0]+to(?![A-Za-z]))|result[ \t\u00A0]*:[ \t\u00A0]*lost|surrendered|beat me|out of (?:guesses|tries|lives|layers|swaps|moves|hearts)|missed the gambit|the dots got away|i gave up|i solved 0 puzzles|0[ \t\u00A0]+of[ \t\u00A0]+[1-9][0-9]*[ \t\u00A0]+(?:stones|words|puzzles|rounds)|you lost|game over|perdiste|has perdido|perdu|echec|échec|verloren|leider nicht|hai perso|não conseguiu)(?![A-Za-z0-9_])|(?:^|\n)[ \t\u00A0]*0[ \t\u00A0]*⭐|[·\/][ \t\u00A0]*❌|·[ \t\u00A0]*revealed\b/i;
   const GROUP_SQUARES = new Set(['\u{1F7E8}', '\u{1F7E9}', '\u{1F7E6}', '\u{1F7EA}']); // yellow green blue purple
-  // Fraction games where higher N/M is better (Waffle stars, GeoGrid/PokeDoku/Immaculate Grid/NintenDoku/etc.).
-  const HIGHER_FRACTION_CONTEXT_RE = /#waffle\b|wafflegame|geogrid|boxofficega|moviegrid|immaculate\s*grid|pokedoku|nintendoku|crossover|\bscore[ \t\u00A0]*:[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}\b|\bstars?\b/i;
+  // Fraction games where higher N/M is better (Waffle stars, GeoGrid/PokeDoku/Immaculate Grid/NintenDoku/quiz/grid games).
+  const HIGHER_FRACTION_CONTEXT_RE = /#waffle\b|wafflegame|geogrid|boxofficega|moviegrid|immaculate\s*grid|pokedoku|nintendoku|crossover|betweenle|historiaquest|statle|pricier|readthetape|freehand\.fun|futbolle\.com\/missing-xi|wordclips|quizingo|★|⭐|\bscore[ \t\u00A0]*:[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}\b|\bstars?\b|\brarity[ \t\u00A0]*:|\b[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*(?:calls?|correct|found|words?|rungs?|legs?|categories|groups|players|puzzles?[ \t]+(?:solved|cleared))\b/i;
   // Leading date patterns ("Played 11/13", "Date: 11/13/2026", "11/13/2026") that should not masquerade as N/M scores.
   const LEADING_DATE_RE = /\b(?:played|date|on)[ \t\u00A0:]+[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?\b|\b[0-9]{1,2}\/[0-9]{1,2}\/[0-9]{2,4}\b/gi;
   // Guess-based 0/M (e.g. "Wordle #1234 0/6") when not in a higher-is-better score/grid context.
-  const ZERO_FRACTION_RE = /(?:^|[^\d/.\-])0\s*\/\s*(\d{1,2})(?![\d/:,])/;
+  const ZERO_FRACTION_RE = /(?:^|[^\d/.\-#])0\s*\/\s*(\d{1,2})(?![\d/:,])/;
   function stripNonScoreDates(text) {
     return String(text || '').replace(LEADING_DATE_RE, ' ');
+  }
+  function normalizeKeycapDigits(text) {
+    return String(text || '')
+      .replace(/\u{1F51F}/gu, '10')
+      .replace(/([0-9])\uFE0F?\u20E3/g, '$1');
+  }
+
+  const RESULT_SQUARE_RE = /[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]/gu;
+  const GREEN_SQUARE_SET = new Set(['\u{1F7E9}', '\u{1F7E2}', '\u2705']);
+
+  function isHigherFractionResult(raw, n, max) {
+    if (HIGHER_FRACTION_CONTEXT_RE.test(raw)) return true;
+    if (typeof n === 'number' && typeof max === 'number' && max >= 3 && max <= 15 && n >= 0 && n < max) {
+      const cells = String(raw || '').match(RESULT_SQUARE_RE);
+      if (cells && cells.length === max) {
+        const greens = cells.filter((c) => GREEN_SQUARE_SET.has(c)).length;
+        if (greens === n) return true;
+      }
+    }
+    return false;
   }
 
   function isFailedShareResult(text) {
@@ -722,12 +742,14 @@
     const zm = ZERO_FRACTION_RE.exec(cleaned);
     if (zm) {
       const zMax = Number(zm[1]);
-      if (zMax >= 3 && zMax <= 99 && !HIGHER_FRACTION_CONTEXT_RE.test(t)) return true;
+      if (zMax >= 3 && zMax <= 99 && !isHigherFractionResult(t, 0, zMax)) return true;
     }
-    // Framed-style rows: every attempt red (🟥 / ❌) and no green anywhere means it was never solved.
+    // Framed-style rows: every attempt red (🟥 / ❌) and no green or partial-credit colour anywhere,
+    // and no positive N/100+ points score (e.g. Vowelless "7/100" with 🟨🟥🟥...).
     const cellsAll = Array.from(t);
     const reds = cellsAll.filter((c) => c === '\u{1F7E5}' || c === '❌').length;
-    if (reds >= 3 && !cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅')) return true;
+    const hasGreenOrPartial = cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅' || c === '\u{1F7E2}' || c === '\u{1F7E8}' || c === '\u{1F7E7}' || c === '\u{1F7E6}' || c === '\u{1F7EA}');
+    if (reds >= 3 && !hasGreenOrPartial && !/[1-9][0-9]*[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{3,}/.test(t)) return true;
     // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved.
     if (reds >= 1 && /[0-9]\uFE0F?\u20E3/.test(t)) return true;
     // Connections-style grid: rows of four group colours; a mixed row is a mistake, four ends the game.
@@ -739,29 +761,33 @@
     return mixedRows >= 4;
   }
 
-  const SCORE_RE = /(^|[^\d/.\-])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/:,])/;
-  const SCORE_GLOBAL_RE = /(^|[^\d/.\-])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/:,])/g;
-  // A slash fraction that is followed by a non-guess unit ("42/42 words", "12/15 points", "1/2 Found") or is clearly a date ("Squaredle 11/13:").
-  const SCORE_AFTER_NON_GUESS_RE = /^[ \t\u00A0]*(?:words?|pts|points?|%)/i;
+  const SCORE_RE = /(?:^|[^\d/.\-#])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/,]|:[0-9])/;
+  const SCORE_GLOBAL_RE = /(^|[^\d/.\-#])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/,]|:[0-9])/g;
+  // A slash fraction followed by a non-guess unit ("12/15 points", "54 moves" after "#40 / 54 moves").
+  const SCORE_AFTER_NON_GUESS_RE = /^[ \t\u00A0]*(?:pts|points?|%|moves?|swaps?|steps?|strokes?|shots?|flips?|tiles?|squares?)\b/i;
+  const SCORE_AFTER_WORDS_RE = /^[ \t\u00A0]*words?\b/i;
 
   /** "3/6" -> { n: 3, max: 6 }; "X/6" -> { n: null, max: 6, fail: true }; null when there's no N/M score. */
   function parseScore(text) {
-    const raw = String(text || '');
+    const raw = normalizeKeycapDigits(String(text || ''));
     const cleaned = stripNonScoreDates(raw);
     SCORE_GLOBAL_RE.lastIndex = 0;
     let m;
     while ((m = SCORE_GLOBAL_RE.exec(cleaned))) {
+      const before = cleaned.slice(0, m.index + m[1].length);
+      if (/#[ \t\u00A0]*$/.test(before)) continue;
       const max = Number(m[3]);
       if (!(max >= 3 && max <= 99)) continue;
       const after = cleaned.slice(m.index + m[0].length);
       if (/x/i.test(m[2])) return { n: null, max, fail: true };
       const n = Number(m[2]);
       if (n < 0 || n > max) continue;
-      // Skip "11/13:" style header dates (not followed by guess grids/scores) and "42/42 words" / "12/15 points" progress/point tallies.
-      if (max <= 31 && n >= 1 && n <= 12 && /^:/.test(after) && !HIGHER_FRACTION_CONTEXT_RE.test(raw)) continue;
+      // Skip "11/13:" style header dates (unless an explicit N/9 grid like "Immaculate Grid 850 9/9:") and non-guess units.
+      if (max <= 31 && n >= 1 && n <= 12 && /^:/.test(after) && !(max === 9 && /grid|doku/i.test(raw))) continue;
       if (SCORE_AFTER_NON_GUESS_RE.test(after)) continue;
+      if (SCORE_AFTER_WORDS_RE.test(after) && max > 15) continue;
       if (n === 0) {
-        if (HIGHER_FRACTION_CONTEXT_RE.test(raw)) return { n: 0, max, fail: false };
+        if (isHigherFractionResult(raw, 0, max)) return { n: 0, max, fail: false };
         return { n: null, max, fail: true };
       }
       return { n, max, fail: false };
@@ -777,36 +803,51 @@
   // "1h 3m" (no seconds).
   const TIME_HM_RE = /(?<![A-Za-z0-9_.])([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*([0-9]{1,2})[ \t\u00A0]*m(?:in(?:ute)?s?)?(?![A-Za-z0-9_])/i;
   const TIME_MINUTES_RE = /(?<![A-Za-z0-9_.])([0-9]{1,3})[ \t\u00A0]*min(?:ute)?s?(?![A-Za-z0-9_])/i;
+  const COMPARISON_PCT_RE = /\b(?:better|higher|faster|closer|more|smarter|further)[ \t\u00A0]+than[ \t\u00A0]+[0-9]+(?:\.[0-9]+)?%[ \t\u00A0]+of[ \t\u00A0]+players\b/gi;
+  const TOP_PERCENT_RE = /(?<![A-Za-z0-9_])top[ \t\u00A0]+([0-9]{1,2}(?:\.[0-9]+)?)%(?![A-Za-z0-9_])/i;
   const POINTS_RE = /(?<![A-Za-z0-9_#.,\-\u2212])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp|m|meters?|metres?|km|%)(?![A-Za-z0-9_])/i;
-  // "38,412/50,000" (TimeGuessr, FoodGuessr) or "265/500 km*" (Farflung): a total out of a maximum.
-  const POINTS_OF_RE = /(?<![0-9.,\/])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*\/[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?/i;
-  // A unit-less "m" is minutes ("58m"), unless it reads as a distance (Krillion's "4,250m" depth).
+  // "38,412/50,000" (TimeGuessr, FoodGuessr), "265/500 km*" (Farflung), or "5000 out of 5000" (Decade).
+  const POINTS_OF_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?/i;
   const DISTANCE_CONTEXT_RE = /depth|deep|dive|metre|meter|distance|krillion/i;
   const GOLF_CONTEXT_RE = /\u26F3|golf|strokes?|(?<![A-Za-z])par(?![A-Za-z])/i;
-  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total)[ \t\u00A0]*[:=]?[ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])/gi;
+  const GOLF_REL_PAR_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,3})[ \t\u00A0]+(under|over)[ \t\u00A0]+(?:par|perfect)|\+([0-9]{1,3})[ \t\u00A0]+over[ \t\u00A0]+(?:par|perfect)|even[ \t\u00A0]+par)(?![A-Za-z0-9_])/i;
+  const OFF_BY_RE = /(?:off[ \t\u00A0]+by[ \t\u00A0]+[$€£]?([0-9]+(?:\.[0-9]+)?)|[$€£]([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]+(?:total[ \t\u00A0]+)?off\b|(?<![0-9.])([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]*(?:°|years?|km|mi|miles?|m)[ \t\u00A0]+off\b)/i;
+  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total)[ \t\u00A0]*[:=][ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])|(?<![A-Za-z0-9_])(?:final[ \t\u00A0]+score|score)[ \t\u00A0]+([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])/gi;
   const NOT_THIS_SCORE_RE = /(?:high|best|top|record|max|average|avg)[ \t\u00A0]*$/i;
-  const COUNT_RE = /(?<![A-Za-z0-9_#.,\/])([0-9]{1,4})[ \t\u00A0]*(guess(?:es)?|tries|try|attempts?|moves?|mistakes?|swaps?|clicks?|steps?|strokes?|shots?|hints?|words?|clues?)(?![A-Za-z0-9_])/i;
+  const WORDS_FOUND_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,4})[ \t\u00A0]*words?[ \t\u00A0]+(?:found|cleared)|words[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4}))(?![0-9])/i;
+  const COUNT_RE = /(?<![A-Za-z0-9_#.,\/])([0-9]{1,4})[ \t\u00A0]*(guess(?:es)?|tries|try|attempts?|moves?|mistakes?|misses|strikes?|swaps?|clicks?|steps?|strokes?|shots?|flips?|hops?|jumps?|hints?|words?|clues?)(?![A-Za-z0-9_])/i;
+  const COUNT_LABEL_FIRST_RE = /(?<![A-Za-z0-9_])(?:total[ \t\u00A0]+|your[ \t\u00A0]+)?(guesses|tries|attempts|moves|mistakes|hints|flips|hops|jumps|strokes|shortest[ \t\u00A0]+path)[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4})(?![0-9])/i;
+  const INFINITY_GUESS_RE = /(?<![0-9.,\/#])([0-9]{1,4})[ \t\u00A0]*\/[ \t\u00A0]*\u221E/;
+  const FIRST_TRY_RE = /(?<![A-Za-z0-9_])(?:on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try|solved[ \t\u00A0]+first[ \t\u00A0]+try)(?![A-Za-z0-9_])/i;
+  const GRID_EQUALS_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}])\uFE0F?[ \t\u00A0]*=[ \t\u00A0]*([0-9]{1,4})(?![0-9])/u;
+  const SUM_EQUALS_RE = /[0-9]+[ \t\u00A0]*,[ \t\u00A0]*[0-9]+[^\n=]{0,40}=[ \t\u00A0]*([0-9]{1,6})(?![0-9])/;
+  const GATES_PASSED_RE = /(?<![A-Za-z0-9_])passed[ \t\u00A0]+([0-9]{1,4})[ \t\u00A0]+gates?\b/i;
+  const RARITY_RE = /(?<![A-Za-z0-9_])rarity[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,5}(?:\.[0-9]+)?)(?![0-9])/i;
   // "FE Guess 512 - guessed in 4" (not "solved in 4 min").
-  const GUESSED_IN_RE = /(?<![A-Za-z0-9_])(?:guessed|solved|got it)[ \t\u00A0]+in[ \t\u00A0]+([0-9]{1,3})(?![0-9:.,\/]|[ \t\u00A0]*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![A-Za-z]))/i;
+  const GUESSED_IN_RE = /(?<![A-Za-z0-9_])(?:guessed|solved|got it)(?:[ \t\u00A0]+it)?[ \t\u00A0]+in[ \t\u00A0]+([0-9]{1,3})(?![0-9:.,\/]|[ \t\u00A0]*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?![A-Za-z]))/i;
   const BARE_NUMBER_LINE_RE = /^[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*$/;
 
   const num = (s) => Number(String(s).replace(/,/g, ''));
   const signed = (sign, s) => (sign ? -1 : 1) * num(s);
 
-  /**
-   * What a result's score is, so like can be compared with like:
-   *   guesses "3/6"          -> { kind: 'guesses', n, max, group: 'g6', rank: n (lower is better) }
-   *   higher fractions       -> { kind: 'points', value: n, max, group: 'hi:9', rank: -n (higher is better) }
-   *   time "1:42", "1m 42s"  -> { kind: 'time', ms, group: 'time', rank: ms (lower is better) }
-   *   count "45 guesses"     -> { kind: 'count', n, unit, group: 'c:guesses', rank: n (lower is better) }
-   *   points "2,450 pts", "Score: 850", "4,250m", or a line that is only a number ("60")
-   *                          -> { kind: 'points', value, unit, group: 'p:pts', rank: -value (higher is better) }
-   * Each has a `label` for display. Null when the text has no score, or for a failed guess score.
-   */
+  function normalizeCountUnit(raw) {
+    return raw.toLowerCase()
+      .replace(/^(guess)(es)?$/, 'guesses').replace(/^(tries|try)$/, 'tries')
+      .replace(/^attempts?$/, 'attempts').replace(/^moves?$/, 'moves').replace(/^mistakes?$/, 'mistakes')
+      .replace(/^misses$/, 'misses').replace(/^strikes?$/, 'strikes')
+      .replace(/^swaps?$/, 'swaps').replace(/^clicks?$/, 'clicks').replace(/^steps?$/, 'steps')
+      .replace(/^strokes?$/, 'strokes').replace(/^shots?$/, 'shots').replace(/^flips?$/, 'flips')
+      .replace(/^hops?$/, 'hops').replace(/^jumps?$/, 'jumps').replace(/^hints?$/, 'hints')
+      .replace(/^words?$/, 'words').replace(/^clues?$/, 'clues')
+      .replace(/^shortest[ \t\u00A0]+path$/, 'words');
+  }
+
   function parseResultValue(text) {
-    const t = String(text || '');
-    if (!t.trim()) return null;
-    const cleaned = stripNonScoreDates(t);
+    const rawOrig = String(text || '');
+    if (!rawOrig.trim()) return null;
+    if (isFailedShareResult(rawOrig)) return null;
+    const t = normalizeKeycapDigits(rawOrig);
+    const cleaned = stripNonScoreDates(t).replace(COMPARISON_PCT_RE, ' ');
     let m = POINTS_OF_RE.exec(cleaned);
     if (m && num(m[1]) <= num(m[2])) {
       const value = num(m[1]);
@@ -817,10 +858,20 @@
     const g = parseScore(cleaned);
     if (g) {
       if (g.fail) return null;
-      if (HIGHER_FRACTION_CONTEXT_RE.test(t)) {
+      if (isHigherFractionResult(rawOrig, g.n, g.max)) {
         return { kind: 'points', value: g.n, max: g.max, unit: '', group: `hi:${g.max}`, rank: -g.n, label: `${g.n}/${g.max}` };
       }
       return { kind: 'guesses', n: g.n, max: g.max, group: `g${g.max}`, rank: g.n, label: `${g.n}/${g.max}` };
+    }
+    m = GRID_EQUALS_RE.exec(rawOrig);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` };
+    }
+    m = INFINITY_GUESS_RE.exec(cleaned);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` };
     }
     m = TIME_COLON_RE.exec(cleaned);
     if (m) {
@@ -837,24 +888,48 @@
       const ms = (Number(m[1]) * 3600 + Number(m[2]) * 60) * 1000;
       if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
     }
+    m = WORDS_FOUND_RE.exec(cleaned);
+    if (m) {
+      const value = Number(m[1] || m[2]);
+      return { kind: 'points', value, unit: 'words', group: 'p:words', rank: -value, label: `${value} words` };
+    }
     m = COUNT_RE.exec(cleaned);
     if (m) {
-      const unit = m[2].toLowerCase().replace(/^(guess)(es)?$/, 'guesses').replace(/^(tries|try)$/, 'tries')
-        .replace(/^attempts?$/, 'attempts').replace(/^moves?$/, 'moves').replace(/^mistakes?$/, 'mistakes')
-        .replace(/^swaps?$/, 'swaps').replace(/^clicks?$/, 'clicks').replace(/^steps?$/, 'steps')
-        .replace(/^strokes?$/, 'strokes').replace(/^shots?$/, 'shots').replace(/^hints?$/, 'hints')
-        .replace(/^words?$/, 'words').replace(/^clues?$/, 'clues');
+      const unit = normalizeCountUnit(m[2]);
       const n = Number(m[1]);
+      return { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` };
+    }
+    m = COUNT_LABEL_FIRST_RE.exec(cleaned);
+    if (m) {
+      const unit = normalizeCountUnit(m[1]);
+      const n = Number(m[2]);
       return { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` };
     }
     m = GUESSED_IN_RE.exec(cleaned);
     if (m) { const n = Number(m[1]); if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` }; }
+    if (FIRST_TRY_RE.test(cleaned)) {
+      return { kind: 'count', n: 1, unit: 'guesses', group: 'c:guesses', rank: 1, label: '1 guesses' };
+    }
+    m = GATES_PASSED_RE.exec(cleaned);
+    if (m) {
+      const value = Number(m[1]);
+      return { kind: 'points', value, unit: 'gates', group: 'p:gates', rank: -value, label: `${value} gates` };
+    }
+    m = SUM_EQUALS_RE.exec(cleaned);
+    if (m) {
+      const value = Number(m[1]);
+      return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
+    }
+    m = TOP_PERCENT_RE.exec(cleaned);
+    if (m) {
+      const val = Number(m[1]);
+      return { kind: 'count', n: val, unit: 'top%', group: 'c:top%', rank: val, label: `top ${val}%` };
+    }
     m = POINTS_RE.exec(cleaned);
     if (m) {
       const unitRaw = m[3].toLowerCase();
       const unit = /^(pts|points?)$/.test(unitRaw) ? 'pts' : (/^(m|meters?|metres?)$/.test(unitRaw) ? 'm' : unitRaw);
       const value = signed(m[1], m[2]);
-      // "58m" is a time; "4,250m" or "60m depth" is a distance.
       if (unitRaw === 'm' && !m[1] && /^[0-9]{1,3}$/.test(m[2]) && !DISTANCE_CONTEXT_RE.test(t)) {
         const ms = value * 60000;
         if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
@@ -863,20 +938,33 @@
     }
     SCORE_LABEL_RE.lastIndex = 0;
     while ((m = SCORE_LABEL_RE.exec(cleaned))) {
-      // "High score: 900 Score: 100" is a 100.
       if (NOT_THIS_SCORE_RE.test(cleaned.slice(0, m.index))) continue;
-      const value = signed(m[1], m[2]);
+      const value = signed(m[1] || m[3], m[2] || m[4]);
       return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
+    }
+    m = GOLF_REL_PAR_RE.exec(cleaned);
+    if (m) {
+      const rel = m[1] !== undefined ? (m[2].toLowerCase() === 'under' ? -Number(m[1]) : Number(m[1])) : (m[3] !== undefined ? Number(m[3]) : 0);
+      const lbl = rel < 0 ? `${rel} par` : (rel === 0 ? 'E par' : `+${rel} par`);
+      return { kind: 'count', n: rel, unit: 'par', group: 'c:par', rank: rel, label: lbl };
+    }
+    m = OFF_BY_RE.exec(cleaned);
+    if (m) {
+      const val = Number(m[1] || m[2] || m[3]);
+      return { kind: 'count', n: val, unit: 'off', group: 'c:off', rank: val, label: `off by ${val}` };
+    }
+    m = RARITY_RE.exec(cleaned);
+    if (m) {
+      const val = Number(m[1]);
+      return { kind: 'count', n: val, unit: 'rarity', group: 'c:rarity', rank: val, label: `${val} rarity` };
     }
     m = TIME_MINUTES_RE.exec(cleaned);
     if (m) { const ms = Number(m[1]) * 60000; if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) }; }
-    // A line that is only a number, after the first line (Krillion: "Krillion #117 🦐\n60").
     const lines = t.split(/\r?\n/);
     for (let i = 1; i < lines.length; i++) {
       const b = BARE_NUMBER_LINE_RE.exec(lines[i]);
       if (!b) continue;
       const value = num(b[1]);
-      // putt.day and other golf games: a bare number is strokes, and fewer is better.
       if (GOLF_CONTEXT_RE.test(t)) return { kind: 'count', n: value, unit: 'strokes', group: 'c:strokes', rank: value, label: `${value} strokes` };
       return { kind: 'points', value, unit: '', group: 'p:', rank: -value, label: pointsLabel(value, '') };
     }
@@ -888,6 +976,7 @@
     if (unit === '%') return `${v}%`;
     if (unit === 'm' || unit === 'km') return `${v}${unit}`;
     if (unit === 'xp') return `${v} XP`;
+    if (unit === 'words' || unit === 'gates') return `${v} ${unit}`;
     if (!unit) return v;
     return `${v} pts`;
   }
@@ -950,8 +1039,18 @@
     if (!values.length) return null;
     const v0 = values[0];
     if (v0.kind === 'time') return formatClock(values.reduce((a, v) => a + v.ms, 0) / values.length);
-    if (v0.kind === 'points') return pointsLabel(Math.round(values.reduce((a, v) => a + v.value, 0) / values.length * 10) / 10, v0.unit);
-    if (v0.kind === 'count') return `${Math.round(values.reduce((a, v) => a + v.n, 0) / values.length * 10) / 10} ${v0.unit}`;
+    if (v0.kind === 'points') {
+      const avg = Math.round(values.reduce((a, v) => a + v.value, 0) / values.length * 10) / 10;
+      if (v0.max) return `${avg}/${v0.max}`;
+      return pointsLabel(avg, v0.unit);
+    }
+    if (v0.kind === 'count') {
+      const avg = Math.round(values.reduce((a, v) => a + v.n, 0) / values.length * 10) / 10;
+      if (v0.unit === 'top%') return `top ${avg}%`;
+      if (v0.unit === 'par') return avg < 0 ? `${avg} par` : (avg === 0 ? 'E par' : `+${avg} par`);
+      if (v0.unit === 'off') return `off by ${avg}`;
+      return `${avg} ${v0.unit}`;
+    }
     return null;
   }
 
@@ -986,7 +1085,7 @@
       else continue;
       if (ok && Number(r.timeMs) > 0 && Number.isFinite(Number(r.timeMs))) times.push(Number(r.timeMs));
       const sc = parseScore(r.score);
-      if (!sc) continue;
+      if (!sc || isHigherFractionResult(r.score, sc.n, sc.max)) continue;
       parsed.push({ max: sc.max, n: sc.fail || !ok ? null : sc.n });
     }
     const played = won + failed + missed;
@@ -1174,7 +1273,10 @@
         if (start <= at && at - start < 5 * 60000) firstInLine += 1;
       } catch (e) {}
     });
-    const clutch = solved.map((r) => parseScore(r.score)).filter((p) => p && !p.fail && p.max >= 4 && p.n === p.max).length;
+    const clutch = solved.filter((r) => {
+      const p = parseScore(r.score);
+      return p && !p.fail && p.max >= 4 && p.n === p.max && !isHigherFractionResult(r.score, p.n, p.max);
+    }).length;
     let dawnPatrol = 0;
     for (const s of dawn.values()) { if (s.size > dawnPatrol) dawnPatrol = s.size; }
     return {
@@ -1257,7 +1359,10 @@
       if (!byDay.has(r.date)) byDay.set(r.date, new Set());
       byDay.get(r.date).add(gameKey(r));
     });
-    const guess = solvedRows.map((r) => parseScore(r.score)).filter((p) => p && !p.fail);
+    const guess = solvedRows.map((r) => {
+      const p = parseScore(r.score);
+      return p && !p.fail && !isHigherFractionResult(r.score, p.n, p.max) ? p : null;
+    }).filter(Boolean);
     const times = solvedRows.map((r) => Number(r.timeMs)).filter((x) => x > 0 && Number.isFinite(x));
     // Early bird / night owl: results logged within an hour after / before the game's reset.
     let early = 0;
@@ -1561,7 +1666,7 @@
     let best = null;
     solved.forEach((r) => {
       const p = parseScore(r.score);
-      if (!p || p.fail) return;
+      if (!p || p.fail || isHigherFractionResult(r.score, p.n, p.max)) return;
       const ratio = p.n / p.max;
       if (!best || ratio < best.ratio || (ratio === best.ratio && p.n < best.n)) best = { ratio, n: p.n, game: r.gameName || '', score: `${p.n}/${p.max}` };
     });
