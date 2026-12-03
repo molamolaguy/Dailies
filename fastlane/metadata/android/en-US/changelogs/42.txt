@@ -1,0 +1,3 @@
+- Full-screen Add / Edit Game page with Android Predictive Back and live Game Title search across 952 daily games.
+- Fixed personal-best ranking for higher-is-better quiz grids, top %, golf par, off-by scores, keycap digits, and Globle.
+- Reliable Globle auto-logging, horizontally aligned stacked notifications, unified red Missed / Failed calendar days, and Today's Results polish.
