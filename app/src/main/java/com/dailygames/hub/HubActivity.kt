@@ -30,6 +30,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -204,10 +205,33 @@ class HubActivity : ComponentActivity() {
         }
 
     /**
-     * Enabled only while the hub has something to close (modal / non-home tab). While disabled the
-     * system owns Back, so Android 13+ can play the predictive back-to-home animation (K1).
+     * Enabled only while the hub has something to close (page / modal / non-home tab). While disabled the
+     * system owns Back, so Android 13+ can play the predictive back-to-home animation (K1). When enabled,
+     * Android 14+ predictive back edge-swipe events stream to the WebView so full-screen pages such as
+     * Add / Edit Game smoothly scale and reveal the underlying page in real time.
      */
     private val backCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            if (!pageReady || !::webView.isInitialized) return
+            webView.evaluateJavascript(
+                "window.onBackGestureStart && window.onBackGestureStart(${backEvent.swipeEdge}, ${backEvent.touchY})",
+                null
+            )
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (!pageReady || !::webView.isInitialized) return
+            webView.evaluateJavascript(
+                "window.onBackGestureProgress && window.onBackGestureProgress(${backEvent.progress}, ${backEvent.swipeEdge})",
+                null
+            )
+        }
+
+        override fun handleOnBackCancelled() {
+            if (!pageReady || !::webView.isInitialized) return
+            webView.evaluateJavascript("window.onBackGestureCancel && window.onBackGestureCancel()", null)
+        }
+
         override fun handleOnBackPressed() = handleAppBackPress()
     }
 
