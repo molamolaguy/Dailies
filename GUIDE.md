@@ -1,8 +1,8 @@
-# Dailies 1.11.2: How the App Works
+# Dailies 1.12.0: How the App Works
 
 - **App name**: Dailies
 - **Package ID**: `com.dailygames.hub`
-- **Version**: `1.11.2` (`versionCode = 41`)
+- **Version**: `1.12.0` (`versionCode = 42`)
 - **Android**: 7.0 (API 24) or newer; built for Android 17 (API 37)
 - **Layout target**: large phones such as the Pixel XL line (about 448 CSS px wide), checked down to 360 px
 - **License**: GPL-3.0 (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
@@ -18,7 +18,7 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
 | Area | What you get |
 |---|---|
 | **Daily Hub** | A card for every game you add, with a live countdown to its next reset, your streak, and Play / Log / Edit actions. Search, sort, filter by All / Ready / Done, group finished games, long-press to drag-reorder or open Quick Actions (with notes), or tap **Play all** to run through unplayed games in sequence. |
-| **Adding games** | Paste or share a link (or a `dailies://add` shared list / QR code). The app reads the game's name, icon, category, target format/par, short description, reset time and reset time zone from the page, detects duplicates, and includes a built-in catalog of 69 popular daily games with known reset times. |
+| **Adding games** | Type a game title to search 952 built-in daily games with known schedules, or paste / share any link (or a `dailies://add` shared list / QR code) on the full-screen Add / Edit Game page with Android Predictive Back. |
 | **Reset times** | Each reset is stored in the time zone the game publishes it in (your local time, UTC, or a named zone such as `America/New_York` or `Europe/Berlin`). It's always shown in your phone's local time, with daylight-saving changes handled correctly. |
 | **Game player** | Full-screen player with Hub, a game switcher on the title, Next, an ad-block shield (with a blocked count), a ⋮ menu (Reload, Open in browser, Zoom) and Log. Supports fullscreen video and canvas, file uploads (Photo Picker), downloads, cookie-banner hiding, pull-to-refresh, dark game pages, asset preloading and safe `intent://` links. |
 | **Auto-logging** | When you tap a game's **Share** or **Copy** button — or when a game reaches its end screen — the result is captured. Going back to the hub logs it as Solved (or Missed for a failed result such as "X/6"), with the share text as your score and an **Undo** button. Practice, Unlimited, Replay and Archive rounds are ignored so they never overwrite today's Daily. You can also read results from screenshots via on-device OCR. |
@@ -715,6 +715,9 @@ Measured in the real WebView on the CI emulator (`SwipeTimingDeviceTest`, logcat
 - **2-column Completion Calendar summary strip (`index.html`, `app.css`)**: removed the redundant `Best streak` `.stat-tile` from `#viewStats` (leaving best streak in `#gameScoreStats` and `#recapCard`) and added `.stat-tiles.cal-tiles` (`repeat(2, minmax(0, 1fr))` with single-line `.s` sublabels) so `Current` and `Plays` expand cleanly without wrapping.
 - **Cobalt Blue Failed-day palette (`app.css`, `index.html`)**: replaced the orange/amber Failed highlight across `.cal-cell.failed`, `.status-failed`, `.hist-status.fail`, `.day-chip.fail`, and `.status-pick-failed` (dark & light themes) with high-contrast Cobalt Blue (`#3b82f6` / `#60a5fa` / `#bfdbfe` on dark, `#2563eb` / `#1e40af` on light) so Failed days stay distinct from Gold, streak amber, and rose-red Missed days.
 
+## 48. New in 1.12.0
 
-
-
+- **Full-screen Add / Edit Game page & Android Predictive Back (`index.html`, `app.css`, `HubActivity.kt`)**: converted `#modalAddGame` into a full-screen page sitting flush on the header's surface plane and wired `OnBackPressedCallback` (`handleOnBackStarted` / `handleOnBackProgressed` / `handleOnBackCancelled`) to `window.onBackGesture*`.
+- **952-game catalog & live Game Title search (`known-games.js`, `CatalogLinkChecker.kt`, `index.html`)**: expanded `KnownGames.CATALOG` to 952 live games with rotating background link batches (`MAX_ENTRIES_PER_PASS = 160`) and replaced `"Or pick from popular daily games"` with `.tsel-menu` / `.tsel-item` live title autocomplete (`KnownGames.search`).
+- **Score & personal-best audit fixes (`hub-core.js`, `ShareResultDetector.kt`)**: added `isHigherFractionResult` polarity for quiz/grid fractions, keycap digit normalization, Globle `= N`, `Absurdle N/∞`, `top X%`, golf `under/over par`, `off by N`, `Rarity: N`, and word-hunt counts while guarding `#N / M moves` and give-up shares.
+- **Globle auto-logging & UI polish (`share-hook.js`, `index.html`, `app.css`)**: fixed initial-load observer gating, IME `<form>` `submit` tracking, trailing fade-in scans, and scroll-safe `Share` button handling on Globle; aligned stacked `.app-toast` cards horizontally; unified calendar `.cal-cell.failed` and `.cal-cell.missed` in red under `Missed / Failed`; and removed the Today's Results emoji toggle while preventing toast overlap.

@@ -1421,7 +1421,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.11.2';
+    const APP_VERSION = '1.12.0';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4955,6 +4955,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.12.0': [
+        ['layers', 'Full-screen Add / Edit Game page & Predictive Back', 'Adding or editing a game now opens on a full-screen page with Android predictive back swipe-to-peek and live Game Title suggestions across 950+ daily games.'],
+        ['trophy', 'Smarter score & personal-best tracking', 'Higher-is-better grids (such as Immaculate Grid and Statle), top percentiles, golf par, off-by scores, keycap digits, and Globle results now parse and rank personal bests accurately.'],
+        ['sparkle', 'Globle auto-logging, Calendar & notification polish', 'Globle Share buttons capture reliably, stacked notifications align horizontally, Missed and Failed share a unified red calendar view, and Today\'s Results keeps emojis without toast overlap.']
+      ],
       '1.11.2': [
         ['layers', 'Expanded 2-column Calendar cards', 'Removed the duplicate Best Streak tile above Score stats so Current and Plays expand across 2 columns without wrapping onto extra lines.'],
         ['palette', 'Crisp Cobalt Blue for Failed days', 'Replaced the orange Failed highlight across the calendar, Daily Hub, day details, and Score History with Cobalt Blue so it stands cleanly apart from Gold, streak amber, and Missed red.']

@@ -1,3 +1,19 @@
+# Dailies 1.12.0
+
+A full-screen **Add / Edit Daily Game** page with Android Predictive Back and live **Game Title** search across 952 daily games, overhauled score & personal-best tracking across quiz grids, percentiles, golf par, and keycap formats, reliable **Globle** auto-logging, and UI polish across stacked notifications, the Completion Calendar, and **Today's results**. It installs over 1.11.2 and keeps everything, every setting included. If you're on 1.11.2, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Full-screen Add / Edit Game page & Android Predictive Back.** Replaced the centered Add/Edit dialog with a full-screen page sitting flush on the same surface plane as the header (`max-w-3xl` matching Daily Hub & Settings), and wired Android 14+ predictive back edge-swipe callbacks (`OnBackPressedCallback` → `window.onBackGesture*`) so swiping back smoothly scales and peeks the underlying page.
+- **952-game catalog & live Game Title search.** Added 887 verified live daily games (952 total after deduplication, with rotating background link maintenance in `CatalogLinkChecker`), removed `"Or pick from popular daily games"`, and turned **Game Title** into a live search box using Dailies' unified `.tsel-menu` / `.tsel-item` dropdown style that auto-fills URL, category, target format, reset schedule, and notes.
+- **Overhauled score & personal-best tracking.** Fixed higher-is-better `N/M` quiz and grid polarity (`Immaculate Grid 9/9:`, `Statle 6/10`, `Pricier`, `Betweenle`, `HistoriaQuest`, `Faultline`) so higher scores outrank lower ones, format averages as `X.X/M`, and never falsely unlock *Hole in one*, *Two-guess wonder*, or *Clutch*; added parsing and proper best-score polarity for **Globle** (`= N`), keycap digits (`7️⃣ guesses`), `Absurdle N/∞`, `on the first try`, label-first counts, `N out of M`, sum `= N`, `top X%` (lower is better), golf `under/over par`, `off by N`, `Rarity: N`, and word-hunt totals (`Words: N` / `N words found`); guarded `#N / M moves` (`Glide`) against `N/M` misreads; stripped `"Better than X% of players"` blurbs; and improved `isFailedShareResult` for give-up shares and `Vowelless` partial-credit scores.
+- **Reliable Globle auto-logging & UI polish.** Enabled initial-load `MutationObserver` scans, Android IME `<form>` `submit` listeners, trailing fade-in scans, and scroll-safe `Share` button tracking in `share-hook.js` for **Globle**; aligned stacked notification cards horizontally (`0deg` rotation/skew) with progressive width narrowing; unified **Missed** and **Failed** calendar days under a single red highlight and `Missed / Failed` legend; removed the `"Include emoji grids"` toggle on **Today's results** so emojis are always preserved; and elevated `#toastContainer` with top clearance on `#modalTodayResults` so the `"Copied"` notification never collides with the modal box.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.11.2
 
 Expanded 2-column Completion Calendar summary cards that keep **Current** and **Plays** on a single line, and a distinct Cobalt Blue highlight for **Failed** days so it never blends with Gold, streak amber, or **Missed** red. It installs over 1.11.1 and keeps everything, every setting included. If you're on 1.11.1, you can install it from **Settings → About → Check now**.
