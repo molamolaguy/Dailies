@@ -90,19 +90,19 @@ object CatalogLinkChecker {
 
     /** Extracts the `CATALOG` entries from `assets/known-games.js`. */
     fun parseCatalogJs(js: String): List<CatalogEntry> {
-        val start = js.indexOf("const CATALOG = [")
+        val marker = "const CATALOG = ["
+        val start = js.indexOf(marker)
         if (start < 0) return emptyList()
-        val end = js.indexOf("];", start)
-        if (end < 0) return emptyList()
-        val body = js.substring(start + "const CATALOG = [".length, end)
+        val arrayStart = start + marker.length
         val out = ArrayList<CatalogEntry>()
         val seen = HashSet<String>()
-        var depth = 0
+        var bracketDepth = 1
+        var braceDepth = 0
         var objStart = -1
         var inSingle = false
         var escaped = false
-        for (i in body.indices) {
-            val ch = body[i]
+        for (i in arrayStart until js.length) {
+            val ch = js[i]
             if (inSingle) {
                 if (escaped) {
                     escaped = false
@@ -115,14 +115,19 @@ object CatalogLinkChecker {
             }
             when (ch) {
                 '\'' -> inSingle = true
+                '[' -> bracketDepth += 1
+                ']' -> {
+                    bracketDepth -= 1
+                    if (bracketDepth == 0) break
+                }
                 '{' -> {
-                    if (depth == 0) objStart = i
-                    depth += 1
+                    if (braceDepth == 0) objStart = i
+                    braceDepth += 1
                 }
                 '}' -> {
-                    depth -= 1
-                    if (depth == 0 && objStart >= 0) {
-                        val block = body.substring(objStart, i + 1)
+                    braceDepth -= 1
+                    if (braceDepth == 0 && objStart >= 0) {
+                        val block = js.substring(objStart, i + 1)
                         parseEntryBlock(block)?.let { entry ->
                             if (seen.add(entry.key)) out += entry
                         }
@@ -147,7 +152,7 @@ object CatalogLinkChecker {
         if (host.isEmpty()) return null
         val path = PATH_FIELD_RE.find(block)?.groupValues?.get(1)?.trim().orEmpty()
         val explicitUrl = URL_FIELD_RE.find(block)?.groupValues?.get(1)?.trim().orEmpty()
-        val name = NAME_FIELD_RE.find(block)?.groupValues?.get(1)?.replace("\\'", "'")?.trim().orEmpty()
+        val name = NAME_FIELD_RE.find(block)?.groupValues?.get(1)?.replace("\\'", "'")?.replace("\\\\", "\\")?.trim().orEmpty()
         val url = explicitUrl.ifEmpty { "https://$host${path.ifEmpty { "/" }}" }
         val key = "$host$path"
         return CatalogEntry(key = key, name = name, host = host, path = path, url = url)
@@ -221,6 +226,9 @@ object CatalogLinkChecker {
         return EntryOutcome("ok")
     }
 
+    private const val KEY_CURSOR = "cursor"
+    private const val MAX_ENTRIES_PER_PASS = 160
+
     @Synchronized
     fun run(
         ctx: Context,
@@ -233,20 +241,37 @@ object CatalogLinkChecker {
         isActive: () -> Boolean = { true }
     ): Int {
         if (!isActive()) return 0
-        if (!force && !isDue(prefs(ctx).getLong(KEY_LAST_AT, 0L), nowMs)) return 0
+        val sp = prefs(ctx)
+        if (!force && !isDue(sp.getLong(KEY_LAST_AT, 0L), nowMs)) return 0
 
-        val entries = entriesOverride ?: runCatching {
+        val allEntries = entriesOverride ?: runCatching {
             ctx.assets.open("known-games.js").bufferedReader(Charsets.UTF_8).use { parseCatalogJs(it.readText()) }
         }.getOrDefault(emptyList())
-        if (entries.isEmpty()) return 0
+        if (allEntries.isEmpty()) return 0
+
+        val startCursor = if (entriesOverride != null) 0 else (sp.getInt(KEY_CURSOR, 0).coerceAtLeast(0) % allEntries.size)
+        val batchSize = if (entriesOverride != null) allEntries.size else minOf(MAX_ENTRIES_PER_PASS, allEntries.size)
+        val batch = ArrayList<CatalogEntry>(batchSize)
+        for (i in 0 until batchSize) {
+            batch += allEntries[(startCursor + i) % allEntries.size]
+        }
 
         val previous = readUpdatesObject(ctx)
+        val validKeys = allEntries.mapTo(HashSet(allEntries.size * 2)) { it.key }
         val updates = JSONObject()
-        val pool = Executors.newFixedThreadPool(minOf(3, entries.size))
+        val prevKeys = previous.keys()
+        while (prevKeys.hasNext()) {
+            val k = prevKeys.next()
+            if (k in validKeys) {
+                previous.optJSONObject(k)?.let { updates.put(k, JSONObject(it.toString())) }
+            }
+        }
+
+        val pool = Executors.newFixedThreadPool(minOf(4, batch.size))
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PASS_BUDGET_MS)
         var checked = 0
         try {
-            val futures = entries.map { entry ->
+            val futures = batch.map { entry ->
                 pool.submit(Callable {
                     if (!isActive() || System.nanoTime() > deadlineNs) null
                     else entry.key to runCatching { evaluateEntry(entry, fetch) }.getOrDefault(EntryOutcome("skip"))
@@ -266,9 +291,12 @@ object CatalogLinkChecker {
                         updates.put(key, JSONObject().put("status", "moved").put("url", outcome.url))
                     }
                     "dead" -> updates.put(key, JSONObject().put("status", "dead"))
-                    "skip" -> previous.optJSONObject(key)?.let { updates.put(key, it) }
+                    "skip" -> {
+                        // Leave any existing override untouched.
+                    }
                     "ok" -> {
                         // Healthy at its bundled address: drop any stale override.
+                        updates.remove(key)
                     }
                 }
             }
@@ -287,7 +315,12 @@ object CatalogLinkChecker {
             f.writeText(payload.toString())
             tmp.delete()
         }
-        prefs(ctx).edit { putLong(KEY_LAST_AT, nowMs) }
+        sp.edit {
+            putLong(KEY_LAST_AT, nowMs)
+            if (entriesOverride == null) {
+                putInt(KEY_CURSOR, (startCursor + checked) % allEntries.size)
+            }
+        }
         HubActivity.notifyCatalogLinksUpdated(payload.toString())
         return updates.length()
     }

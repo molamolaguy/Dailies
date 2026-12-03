@@ -324,8 +324,7 @@
           <div id="calendarDaysGrid" class="cal-grid"></div>
           <div class="cal-legend pt-3">
             <span><span class="status-dot status-ready legend-done"></span>Completed</span>
-            <span><span class="status-dot status-failed"></span>Failed</span>
-            <span><span class="status-dot status-missed"></span>Missed</span>
+            <span><span class="status-dot status-missed"></span>Missed / Failed</span>
             <span><span class="status-dot" style="box-shadow: inset 0 0 0 2px var(--md-primary);"></span>Today</span>
           </div>
         </div>
@@ -737,117 +736,127 @@
 
   </main>
 
-  <!-- ADD / EDIT GAME MODAL (Refresh Schedule Reference always uses device local time) -->
-  <div id="modalAddGame" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-3 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="modalAddTitle">
-    <div tabindex="-1" class="modal-panel glass-card modal-sheet-panel w-full max-w-lg border border-slate-700 shadow-2xl">
-      <div class="flex items-center justify-between gap-3">
-        <h3 id="modalAddTitle" class="text-base font-bold text-white truncate">Add Daily Game by Link</h3>
-        <button id="btnCloseAddModal" type="button" class="icon-btn shrink-0" aria-label="Close"><span class="ico ico-close" aria-hidden="true"></span></button>
+  <!-- ADD / EDIT GAME PAGE (Full-screen page on the same plane as header, with Android predictive back) -->
+  <div id="modalAddGame" class="add-game-page hidden" role="dialog" aria-modal="true" aria-labelledby="modalAddTitle">
+    <div class="add-page-topbar">
+      <div class="add-page-topbar-inner max-w-3xl mx-auto">
+        <button id="btnCloseAddModal" type="button" class="icon-btn shrink-0" aria-label="Back" title="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h3 id="modalAddTitle" class="hub-title-text truncate">Add Daily Game</h3>
       </div>
+    </div>
 
-      <form id="formSaveGame" class="space-y-3.5 text-xs sm:text-sm">
-        <input type="hidden" id="editGameId" value="" />
+    <div class="add-page-body max-w-3xl mx-auto">
+      <div tabindex="-1" class="modal-panel add-game-plane">
+        <form id="formSaveGame" class="space-y-4 text-xs sm:text-sm">
+          <input type="hidden" id="editGameId" value="" />
 
-        <div id="editTodayEntry" class="hidden p-3 rounded-2xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-xs font-semibold text-slate-200">Today's entry</p>
-            <p id="editTodayEntrySummary" class="text-[11px] text-slate-400 truncate"></p>
+          <div id="editTodayEntry" class="hidden p-3 rounded-2xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-xs font-semibold text-slate-200">Today's entry</p>
+              <p id="editTodayEntrySummary" class="text-[11px] text-slate-400 truncate"></p>
+            </div>
+            <button id="btnEditTodayEntry" type="button" class="shrink-0 px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">Edit entry</button>
           </div>
-          <button id="btnEditTodayEntry" type="button" class="shrink-0 px-3.5 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">Edit entry</button>
-        </div>
 
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label for="inputGameUrl" class="block text-xs font-semibold text-slate-300">Daily Game URL *</label>
-            <span id="scrapeStatusBadge" class="text-[11px] text-indigo-300 hidden">Scraping website…</span>
-          </div>
-          <div class="flex gap-2">
-            <input id="inputGameUrl" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" required placeholder="Paste a daily game link, e.g. nytimes.com/games/wordle" class="modal-input flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
-            <button id="btnAutoDetectMeta" type="button" class="px-4 py-2 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold shrink-0">Scrape Site</button>
-          </div>
-          <button id="btnBrowseGames" type="button" class="mt-2 text-xs font-semibold text-indigo-300 underline-offset-2 hover:underline">Or pick from popular daily games</button>
-          <div id="sameGameNote" class="same-game-note hidden" role="status">
-            <p id="sameGameText"></p>
-            <button id="btnOpenSameGame" type="button" class="removed-add">Open</button>
-          </div>
-          <div id="removedGames" class="removed-games hidden"></div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="sm:col-span-2">
+          <div class="title-search-wrap">
             <label for="inputGameName" class="block text-xs font-semibold text-slate-300 mb-1">Game Title *</label>
-            <input id="inputGameName" type="text" required placeholder="e.g. Wordle" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
+            <div class="title-search-input-box">
+              <span class="title-search-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
+              </span>
+              <input id="inputGameName" type="text" autocomplete="off" spellcheck="false" required placeholder="e.g. Wordle, Globle, Connections" aria-autocomplete="list" aria-controls="gameTitleSuggestions" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
+              <button id="btnClearGameName" type="button" class="title-search-clear hidden" aria-label="Clear title"><span class="ico ico-close" aria-hidden="true"></span></button>
+            </div>
+            <div id="gameTitleSuggestions" class="tsel-menu title-suggest-menu hidden" role="listbox" aria-label="Matching games"></div>
           </div>
+
           <div>
-            <label for="inputGameIcon" class="block text-xs font-semibold text-slate-300 mb-1">Favicon URL / Icon</label>
-            <div class="flex items-center gap-2">
-              <div id="inputIconPreview" class="w-10 h-10 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden text-base"><span class="ico ico-gamepad ico-lg" aria-hidden="true"></span></div>
-              <input id="inputGameIcon" type="text" value="" placeholder="Icon image URL (optional)" class="modal-input w-full px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white text-xs" />
+            <div class="flex items-center justify-between mb-1">
+              <label for="inputGameUrl" class="block text-xs font-semibold text-slate-300">Daily Game URL *</label>
+              <span id="scrapeStatusBadge" class="text-[11px] text-indigo-300 hidden">Scraping website…</span>
+            </div>
+            <div class="flex gap-2">
+              <input id="inputGameUrl" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" required placeholder="Paste a daily game link, e.g. nytimes.com/games/wordle" class="modal-input flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
+              <button id="btnAutoDetectMeta" type="button" class="px-4 py-2 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold shrink-0">Scrape Site</button>
+            </div>
+            <div id="sameGameNote" class="same-game-note hidden" role="status">
+              <p id="sameGameText"></p>
+              <button id="btnOpenSameGame" type="button" class="removed-add">Open</button>
+            </div>
+            <div id="removedGames" class="removed-games hidden"></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="inputGameIcon" class="block text-xs font-semibold text-slate-300 mb-1">Favicon URL / Icon</label>
+              <div class="flex items-center gap-2">
+                <div id="inputIconPreview" class="w-10 h-10 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden text-base"><span class="ico ico-gamepad ico-lg" aria-hidden="true"></span></div>
+                <input id="inputGameIcon" type="text" value="" placeholder="Icon image URL (optional)" class="modal-input w-full px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white text-xs" />
+              </div>
+            </div>
+            <div>
+              <label for="inputGameCategory" class="block text-xs font-semibold text-slate-300 mb-1">Category</label>
+              <select id="inputGameCategory" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+                <option value="Gaming & RPG">Gaming &amp; RPG</option>
+                <option value="Word & Association">Word &amp; Association</option>
+                <option value="Geography & Maps">Geography &amp; Maps</option>
+                <option value="Math & Logic">Math &amp; Logic</option>
+                <option value="Movies & Media">Movies &amp; Media</option>
+                <option value="Custom Daily">Custom Daily</option>
+              </select>
+            </div>
+            <div>
+              <label for="inputGameMaxTries" class="block text-xs font-semibold text-slate-300 mb-1">Target Format / Par</label>
+              <input id="inputGameMaxTries" type="text" placeholder="e.g. 6 guesses, Timed" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
             </div>
           </div>
-        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800">
+            <label for="inputResetTime" class="block text-xs font-semibold text-indigo-300 mb-1.5">Daily Refresh Time * <span class="text-slate-400 font-medium">(in the zone the game uses)</span></label>
+            <div class="flex items-center gap-2">
+              <input id="inputResetTime" type="time" value="00:00" required class="modal-input flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-slate-950 border border-slate-700 text-white font-mono" />
+              <select id="inputResetZone" aria-label="Time zone the reset time is in" class="shrink-0 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white" style="max-width: 46%;">
+                <option value="local">My local time</option>
+                <option value="utc">UTC</option>
+              </select>
+            </div>
+            <p id="inputResetZoneHint" class="mt-1.5 text-[11px] text-slate-400"></p>
+          </div>
+
           <div>
-            <label for="inputGameCategory" class="block text-xs font-semibold text-slate-300 mb-1">Category</label>
-            <select id="inputGameCategory" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
-              <option value="Gaming & RPG">Gaming &amp; RPG</option>
-              <option value="Word & Association">Word &amp; Association</option>
-              <option value="Geography & Maps">Geography &amp; Maps</option>
-              <option value="Math & Logic">Math &amp; Logic</option>
-              <option value="Movies & Media">Movies &amp; Media</option>
-              <option value="Custom Daily">Custom Daily</option>
-            </select>
+            <label for="inputGameDesc" class="block text-xs font-semibold text-slate-300 mb-1">Notes / Rules Reminder</label>
+            <input id="inputGameDesc" type="text" placeholder="e.g. Color-coded character attributes across 14 Fire Emblem releases" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
           </div>
+
           <div>
-            <label for="inputGameMaxTries" class="block text-xs font-semibold text-slate-300 mb-1">Target Format / Par</label>
-            <input id="inputGameMaxTries" type="text" placeholder="e.g. 8 guesses, Daily Dive" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
-          </div>
-        </div>
-
-        <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800">
-          <label for="inputResetTime" class="block text-xs font-semibold text-indigo-300 mb-1.5">Daily Refresh Time * <span class="text-slate-400 font-medium">(in the zone the game uses)</span></label>
-          <div class="flex items-center gap-2">
-            <input id="inputResetTime" type="time" value="00:00" required class="modal-input flex-1 min-w-0 px-3.5 py-2 rounded-2xl bg-slate-950 border border-slate-700 text-white font-mono" />
-            <select id="inputResetZone" aria-label="Time zone the reset time is in" class="shrink-0 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white" style="max-width: 46%;">
-              <option value="local">My local time</option>
-              <option value="utc">UTC</option>
+            <label for="inputGameReminder" class="block text-xs font-semibold text-slate-300 mb-1">Streak reminder for this game</label>
+            <select id="inputGameReminder" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+              <option value="-1">Same as Settings</option>
+              <option value="0">Off for this game</option>
+              <option value="30">30 min before reset</option>
+              <option value="60">1 hr before reset</option>
+              <option value="120">2 hr before reset</option>
+              <option value="180">3 hr before reset</option>
+              <option value="360">6 hr before reset</option>
             </select>
+            <p class="mt-1 text-[11px] text-slate-400">Reminds you when you have a streak and haven't logged today.</p>
           </div>
-          <p id="inputResetZoneHint" class="mt-1.5 text-[11px] text-slate-400"></p>
-        </div>
 
-        <div>
-          <label for="inputGameDesc" class="block text-xs font-semibold text-slate-300 mb-1">Notes / Rules Reminder</label>
-          <input id="inputGameDesc" type="text" placeholder="e.g. Color-coded character attributes across 14 Fire Emblem releases" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
-        </div>
+          <label class="flex items-center justify-between gap-3 cursor-pointer select-none pt-1">
+            <span class="text-xs text-slate-200">Notify me right when this game's next puzzle reset occurs</span>
+            <input id="inputNotifyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+          </label>
 
-        <div>
-          <label for="inputGameReminder" class="block text-xs font-semibold text-slate-300 mb-1">Streak reminder for this game</label>
-          <select id="inputGameReminder" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
-            <option value="-1">Same as Settings</option>
-            <option value="0">Off for this game</option>
-            <option value="30">30 min before reset</option>
-            <option value="60">1 hr before reset</option>
-            <option value="120">2 hr before reset</option>
-            <option value="180">3 hr before reset</option>
-            <option value="360">6 hr before reset</option>
-          </select>
-          <p class="mt-1 text-[11px] text-slate-400">Reminds you when you have a streak and haven't logged today.</p>
-        </div>
-
-        <label class="flex items-center justify-between gap-3 cursor-pointer select-none pt-1">
-          <span class="text-xs text-slate-200">Notify me right when this game's next puzzle reset occurs</span>
-          <input id="inputNotifyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
-        </label>
-
-        <div class="modal-footer flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
-          <button id="btnRemoveFromEdit" type="button" class="hidden px-3.5 py-2 rounded-full text-rose-300 text-xs font-semibold border border-rose-500/30">Remove</button>
-          <button id="btnArchiveFromEdit" type="button" class="hidden mr-auto px-3.5 py-2 rounded-full text-slate-300 text-xs font-semibold border border-slate-700">Archive</button>
-          <button id="btnCancelAddModal" type="button" class="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Cancel</button>
-          <button type="submit" class="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg">Save Daily Game</button>
-        </div>
-      </form>
+          <div class="modal-footer flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
+            <button id="btnRemoveFromEdit" type="button" class="hidden px-3.5 py-2 rounded-full text-rose-300 text-xs font-semibold border border-rose-500/30">Remove</button>
+            <button id="btnArchiveFromEdit" type="button" class="hidden mr-auto px-3.5 py-2 rounded-full text-slate-300 text-xs font-semibold border border-slate-700">Archive</button>
+            <button id="btnCancelAddModal" type="button" class="px-4 py-2 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold">Cancel</button>
+            <button type="submit" class="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg">Save Daily Game</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -908,20 +917,6 @@
     </div>
   </div>
 
-  <!-- POPULAR GAMES PICKER (built-in catalogue) -->
-  <div id="modalBrowseGames" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-3 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="browseGamesTitle">
-    <div tabindex="-1" class="modal-panel glass-card modal-sheet-panel w-full max-w-lg border border-slate-700 shadow-2xl">
-      <div class="flex items-center justify-between gap-3">
-        <h3 id="browseGamesTitle" class="text-base font-bold text-white">Popular daily games</h3>
-        <button type="button" data-close-modal="modalBrowseGames" class="icon-btn shrink-0" aria-label="Close"><span class="ico ico-close" aria-hidden="true"></span></button>
-      </div>
-      <div class="space-y-3">
-        <input id="browseGamesSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search games" aria-label="Search games" class="w-full px-4 py-2.5 rounded-full bg-slate-900 border border-slate-700 text-white text-sm placeholder-slate-500" />
-        <div id="browseGamesList" class="browse-list"></div>
-      </div>
-    </div>
-  </div>
-
   <!-- After logging a game played in the player: open the next one, or stay home -->
   <div id="modalAchievement" class="fixed inset-0 z-50 hidden bg-black/80 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-labelledby="achDetailTitle">
     <div tabindex="-1" class="modal-panel glass-card ach-detail-panel w-full max-w-md border border-slate-700 shadow-2xl">
@@ -969,7 +964,6 @@
         </div>
         <button type="button" data-close-modal="modalTodayResults" class="icon-btn shrink-0" aria-label="Close"><span class="ico ico-close" aria-hidden="true"></span></button>
       </div>
-      <label class="today-results-opt"><input id="todayResultsGrids" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" /><span>Include emoji grids</span></label>
       <pre id="todayResultsPreview" class="today-results-preview" dir="auto"></pre>
       <div class="today-results-actions">
         <button id="btnTodayResultsCopy" type="button" class="px-4 py-2.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold icon-label"><span class="ico ico-paste" aria-hidden="true"></span>Copy</button>
@@ -1280,7 +1274,7 @@
   </div>
 
   <!-- TOAST NOTIFICATION BANNER -->
-  <div id="toastContainer" role="status" aria-live="polite" style="top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + var(--app-topbar-h, 52px) + 0.5rem);" class="fixed z-50 max-w-md pointer-events-none"></div>
+  <div id="toastContainer" role="status" aria-live="polite" style="top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + var(--app-topbar-h, 52px) + 0.5rem);" class="fixed z-[60] max-w-md pointer-events-none"></div>
 
   <!-- "FINISHED PLAYING?" SHEET (shown when returning from a game that isn't logged yet) -->
   <div id="returnPrompt" class="return-sheet hidden" role="dialog" aria-labelledby="returnPromptTitle">
@@ -2558,7 +2552,6 @@
     }
 
     const TOAST_DURATION_MS = 4500;
-    let toastDeckSeq = 0;
 
     function scheduleToastExpiry(toast) {
       if (!toast || toast.dataset.leaving === '1' || toast.dataset.dragging === '1') return;
@@ -2617,7 +2610,7 @@
           toast.style.pointerEvents = 'auto';
           if (toast.dataset.dragging !== '1') {
             toast.style.transition = '';
-            toast.style.transform = 'translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg)';
+            toast.style.transform = 'translate3d(0, 0, 0) scale(1)';
             toast.style.opacity = '1';
             if (!toast._timer) scheduleToastExpiry(toast);
           }
@@ -2629,17 +2622,13 @@
           toast.style.height = `${frontH}px`;
           toast.style.pointerEvents = 'none';
           toast.style.transition = '';
-          const dir = Number(toast.dataset.dir) || 1;
           if (depth <= 3) {
-            const y = depth === 1 ? 9 : (depth === 2 ? 17 : 24);
-            const scale = depth === 1 ? 0.968 : (depth === 2 ? 0.936 : 0.904);
-            const rot = (depth === 1 ? 1.8 : (depth === 2 ? 2.5 : 3.1)) * dir;
-            const skew = (depth === 1 ? 0.5 : 0.8) * dir;
-            const shiftX = (depth === 1 ? 3.5 : (depth === 2 ? 6 : 8)) * dir;
-            toast.style.transform = `translate3d(${shiftX}px, ${y}px, 0) scale(${scale}) rotate(${rot}deg) skewX(${skew}deg)`;
+            const y = depth === 1 ? 8 : (depth === 2 ? 15 : 21);
+            const scale = depth === 1 ? 0.95 : (depth === 2 ? 0.90 : 0.85);
+            toast.style.transform = `translate3d(0, ${y}px, 0) scale(${scale})`;
             toast.style.opacity = depth === 1 ? '0.95' : (depth === 2 ? '0.86' : '0.74');
           } else {
-            toast.style.transform = 'translate3d(0, 26px, 0) scale(0.88)';
+            toast.style.transform = 'translate3d(0, 21px, 0) scale(0.82)';
             toast.style.opacity = '0';
           }
         }
@@ -2663,7 +2652,6 @@
         victim.remove();
       }
       const toast = document.createElement('div');
-      toast.dataset.dir = (toastDeckSeq++ % 2 === 0) ? '-1' : '1';
       toast.dataset.depth = '0';
       toast._expiresAt = Date.now() + TOAST_DURATION_MS;
       toast._timer = null;
@@ -2752,7 +2740,7 @@
         if (dist > (horizontal ? toast.offsetWidth * 0.3 : 36) || (fast && dist > 48)) {
           haptic('tick');
           const exit = horizontal
-            ? `translate3d(${dx > 0 ? '' : '-'}112%, 0, 0) rotate(${dx > 0 ? 5 : -5}deg)`
+            ? `translate3d(${dx > 0 ? '' : '-'}112%, 0, 0)`
             : 'translate3d(0, -120%, 0)';
           dismissToast(toast, exit);
         } else {
@@ -2786,8 +2774,7 @@
         if (e.cancelable) e.preventDefault();
         const up = Math.min(0, dy);
         const horizontal = Math.abs(dx) >= Math.abs(up);
-        const tilt = horizontal ? Math.max(-6, Math.min(6, dx * 0.025)) : 0;
-        toast.style.transform = horizontal ? `translate3d(${dx}px, 0, 0) rotate(${tilt}deg)` : `translate3d(0, ${up}px, 0)`;
+        toast.style.transform = horizontal ? `translate3d(${dx}px, 0, 0)` : `translate3d(0, ${up}px, 0)`;
         toast.style.opacity = String(Math.max(0.2, 1 - (horizontal ? Math.abs(dx) / toast.offsetWidth : -up / 80)));
       }, { passive: false });
       toast.addEventListener('touchend', end);
@@ -3845,51 +3832,90 @@
     }
     window.onCatalogLinksUpdated = function (payload) {
       applyCatalogUpdatesPayload(payload);
-      if (isModalOpen('modalBrowseGames')) renderBrowseGames();
+      if (isModalOpen('modalAddGame')) renderTitleSuggestions();
     };
-    function renderBrowseGames() {
-      const list = document.getElementById('browseGamesList');
-      if (!list) return;
-      const q = String((document.getElementById('browseGamesSearch') || {}).value || '').trim().toLowerCase();
-      const entries = KnownGames.CATALOG.filter((e) => {
-        if (!q) return !e.dead;
-        return `${e.name} ${e.host} ${e.category} ${e.desc}`.toLowerCase().includes(q);
-      });
-      const groups = new Map();
-      entries.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((e) => {
-        if (!groups.has(e.category)) groups.set(e.category, []);
-        groups.get(e.category).push(e);
-      });
-      if (!entries.length) { list.innerHTML = '<p class="py-6 text-center text-xs text-slate-500">No games match.</p>'; return; }
-      list.innerHTML = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([cat, items]) => `
-        <p class="browse-cat">${escapeHtml(cat)}</p>
-        ${items.map((e) => {
-          const url = catalogUrl(e);
-          const added = Boolean(findGameByUrl(url));
-          const unavailable = Boolean(e.dead) && !added;
-          const badge = added ? 'Added' : (unavailable ? 'Offline' : 'Add');
-          return `<button type="button" class="browse-row" data-browse-url="${escapeHtml(url)}"${(added || unavailable) ? ' disabled' : ''}>
-            <span class="browse-icon">${renderGameIconHtml(getDefaultFaviconUrl(url), e.name, 'w-5 h-5')}</span>
-            <span class="browse-text"><span class="browse-name">${escapeHtml(e.name)}</span><span class="browse-desc">${escapeHtml(e.desc)}</span></span>
-            <span class="browse-add">${badge}</span>
-          </button>`;
-        }).join('')}`).join('');
+
+    let titleSuggestMatches = [];
+    let titleSuggestActiveIndex = -1;
+    function syncClearGameNameBtn() {
+      const inp = document.getElementById('inputGameName');
+      const btn = document.getElementById('btnClearGameName');
+      if (btn && inp) btn.classList.toggle('hidden', !inp.value.trim());
     }
-    // Opened from the Add form: closing the picker without a pick goes back to it, as typed.
-    let browseReturnToAdd = false;
-    function openBrowseGames() {
-      const fromAdd = isModalOpen('modalAddGame');
-      const search = document.getElementById('browseGamesSearch');
-      if (search) search.value = '';
-      renderBrowseGames();
-      openModal('modalBrowseGames');
-      browseReturnToAdd = fromAdd; // after openModal, which closes the Add form (and resets this)
+    function hideTitleSuggestions() {
+      const box = document.getElementById('gameTitleSuggestions');
+      if (box) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      }
+      titleSuggestMatches = [];
+      titleSuggestActiveIndex = -1;
     }
-    function pickBrowseGame(url) {
-      browseReturnToAdd = false;
-      closeModal('modalBrowseGames');
-      const meta = inferGameMetaFromUrl(url);
-      openAddOrEditModal(meta || { url }, null);
+    function renderTitleSuggestions() {
+      syncClearGameNameBtn();
+      const box = document.getElementById('gameTitleSuggestions');
+      const inp = document.getElementById('inputGameName');
+      if (!box || !inp || typeof KnownGames === 'undefined' || typeof KnownGames.search !== 'function') return;
+      const isEdit = Boolean(document.getElementById('editGameId').value);
+      const q = String(inp.value || '').trim();
+      if (isEdit || !q) {
+        hideTitleSuggestions();
+        return;
+      }
+      const matches = KnownGames.search(q, 8);
+      if (!matches.length) {
+        hideTitleSuggestions();
+        return;
+      }
+      titleSuggestMatches = matches;
+      if (titleSuggestActiveIndex >= matches.length) titleSuggestActiveIndex = -1;
+      if (themedSelectOpen) themedSelectOpen.close();
+      box.innerHTML = matches.map((e, idx) => {
+        const url = catalogUrl(e);
+        const added = Boolean(findGameByUrl(url));
+        const selected = idx === titleSuggestActiveIndex;
+        return `<button type="button" role="option" aria-selected="${selected}" class="tsel-item${selected ? ' on' : ''}" data-suggest-idx="${idx}">
+          <span class="tsel-label">${escapeHtml(e.name)}</span>
+          ${added ? '<span class="tsel-check" aria-hidden="true">✓</span>' : `<span class="tsel-sub">${escapeHtml(e.host || '')}</span>`}
+        </button>`;
+      }).join('');
+      box.classList.remove('hidden');
+    }
+    function pickTitleSuggestion(entry) {
+      if (!entry) return;
+      const url = catalogUrl(entry);
+      hideTitleSuggestions();
+      document.getElementById('inputGameName').value = entry.name || '';
+      document.getElementById('inputGameUrl').value = url;
+      prevUrlInputValue = url;
+      lastAutoScrapedUrl = cleanGameUrl(url);
+      syncClearGameNameBtn();
+
+      const catSel = document.getElementById('inputGameCategory');
+      if (catSel && entry.category) {
+        if (![...catSel.options].some((o) => o.value === entry.category)) {
+          const o = document.createElement('option');
+          o.value = entry.category;
+          o.textContent = entry.category;
+          catSel.appendChild(o);
+        }
+        catSel.value = entry.category;
+      }
+      document.getElementById('inputGameMaxTries').value = entry.maxTries || 'Daily Puzzle';
+      document.getElementById('inputResetTime').value = /^\d{2}:\d{2}$/.test(String(entry.resetTime || '')) ? entry.resetTime : '00:00';
+      setZoneSelectValue(entry.resetZone || 'local');
+      document.getElementById('inputGameDesc').value = entry.desc || '';
+      ['inputGameName', 'inputGameCategory', 'inputGameMaxTries', 'inputResetTime', 'inputResetZone', 'inputGameDesc'].forEach((k) => userEditedModalFields.add(k));
+      if (window.__updateZoneHint) window.__updateZoneHint();
+      updateModalIconPreview();
+      renderSameGameNote();
+      if (!document.getElementById('inputGameIcon').value.trim() && (!state.settings || state.settings.autoScrape !== false)) {
+        scrapeWebsiteMetadata(url).then((scraped) => {
+          if (scraped && isModalOpen('modalAddGame') && cleanGameUrl(document.getElementById('inputGameUrl').value) === cleanGameUrl(url)) {
+            applyScrapedMetaToModal(scraped, false);
+          }
+        });
+      }
     }
 
     // ---- Auto-detected reset times ----
@@ -4018,6 +4044,7 @@
       sel.addEventListener('change', refresh);
       refresh();
       btn.addEventListener('click', () => {
+        hideTitleSuggestions();
         if (themedSelectOpen) { themedSelectOpen.close(); return; }
         const menu = document.createElement('div');
         menu.className = 'tsel-menu';
@@ -4537,14 +4564,12 @@
       try { return new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date()); } catch (e) { return ''; }
     }
     function todaysCombinedText() {
-      const cb = document.getElementById('todayResultsGrids');
       return HubCore.combinedShareText(todaysResultEntries(), {
-        dateLabel: todayDateLabel(), total: visibleGames().length, grids: cb ? cb.checked : true
+        dateLabel: todayDateLabel(), total: visibleGames().length, grids: true
       });
     }
     function openTodayResults() {
       if (!todaysResultEntries().length) { showToast('Nothing to share yet', 'Solve a game and log its result first.', 'indigo'); return; }
-      document.getElementById('todayResultsGrids').checked = !(state.settings && state.settings.shareGrids === false);
       renderTodayResultsPreview();
       openModal('modalTodayResults');
     }
@@ -7894,6 +7919,7 @@
     function syncBackInterceptState() {
       // While a dialog is open the page behind it doesn't scroll (or stretch at its ends).
       document.documentElement.classList.toggle('modal-open', isAnyModalOpen());
+      document.documentElement.classList.toggle('add-page-open', isModalOpen('modalAddGame'));
       document.documentElement.classList.toggle('qr-open', isModalOpen('modalShareList'));
       const wantsBack = isAnyModalOpen() || activeTab !== 'dashboard' || Boolean(returnPromptGameId) || Boolean(themedSelectOpen) || isHubSearchOpen();
       if (wantsBack === lastBackInterceptState) return;
@@ -7905,13 +7931,71 @@
       } catch (e) {}
     }
 
-    // ---- Modals: one open at a time, Back/tap-outside close the top one, focus is moved in and back.
+    // ---- Modals & Pages: one open at a time, Back/tap-outside close the top one, focus is moved in and back.
     const CONFIRM_BTN_DANGER = 'px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg';
     const CONFIRM_BTN_PRIMARY = 'px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg';
-    const MODAL_IDS = ['modalGameActions', 'modalTrash', 'modalRecheck', 'modalWhatsNew', 'modalErrorLog', 'modalGameHealth', 'modalStorage', 'modalTheme', 'modalAppIcon', 'modalIconEditor', 'modalTodayResults', 'modalChanges', 'modalAddGame', 'modalBrowseGames', 'modalNextGame', 'modalAchievement', 'modalLogScore', 'modalDayEntry', 'modalDeleteGame', 'modalDuplicateGame', 'modalShareList', 'modalImportList'];
+    const MODAL_IDS = ['modalGameActions', 'modalTrash', 'modalRecheck', 'modalWhatsNew', 'modalErrorLog', 'modalGameHealth', 'modalStorage', 'modalTheme', 'modalAppIcon', 'modalIconEditor', 'modalTodayResults', 'modalChanges', 'modalAddGame', 'modalNextGame', 'modalAchievement', 'modalLogScore', 'modalDayEntry', 'modalDeleteGame', 'modalDuplicateGame', 'modalShareList', 'modalImportList'];
     let modalReturnFocus = null;
     let pendingDuplicatePrompt = null;
     let activeDuplicatePrompt = null;
+    const backGestureState = { active: false, edge: 0, progress: 0 };
+
+    function resetAddPageTransform(el) {
+      if (!el) return;
+      el.classList.remove('back-scrubbing');
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.transformOrigin = '';
+      el.style.borderRadius = '';
+      el.style.opacity = '';
+    }
+
+    window.onBackGestureStart = function (swipeEdge) {
+      const open = MODAL_IDS.filter(isModalOpen);
+      if (themedSelectOpen || !open.length || open[open.length - 1] !== 'modalAddGame') {
+        backGestureState.active = false;
+        return;
+      }
+      const el = document.getElementById('modalAddGame');
+      if (!el || REDUCED_MOTION) return;
+      backGestureState.active = true;
+      backGestureState.edge = Number(swipeEdge) === 1 ? 1 : 0;
+      backGestureState.progress = 0;
+      el.classList.add('back-scrubbing');
+      el.style.transition = 'none';
+      el.style.transformOrigin = backGestureState.edge === 1 ? '15% 50%' : '85% 50%';
+    };
+
+    window.onBackGestureProgress = function (progress, swipeEdge) {
+      if (!backGestureState.active) return;
+      const el = document.getElementById('modalAddGame');
+      if (!el || el.classList.contains('hidden')) { backGestureState.active = false; return; }
+      const p = Math.max(0, Math.min(1, Number(progress) || 0));
+      const edge = swipeEdge !== undefined ? (Number(swipeEdge) === 1 ? 1 : 0) : backGestureState.edge;
+      backGestureState.progress = p;
+      backGestureState.edge = edge;
+      const eased = 1 - Math.pow(1 - p, 2);
+      const scale = 1 - eased * 0.09;
+      const tx = (edge === 1 ? -1 : 1) * eased * 28;
+      const radius = Math.round(Math.min(1, p * 3) * 28);
+      el.style.transformOrigin = edge === 1 ? '15% 50%' : '85% 50%';
+      el.style.transform = `translate3d(${tx.toFixed(1)}px, 0, 0) scale(${scale.toFixed(4)})`;
+      el.style.borderRadius = `${radius}px`;
+      el.style.opacity = String((1 - eased * 0.14).toFixed(3));
+    };
+
+    window.onBackGestureCancel = function () {
+      if (!backGestureState.active) return;
+      backGestureState.active = false;
+      const el = document.getElementById('modalAddGame');
+      if (!el || el.classList.contains('hidden')) { resetAddPageTransform(el); return; }
+      el.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1), border-radius 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease';
+      el.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      el.style.borderRadius = '0px';
+      el.style.opacity = '1';
+      setTimeout(() => resetAddPageTransform(el), 230);
+    };
+
     function isModalOpen(id) {
       const el = document.getElementById(id);
       return Boolean(el && !el.classList.contains('hidden'));
@@ -7922,9 +8006,21 @@
       hideReturnPrompt();
       const el = document.getElementById(id);
       if (!el) return;
-      if (!isModalOpen(id)) modalReturnFocus = document.activeElement;
+      const wasOpen = isModalOpen(id);
+      if (!wasOpen) modalReturnFocus = document.activeElement;
+      if (id === 'modalAddGame') {
+        backGestureState.active = false;
+        resetAddPageTransform(el);
+        el.scrollTop = 0;
+      }
       el.classList.remove('hidden');
       syncBackInterceptState();
+      if (id === 'modalAddGame' && !wasOpen && !REDUCED_MOTION && typeof el.animate === 'function') {
+        el.animate(
+          [{ transform: 'translate3d(24px, 0, 0)', opacity: 0 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }],
+          { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        );
+      }
       requestAnimationFrame(() => {
         const panel = el.querySelector('.modal-panel');
         if (panel) panel.focus({ preventScroll: true });
@@ -7936,6 +8032,7 @@
       if (!el || el.classList.contains('hidden')) return;
       let cancelCb = null;
       if (id === 'modalAddGame') {
+        hideTitleSuggestions();
         latestActiveScrapeId = ++scrapeRequestIdCounter;
         if (urlInputDebounceTimer) {
           clearTimeout(urlInputDebounceTimer);
@@ -7954,26 +8051,37 @@
         logModalCycleKey = '';
         logOpenedFromPlayer = false;
       }
-      const reopenAdd = id === 'modalBrowseGames' && browseReturnToAdd;
-      if (id === 'modalBrowseGames') browseReturnToAdd = false;
-      el.classList.add('hidden');
-      syncBackInterceptState();
-      if (typeof cancelCb === 'function') { cancelCb(); return; }
-      if (reopenAdd) { openModal('modalAddGame'); return; }
-      if (!MODAL_IDS.some(isModalOpen)) {
-        if (pendingDuplicatePrompt) {
-          setTimeout(presentPendingDuplicatePrompt, 60);
-          return;
+      const finishClose = () => {
+        if (id === 'modalAddGame') resetAddPageTransform(el);
+        el.classList.add('hidden');
+        syncBackInterceptState();
+        if (typeof cancelCb === 'function') { cancelCb(); return; }
+        if (!MODAL_IDS.some(isModalOpen)) {
+          if (pendingDuplicatePrompt) {
+            setTimeout(presentPendingDuplicatePrompt, 60);
+            return;
+          }
+          if (modalReturnFocus && modalReturnFocus.isConnected) {
+            try { modalReturnFocus.focus({ preventScroll: true }); } catch (e) {}
+            modalReturnFocus = null;
+          }
         }
-        if (modalReturnFocus && modalReturnFocus.isConnected) {
-          try { modalReturnFocus.focus({ preventScroll: true }); } catch (e) {}
-          modalReturnFocus = null;
-        }
+      };
+      if (id === 'modalAddGame' && backGestureState.active && !REDUCED_MOTION) {
+        const edge = backGestureState.edge;
+        backGestureState.active = false;
+        const endTx = (edge === 1 ? -1 : 1) * 72;
+        el.style.transition = 'transform 165ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease';
+        el.style.transform = `translate3d(${endTx}px, 0, 0) scale(0.88)`;
+        el.style.opacity = '0';
+        setTimeout(finishClose, 165);
+        return;
       }
+      backGestureState.active = false;
+      finishClose();
     }
     function closeAllModals(except) {
       if (themedSelectOpen) themedSelectOpen.close();
-      browseReturnToAdd = false;
       if (except !== 'modalDeleteGame') pendingConfirmCancel = null;
       MODAL_IDS.forEach((id) => { if (id !== except) closeModal(id); });
     }
@@ -8249,11 +8357,11 @@
     let prevUrlInputValue = '';
 
     function openAddOrEditModal(prefillData, existingGame) {
-      const modal = document.getElementById('modalAddGame');
-      document.getElementById('modalAddTitle').textContent = existingGame ? `Edit ${existingGame.name}` : 'Add Daily Game by Link';
+      document.getElementById('modalAddTitle').textContent = existingGame ? `Edit ${existingGame.name}` : 'Add Daily Game';
       document.getElementById('editGameId').value = existingGame ? existingGame.id : '';
-      // Picking a popular game starts a new one, so it isn't offered while editing.
-      document.getElementById('btnBrowseGames').classList.toggle('hidden', Boolean(existingGame));
+      const addPageEl = document.getElementById('modalAddGame');
+      if (addPageEl) addPageEl.classList.remove('page-scrolled');
+      hideTitleSuggestions();
       renderRemovedGames();
 
       lastAutoScrapedUrl = '';
@@ -8273,6 +8381,7 @@
       document.getElementById('inputGameUrl').value = source.url || '';
       prevUrlInputValue = source.url || '';
       document.getElementById('inputGameName').value = source.name || '';
+      syncClearGameNameBtn();
       document.getElementById('inputGameIcon').value = isImageIcon(source.icon) ? source.icon : '';
       document.getElementById('inputGameCategory').value = source.category || 'Gaming & RPG';
       document.getElementById('inputGameMaxTries').value = source.maxTries || 'Daily Puzzle';
@@ -9929,19 +10038,20 @@
         mergeDuplicateGameInto(dupId, targetId);
       });
 
-      // Add/Edit Modal handlers (closeAddModal is global so Back closes it the same way)
+      // Add/Edit Page handlers (closeAddModal is global so Back closes it the same way)
       document.getElementById('btnCloseAddModal').addEventListener('click', closeAddModal);
+      const addGamePageEl = document.getElementById('modalAddGame');
+      if (addGamePageEl) {
+        addGamePageEl.addEventListener('scroll', () => {
+          addGamePageEl.classList.toggle('page-scrolled', addGamePageEl.scrollTop > 4);
+        }, { passive: true });
+      }
       document.getElementById('btnArchiveFromEdit').addEventListener('click', () => {
         const game = state.games.find((g) => g.id === document.getElementById('editGameId').value);
         closeAddModal();
         if (game) setArchived([game.id], true);
       });
       document.getElementById('btnCopyToday').addEventListener('click', openTodayResults);
-      document.getElementById('todayResultsGrids').addEventListener('change', (e) => {
-        state.settings.shareGrids = e.target.checked;
-        saveState({ sync: false });
-        renderTodayResultsPreview();
-      });
       document.getElementById('btnTodayResultsCopy').addEventListener('click', () => copyText(todaysCombinedText(), "Today's results copied."));
       document.getElementById('btnTodayResultsShare').addEventListener('click', () => shareText(todaysCombinedText(), "Today's Dailies"));
       document.getElementById('btnPlayAll').addEventListener('click', playAll);
@@ -10029,7 +10139,6 @@
       accentInput.addEventListener('input', () => setCustomAccent(accentInput.value));
       accentInput.addEventListener('change', () => setCustomAccent(accentInput.value));
       document.getElementById('btnResetSuggestApply').addEventListener('click', applyResetSuggestion);
-      document.getElementById('btnBrowseGames').addEventListener('click', openBrowseGames);
       document.getElementById('achievementsGrid').addEventListener('click', (e) => {
         const b = e.target.closest && e.target.closest('[data-ach-index]');
         if (b) openAchievementDetails(Number(b.getAttribute('data-ach-index')));
@@ -10038,10 +10147,62 @@
         const b = e.target.closest && e.target.closest('[data-removed-id]');
         if (b) pickRemovedGame(b.getAttribute('data-removed-id'));
       });
-      document.getElementById('browseGamesSearch').addEventListener('input', renderBrowseGames);
-      document.getElementById('browseGamesList').addEventListener('click', (e) => {
-        const row = e.target && e.target.closest ? e.target.closest('[data-browse-url]') : null;
-        if (row && !row.disabled) pickBrowseGame(row.getAttribute('data-browse-url'));
+      const nameInputEl = document.getElementById('inputGameName');
+      const nameClearBtn = document.getElementById('btnClearGameName');
+      const suggestMenuEl = document.getElementById('gameTitleSuggestions');
+      if (nameInputEl) {
+        nameInputEl.addEventListener('input', () => {
+          titleSuggestActiveIndex = -1;
+          renderTitleSuggestions();
+        });
+        nameInputEl.addEventListener('focus', () => {
+          if (nameInputEl.value.trim()) renderTitleSuggestions();
+        });
+        nameInputEl.addEventListener('keydown', (e) => {
+          if (!titleSuggestMatches.length || !suggestMenuEl || suggestMenuEl.classList.contains('hidden')) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            titleSuggestActiveIndex = (titleSuggestActiveIndex + 1) % titleSuggestMatches.length;
+            renderTitleSuggestions();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            titleSuggestActiveIndex = (titleSuggestActiveIndex - 1 + titleSuggestMatches.length) % titleSuggestMatches.length;
+            renderTitleSuggestions();
+          } else if (e.key === 'Enter' && titleSuggestActiveIndex >= 0 && titleSuggestMatches[titleSuggestActiveIndex]) {
+            e.preventDefault();
+            pickTitleSuggestion(titleSuggestMatches[titleSuggestActiveIndex]);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            hideTitleSuggestions();
+          }
+        });
+      }
+      if (nameClearBtn && nameInputEl) {
+        nameClearBtn.addEventListener('click', () => {
+          nameInputEl.value = '';
+          hideTitleSuggestions();
+          syncClearGameNameBtn();
+          renderSameGameNote();
+          nameInputEl.focus();
+        });
+      }
+      if (suggestMenuEl) {
+        suggestMenuEl.addEventListener('mousedown', (e) => {
+          // Keep focus inside inputGameName while tapping a suggestion on desktop/webview
+          if (e.target && e.target.closest && e.target.closest('[data-suggest-idx]')) e.preventDefault();
+        });
+        suggestMenuEl.addEventListener('click', (e) => {
+          const row = e.target && e.target.closest ? e.target.closest('[data-suggest-idx]') : null;
+          if (!row) return;
+          const idx = Number(row.getAttribute('data-suggest-idx'));
+          if (Number.isInteger(idx) && titleSuggestMatches[idx]) pickTitleSuggestion(titleSuggestMatches[idx]);
+        });
+      }
+      document.addEventListener('click', (e) => {
+        if (!suggestMenuEl || suggestMenuEl.classList.contains('hidden')) return;
+        const wrap = e.target && e.target.closest ? e.target.closest('.title-search-wrap') : null;
+        if (!wrap) hideTitleSuggestions();
       });
       document.getElementById('btnResetSuggestDismiss').addEventListener('click', dismissResetSuggestion);
       document.getElementById('btnDayEntryEdit').addEventListener('click', () => {
@@ -10096,10 +10257,10 @@
         if (game) openDeleteConfirmModal(game);
       });
 
-      // Tap outside a dialog (on its dimmed backdrop) closes it; Tab stays inside the open dialog.
+      // Tap outside a dialog (on its dimmed backdrop) closes it; full-screen pages (#modalAddGame) stay open.
       MODAL_IDS.forEach((id) => {
         const el = document.getElementById(id);
-        el.addEventListener('click', (e) => { if (e.target === el) closeModal(id); });
+        if (el && id !== 'modalAddGame') el.addEventListener('click', (e) => { if (e.target === el) closeModal(id); });
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && themedSelectOpen) { themedSelectOpen.close(); e.preventDefault(); return; }
