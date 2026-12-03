@@ -678,6 +678,13 @@
     for (var i = 0; i + 1 < lines.length; i++) {
       if (TODAY_STAT_LABEL_RE.test(lines[i]) && TODAY_STAT_VALUE_RE.test(lines[i + 1])) return true;
     }
+    try {
+      var statCell = document.querySelector('[data-cy="today\'s-guesses"]');
+      if (statCell && TODAY_STAT_VALUE_RE.test(String(statCell.textContent || '').trim())) {
+        var cs = window.getComputedStyle(statCell);
+        if (cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05) return true;
+      }
+    } catch (e) {}
     return false;
   }
   function looksFinished(linesOpt) {
@@ -936,13 +943,14 @@
     timers = delays.map(function (d) { return setTimeout(scan, d); });
   }
 
-  // A game that's already finished shows its end screen soon after loading (Globle opens Stats at ~3.5s).
-  function onReady() { loadedAt = Date.now(); schedule([2500, 4200, 6500]); }
+  // A game that's already finished shows its end screen soon after loading (Globle lazy-loads its
+  // globe + /answer and opens Stats ~4–8s after initial load, then fades in over 500ms).
+  function onReady() { loadedAt = Date.now(); schedule([1800, 3500, 5500, 8200, 11500]); }
   if (document.readyState === 'complete') onReady(); else window.addEventListener('load', onReady);
   // After each move: end screens may animate in quickly or after a 30–45s finish sequence (Farflung).
   function onInput() {
     lastInputAt = Date.now();
-    schedule([1500, 4000, 8000, 18000, 32000, 46000]);
+    schedule([1200, 2800, 4800, 8500, 18000, 32000, 46000]);
   }
   // Touch-scrolling on Android fires pointercancel + scroll (no pointerup): scan once scrolling settles
   // so scrolling a below-the-fold Share / Copy button into view also triggers detection.
@@ -953,10 +961,14 @@
     if (scrollTimer) clearTimeout(scrollTimer);
     scrollTimer = setTimeout(function () { scrollTimer = null; scan(); }, 300);
   }, { passive: true, capture: true });
-  // A real touch or key ends probe mode at once (so the player's own tap copies / shares normally),
-  // and a button the player pressed themselves is never pressed again. Synthetic probe events
-  // (e.isTrusted === false) are ignored here so dispatchTouchClick doesn't cancel its own probe!
+  // A real touch or key ends probe mode at once (so the player's own tap copies / shares normally).
+  // Only an actual trusted `click` marks a button as user-pressed (`tried`), so starting a touch-scroll
+  // drag on top of a Share button never blacklists it from automatic probing.
   window.addEventListener('pointerdown', function (e) {
+    if (e && e.isTrusted === false) return;
+    setProbing(false);
+  }, true);
+  window.addEventListener('click', function (e) {
     if (e && e.isTrusted === false) return;
     setProbing(false);
     try {
@@ -976,12 +988,31 @@
     if (e && e.isTrusted === false) return;
     onInput();
   }, true);
-  // Late-appearing end screens (including 30–60s finish animations and pre-rendered modals revealed via
-  // class/style/hidden/disabled changes).
+  // Android soft keyboards (Gboard/Samsung IME) often submit guesses via `input` + `<form>` `submit`
+  // without firing a non-IME `keyup` or WebView `pointerup` (e.g. Globle's country guess form).
+  window.addEventListener('submit', function (e) {
+    if (e && e.isTrusted === false) return;
+    onInput();
+  }, true);
+  window.addEventListener('change', function (e) {
+    if (e && e.isTrusted === false) return;
+    onInput();
+  }, true);
+  window.addEventListener('input', function (e) {
+    if (e && e.isTrusted === false) return;
+    lastInputAt = Date.now();
+  }, true);
+  // Late-appearing end screens (including 30–60s finish animations, initial-load stats popups on
+  // already-solved games, and modals revealed via 500ms opacity/class transitions like Globle).
   try {
-    var pending = false;
+    var lastMutationScheduleAt = 0;
     new MutationObserver(function (records) {
-      if (sentAny || Date.now() - lastInputAt > POST_INPUT_WATCH_MS || pending) return;
+      if (sentAny) return;
+      var now = Date.now();
+      if (now - loadedAt > 120000 && now - lastInputAt > POST_INPUT_WATCH_MS) return;
+      // Throttle burst mutations to 250ms while always rescheduling trailing timers so a 500ms CSS
+      // opacity fade-in (`opacity-0` -> `opacity-100`) is scanned after the transition completes.
+      if (now - lastMutationScheduleAt < 250) return;
       // An end screen either adds element nodes or reveals a pre-rendered modal/done card/share button;
       // a ticking game clock only swaps characterData/text nodes and is ignored (1.8.12).
       var relevant = false;
@@ -1006,11 +1037,12 @@
         }
       }
       if (!relevant) return;
-      pending = true;
+      lastMutationScheduleAt = now;
       mutationTimers.forEach(clearTimeout);
       mutationTimers = [
-        setTimeout(function () { pending = false; scan(); }, 900),
-        setTimeout(scan, 2500)
+        setTimeout(scan, 750),
+        setTimeout(scan, 1900),
+        setTimeout(scan, 3400)
       ];
       // The document itself: this runs before the page's <html> element exists, and observing that
       // (null) threw, so late end screens were never seen (1.8.12).

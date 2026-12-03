@@ -1324,4 +1324,65 @@ test('failed vs missed: failed breaks streak and is not a win, while unfinished 
   assert.equal(metrics.bounces, 1);
 });
 
+test('spreadsheet score audit: higher-is-better N/M grids, Globle, keycap digits, top%, golf par, off-by, words found, and failed give-up shares', () => {
+  // 1. Higher-is-better quiz/grid fractions: 8/9 beats 1/9, average is 4.5/9, and 1/9 never unlocks Hole in one / Clutch.
+  const immac1 = '⚾️ Immaculate Grid 850 1/9:\nRarity: 712\n🟩⬜️⬜️\n⬜️⬜️⬜️\n⬜️⬜️⬜️';
+  const immac8 = '⚾️ Immaculate Grid 851 8/9:\nRarity: 45\n🟩🟩🟩\n🟩🟩🟩\n🟩🟩⬜️';
+  const v1 = core.parseResultValue(immac1);
+  const v8 = core.parseResultValue(immac8);
+  assert.equal(v1.label, '1/9');
+  assert.equal(v8.label, '8/9');
+  assert.ok(v8.rank < v1.rank, '8/9 should outrank 1/9');
+
+  const immacRows = [
+    { gameId: 'ig', gameName: 'Immaculate Grid', date: '2026-11-26', outcome: 'Completed', score: immac1 },
+    { gameId: 'ig', gameName: 'Immaculate Grid', date: '2026-11-27', outcome: 'Completed', score: immac8 }
+  ];
+  assert.equal(core.personalBests(immacRows, 2).bestScore, '8/9');
+  assert.equal(core.scoreStats(immacRows).avgText, '4.5/9');
+  assert.equal(core.scoreStats(immacRows).avg, null);
+  const ach = core.achievementMetrics([{ id: 'ig', name: 'Immaculate Grid' }], [
+    ...immacRows,
+    { gameId: 'ig', gameName: 'Immaculate Grid', date: '2026-11-28', outcome: 'Completed', score: '⚾️ Immaculate Grid 852 9/9:\n🟩🟩🟩\n🟩🟩🟩\n🟩🟩🟩' }
+  ]);
+  assert.equal(ach.holeInOne, 0);
+  assert.equal(ach.lucky, 0);
+  assert.equal(core.computeSecrets([{ id: 'ig', name: 'Immaculate Grid' }], Array(5).fill({
+    gameId: 'ig', gameName: 'Immaculate Grid', date: '2026-11-28', outcome: 'Completed', score: '⚾️ Immaculate Grid 852 9/9:\n🟩🟩🟩\n🟩🟩🟩\n🟩🟩🟩'
+  })).find((s) => s.id === 'clutch').earned, false);
+
+  // Grid cell count matching max with greens === n (e.g. Statle 6/10) is recognized as higher-is-better.
+  const statle6 = 'Statle #140\n6/10\n🟩🟥🟩🟩🟥🟩🟥🟩🟩🟥';
+  const statle9 = 'Statle #141\n9/10\n🟩🟩🟩🟩🟥🟩🟩🟩🟩🟩';
+  assert.ok(core.parseResultValue(statle9).rank < core.parseResultValue(statle6).rank);
+
+  // 2. Globle "= N", Absurdle "N/∞", keycap digits, first try, out-of points, DABL sum.
+  assert.equal(core.parseResultValue('🌎 Nov 27, 2026 🌍\n🟧🟨🟩 = 16\n#globle').label, '16 guesses');
+  assert.equal(core.parseResultValue('Absurdle 5/∞\n⬜⬜⬜⬜⬜\n🟩🟩🟩🟩🟩').label, '5 guesses');
+  assert.equal(core.parseResultValue('Woodle #1024 7️⃣ guesses').label, '7 guesses');
+  assert.equal(core.parseResultValue('Solved on the first try!').label, '1 guesses');
+  assert.equal(core.parseResultValue('Decade #41 — 5000 out of 5000').label, '5,000 pts');
+  assert.equal(core.parseResultValue('DABL #12\n18, 18, 14 = 82').label, '82 pts');
+
+  // 3. Glide "#40 / 54 moves" parses 54 moves rather than 40/54 guesses.
+  assert.equal(core.parseScore('Glide #40 / 54 moves'), null);
+  assert.equal(core.parseResultValue('Glide #40 / 54 moves').label, '54 moves');
+
+  // 4. Word-hunt games ("Words: 18", "13 words found") rank higher as better, while Letter Boxed "Solved in 3 words" ranks lower as better.
+  assert.ok(core.parseResultValue('Boggle Daily\nWords: 18').rank < core.parseResultValue('Boggle Daily\nWords: 9').rank);
+  assert.ok(core.parseResultValue('Spellcheck\n15 words found').rank < core.parseResultValue('Spellcheck\n8 words found').rank);
+  assert.ok(core.parseResultValue('Letter Boxed — Solved in 2 words').rank < core.parseResultValue('Letter Boxed — Solved in 4 words').rank);
+
+  // 5. Top X%, golf par, off-by, and rarity rank lower as better; comparison blurbs are ignored on failed runs.
+  assert.ok(core.parseResultValue('Yearbook #88 — top 6%').rank < core.parseResultValue('Yearbook #89 — top 42%').rank);
+  assert.ok(core.parseResultValue('Coffee Golf — 2 under par').rank < core.parseResultValue('Coffee Golf — 3 over par').rank);
+  assert.ok(core.parseResultValue('Estimatle #55 — off by 4').rank < core.parseResultValue('Estimatle #56 — off by 19').rank);
+  assert.equal(core.isFailedShareResult('TubeCount #31\n🟥🟥🟥\nBetter than 17% of players'), true);
+  assert.equal(core.parseResultValue('TubeCount #31\n🟥🟥🟥\nBetter than 17% of players'), null);
+  assert.equal(core.isFailedShareResult('Redactle #912\nI gave up after 40 guesses · ⏱️ 2m52s'), true);
+  assert.equal(core.parseResultValue('Redactle #912\nI gave up after 40 guesses · ⏱️ 2m52s'), null);
+  assert.equal(core.isFailedShareResult('Vowelless #18 — 7/100\n🟨🟥🟥🟥'), false);
+});
+
+
 

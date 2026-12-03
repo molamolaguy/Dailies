@@ -12,27 +12,27 @@ package com.dailygames.hub
  * Android's ICU engine and the hub's JS agree exactly. `\z` here is JS's `$` (end of input).
  */
 object ShareResultDetector {
-    private const val CELL = """(?:[\x{2B1B}\x{2B1C}\x{26AB}\x{26AA}\x{2705}\x{274C}\x{1F7E0}-\x{1F7EB}\x{1F534}\x{1F535}]|[0-9]\x{FE0F}?\x{20E3})"""
+    private const val CELL = """(?:[\x{2B1B}\x{2B1C}\x{26AB}\x{26AA}\x{2705}\x{274C}\x{1F7E0}-\x{1F7EB}\x{1F534}\x{1F535}\x{1F947}-\x{1F949}\x{2605}\x{2606}]|[0-9]\x{FE0F}?\x{20E3})"""
     private val TRIM = Regex("""^[ \t\n\r\f\x{0B}\x{00A0}\x{FEFF}]+|[ \t\n\r\f\x{0B}\x{00A0}\x{FEFF}]+\z""")
-    // Two result squares / circles / keycaps side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🟥 🟩").
+    // Two result squares / circles / keycaps / medals / stars side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🥉🥇", "★★★☆☆").
     private val GRID = Regex("""$CELL\x{FE0F}?[ ]?$CELL""")
     // A single one only counts with the game's name or a puzzle number ("✅ milk" is a shopping list).
     private val GLYPH = Regex(CELL)
     private val SINGLE_URL = Regex("""^https?://[^ \t\n\r\f\x{0B}\x{00A0}]+\z""")
     private val FRACTION = Regex("""(?<![0-9/.])([0-9]{1,2}|x)[ \t\x{00A0}]*/[ \t\x{00A0}]*([0-9]{1,2})(?![0-9/])""")
     private val CONTEXT = Regex("""#[ \x{00A0}]?[0-9]|(?<![a-z0-9_])(?:puzzle|guess|guesses|guessed|tries|attempts?|mistakes?|streak)(?![a-z0-9_])""")
-    private val COUNTED = Regex("""(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)[ \t\x{00A0}]+in[ \t\x{00A0}]+[0-9]|(?<![a-z0-9_])(?:score|combo)[ \t\x{00A0}]*:[ \t\x{00A0}]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]+(?:under|over)[ \t\x{00A0}]+par(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9]{1,2}(?![0-9])|\n[ \t\x{00A0}]*[0-9][0-9,]*[ \t\x{00A0}]*(?:\n|\z)""")
+    private val COUNTED = Regex("""(?<![a-z0-9_])[0-9]+(?:\.[0-9]+)?[ \t\x{00A0}]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|s|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?|flips?|hops?|jumps?|gates?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)(?:[ \t\x{00A0}]+it)?[ \t\x{00A0}]+in[ \t\x{00A0}]+[0-9]|(?<![a-z0-9_])on[ \t\x{00A0}]+the[ \t\x{00A0}]+first[ \t\x{00A0}]+try(?![a-z0-9_])|(?<![a-z0-9_])(?:score|combo)[ \t\x{00A0}]*[:=]?[ \t\x{00A0}]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]+(?:out[ \t\x{00A0}]+of|of)[ \t\x{00A0}]+[0-9][0-9,]*(?![0-9])|(?<![a-z0-9_])off[ \t\x{00A0}]+by[ \t\x{00A0}]+[$€£]?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]+(?:under|over)[ \t\x{00A0}]+(?:par|perfect)(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9]{1,2}(?![0-9])|\n[ \t\x{00A0}]*[0-9][0-9,]*[ \t\x{00A0}]*(?:\n|\z)""")
     // A solve time like "0:42" or "1:05:12" (not a clock time such as "9:14 am").
     private val TIME = Regex("""(?<![0-9:/])[0-9]{1,2}:[0-5][0-9](?::[0-5][0-9])?(?![0-9:])(?![ \t\x{00A0}]*[ap]\.?m(?![a-z]))""")
     // Rules / help text ("Guess the Wordle in 6 tries") names the game and a count but isn't a result;
     // it is rejected unless it carries a puzzle number ("#512"), which help text doesn't.
-    private val HELP = Regex("""(?<![a-z0-9_])(?:how to play|you have[ \t\x{00A0}]+[0-9]+|you get[ \t\x{00A0}]+[0-9]+|in[ \t\x{00A0}]+[0-9]+[ \t\x{00A0}]+(?:tries|guesses|attempts|chances)|guess the|find the|can you|each guess|tap to|rules|allowed)(?![a-z0-9_])""")
-    private val PUZZLE_NO = Regex("""#[ \x{00A0}]?[0-9]{2}""")
+    private val HELP = Regex("""^can you(?![a-z0-9_])|(?<![a-z0-9_])(?:how to play|you have[ \t\x{00A0}]+[0-9]+|you get[ \t\x{00A0}]+[0-9]+|in[ \t\x{00A0}]+[0-9]+[ \t\x{00A0}]+(?:tries|guesses|attempts|chances)|guess the|find the|each guess|tap to|rules|allowed)(?![a-z0-9_])""")
+    private val PUZZLE_NO = Regex("""#[ \x{00A0}]?[0-9]{2}|(?<![a-z0-9_])puzzle[ \t\x{00A0}]+#?[0-9]{1,5}(?![0-9])""")
     // Results scored in other units ("4,250m", "87%", "1,200 xp").
-    private val MEASURED = Regex("""(?<![a-z0-9_])[0-9][0-9,.]*[ \t\x{00A0}]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth)(?![a-z0-9_])""")
-    // A rank instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor").
-    private val RANK = Regex("""(?<![a-z0-9_])(?:i got to|i reached|rank[ \t\x{00A0}]*:)[ \t\x{00A0}]*[a-z]|\(perfect\)""")
-    private val SOLVED = Regex("""(?<![a-z0-9_])(?:solved|completed|finished|beat|scored)(?![a-z0-9_])""")
+    private val MEASURED = Regex("""(?<![a-z0-9_])[0-9][0-9,.]*[ \t\x{00A0}]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth|sharp)(?![a-z0-9_])""")
+    // A rank or outcome phrase instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor", "spot on", "beat me").
+    private val RANK = Regex("""(?<![a-z0-9_])(?:i got to|i reached|rank[ \t\x{00A0}]*:)[ \t\x{00A0}]*[a-z]|\(perfect\)|(?<![a-z0-9_])(?:spot on|beat me|surrendered|the answer was)(?![a-z0-9_])""")
+    private val SOLVED = Regex("""(?<![a-z0-9_])(?:solved|completed|finished|beat|scored|passed|spot on|surrendered)(?![a-z0-9_])""")
     private val EMOJI = Regex("""[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B50}]""")
     private val NAME_PREFIX = Regex("""^(?:the|nyt|daily)[ ]+""")
     private val LINE_START = Regex("""^(?:\z|[0-9]+(?![0-9]*[:./])|[ \t\x{00A0}]*#|[ \t\x{00A0}]+[0-9][0-9,]{2,}(?![0-9,]*[:./]|[0-9,]*[ \t\x{00A0}]*m(?![a-z]))|[ \t\x{00A0}]+[-\x{2013}\x{2014}][ \t\x{00A0}]+)""")
