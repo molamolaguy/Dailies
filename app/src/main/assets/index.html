@@ -2558,7 +2558,6 @@
     }
 
     const TOAST_DURATION_MS = 4500;
-    let toastDeckSeq = 0;
 
     function scheduleToastExpiry(toast) {
       if (!toast || toast.dataset.leaving === '1' || toast.dataset.dragging === '1') return;
@@ -2617,7 +2616,7 @@
           toast.style.pointerEvents = 'auto';
           if (toast.dataset.dragging !== '1') {
             toast.style.transition = '';
-            toast.style.transform = 'translate3d(0, 0, 0) scale(1) rotate(0deg) skewX(0deg)';
+            toast.style.transform = 'translate3d(0, 0, 0) scale(1)';
             toast.style.opacity = '1';
             if (!toast._timer) scheduleToastExpiry(toast);
           }
@@ -2629,17 +2628,13 @@
           toast.style.height = `${frontH}px`;
           toast.style.pointerEvents = 'none';
           toast.style.transition = '';
-          const dir = Number(toast.dataset.dir) || 1;
           if (depth <= 3) {
-            const y = depth === 1 ? 9 : (depth === 2 ? 17 : 24);
-            const scale = depth === 1 ? 0.968 : (depth === 2 ? 0.936 : 0.904);
-            const rot = (depth === 1 ? 1.8 : (depth === 2 ? 2.5 : 3.1)) * dir;
-            const skew = (depth === 1 ? 0.5 : 0.8) * dir;
-            const shiftX = (depth === 1 ? 3.5 : (depth === 2 ? 6 : 8)) * dir;
-            toast.style.transform = `translate3d(${shiftX}px, ${y}px, 0) scale(${scale}) rotate(${rot}deg) skewX(${skew}deg)`;
+            const y = depth === 1 ? 8 : (depth === 2 ? 15 : 21);
+            const scale = depth === 1 ? 0.95 : (depth === 2 ? 0.90 : 0.85);
+            toast.style.transform = `translate3d(0, ${y}px, 0) scale(${scale})`;
             toast.style.opacity = depth === 1 ? '0.95' : (depth === 2 ? '0.86' : '0.74');
           } else {
-            toast.style.transform = 'translate3d(0, 26px, 0) scale(0.88)';
+            toast.style.transform = 'translate3d(0, 21px, 0) scale(0.82)';
             toast.style.opacity = '0';
           }
         }
@@ -2663,7 +2658,6 @@
         victim.remove();
       }
       const toast = document.createElement('div');
-      toast.dataset.dir = (toastDeckSeq++ % 2 === 0) ? '-1' : '1';
       toast.dataset.depth = '0';
       toast._expiresAt = Date.now() + TOAST_DURATION_MS;
       toast._timer = null;
@@ -2752,7 +2746,7 @@
         if (dist > (horizontal ? toast.offsetWidth * 0.3 : 36) || (fast && dist > 48)) {
           haptic('tick');
           const exit = horizontal
-            ? `translate3d(${dx > 0 ? '' : '-'}112%, 0, 0) rotate(${dx > 0 ? 5 : -5}deg)`
+            ? `translate3d(${dx > 0 ? '' : '-'}112%, 0, 0)`
             : 'translate3d(0, -120%, 0)';
           dismissToast(toast, exit);
         } else {
@@ -2786,8 +2780,7 @@
         if (e.cancelable) e.preventDefault();
         const up = Math.min(0, dy);
         const horizontal = Math.abs(dx) >= Math.abs(up);
-        const tilt = horizontal ? Math.max(-6, Math.min(6, dx * 0.025)) : 0;
-        toast.style.transform = horizontal ? `translate3d(${dx}px, 0, 0) rotate(${tilt}deg)` : `translate3d(0, ${up}px, 0)`;
+        toast.style.transform = horizontal ? `translate3d(${dx}px, 0, 0)` : `translate3d(0, ${up}px, 0)`;
         toast.style.opacity = String(Math.max(0.2, 1 - (horizontal ? Math.abs(dx) / toast.offsetWidth : -up / 80)));
       }, { passive: false });
       toast.addEventListener('touchend', end);
