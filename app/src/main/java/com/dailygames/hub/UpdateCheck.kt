@@ -29,7 +29,17 @@ object UpdateCheck {
             val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        val latestPre = hasPreReleaseTag(latest, ignoreDebug = false)
+        val currentPre = hasPreReleaseTag(current, ignoreDebug = true)
+        return !latestPre && currentPre
+    }
+
+    private fun hasPreReleaseTag(version: String?, ignoreDebug: Boolean): Boolean {
+        var s = version?.trim()?.substringBefore('+') ?: return false
+        if (ignoreDebug && s.endsWith("-debug", ignoreCase = true)) {
+            s = s.dropLast("-debug".length)
+        }
+        return '-' in s
     }
 
     /** Result JSON for the hub: {ok, latest, current, newer, canInstall}. Drafts and pre-releases never count. */

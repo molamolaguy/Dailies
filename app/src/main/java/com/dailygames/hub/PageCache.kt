@@ -97,11 +97,13 @@ object PageCache {
     /** Deletes one game's files (it was logged, removed, or its puzzle changed). */
     fun clear(ctx: Context, gameId: String) {
         recentAttempts.remove(gameId)
+        GamePrewarmer.forgetGame(gameId)
         runCatching { gameDir(ctx, gameId).deleteRecursively() }
     }
 
     fun clearAll(ctx: Context) {
         recentAttempts.clear()
+        GamePrewarmer.clearWarmedState()
         synchronized(pendingLock) {
             runCatching { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_PENDING_IDS) } }
         }
@@ -114,8 +116,9 @@ object PageCache {
         if (!f.exists()) return false
         val o = JSONObject(f.readText())
         val expires = o.optLong("expires")
-        if (o.optString("game") != gameId || nowMs >= expires) {
+        if (o.optString("game") != gameId || nowMs >= expires || expires - nowMs > 48L * 3_600_000L) {
             dir.deleteRecursively()
+            GamePrewarmer.forgetGame(gameId)
             return false
         }
         (o.optJSONObject("files")?.length() ?: 0) > 0
@@ -326,7 +329,10 @@ object PageCache {
                                     }
                                     val cc = r.headers["cache-control"].orEmpty().lowercase(Locale.US)
                                     if ("no-store" in cc || "private" in cc) return@withPermit null
+                                    val vary = r.headers["vary"].orEmpty()
+                                    if (vary.split(',').any { it.trim() == "*" }) return@withPermit null
                                     val (mime, enc) = splitType(r.contentType, res)
+                                    if (mime == "application/json" && ("no-cache" in cc || "must-revalidate" in cc)) return@withPermit null
                                     val keep = JSONObject()
                                     SAVED_HEADERS.forEach { h -> r.headers[h]?.let { keep.put(h, it) } }
 
@@ -445,7 +451,11 @@ object PageCache {
         if (!f.exists()) return null
         val o = JSONObject(f.readText())
         val expires = o.optLong("expires")
-        if (o.optString("game") != gameId || now >= expires) { dir.deleteRecursively(); return null }
+        if (o.optString("game") != gameId || now >= expires || expires - now > 48L * 3_600_000L) {
+            dir.deleteRecursively()
+            GamePrewarmer.forgetGame(gameId)
+            return null
+        }
         val files = o.optJSONObject("files") ?: return null
         val map = LinkedHashMap<String, Entry>()
         files.keys().forEach { url ->
@@ -513,8 +523,9 @@ object PageCache {
      */
     fun respond(index: Index?, request: WebResourceRequest, nativelyWarmed: Boolean = false): WebResourceResponse? {
         if (index == null || request.isForMainFrame || !request.method.equals("GET", true)) return null
+        if (request.requestHeaders?.keys?.any { it.equals("Range", true) } == true) return null
         val now = System.currentTimeMillis()
-        if (now >= index.expiresAt) return null
+        if (now >= index.expiresAt || index.expiresAt - now > 48L * 3_600_000L) return null
         val urlStr = request.url.toString()
         val entry = index.entries[urlStr] ?: return null
         if (nativelyWarmed && isBrowserCacheable(entry)) return null

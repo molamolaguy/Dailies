@@ -44,15 +44,17 @@
     return (window.scrollY || 0) <= 0 && (!se || se.scrollTop <= 0);
   }
   function blocked(el) {
-    for (var n = el; n && n !== document.documentElement; n = n.parentElement) {
-      if (n.nodeType !== 1) continue;
-      var tag = n.tagName;
-      if (tag === 'CANVAS' || tag === 'SVG' || tag === 'svg' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
-        || tag === 'VIDEO' || tag === 'IFRAME' || n.isContentEditable || n.getAttribute('draggable') === 'true') return true;
-      var cs = window.getComputedStyle(n);
-      if (cs.touchAction && cs.touchAction !== 'auto' && cs.touchAction !== 'manipulation' && cs.touchAction.indexOf('pan-y') < 0) return true;
-      // Inside a scrolled list: pulling scrolls the list back up instead.
-      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0) return true;
+    for (var n = el; n && n !== document.documentElement;) {
+      if (n.nodeType === 1) {
+        var tag = n.tagName;
+        if (tag === 'CANVAS' || tag === 'SVG' || tag === 'svg' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+          || tag === 'VIDEO' || tag === 'IFRAME' || n.isContentEditable || n.getAttribute('draggable') === 'true') return true;
+        var cs = window.getComputedStyle(n);
+        if (cs.touchAction && cs.touchAction !== 'auto' && cs.touchAction !== 'manipulation' && cs.touchAction.indexOf('pan-y') < 0) return true;
+        // Inside a scrolled list: pulling scrolls the list back up instead.
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0) return true;
+      }
+      n = n.parentElement || (n.parentNode && n.parentNode.host) || (n.getRootNode && n.getRootNode().host) || null;
     }
     return false;
   }
@@ -74,7 +76,8 @@
   }
   window.addEventListener('touchstart', function (e) {
     pull = null;
-    if (e.defaultPrevented || !e.touches || e.touches.length !== 1 || !atTop() || blocked(e.target)) return;
+    var target = (e.composedPath && e.composedPath()[0]) || e.target;
+    if (e.defaultPrevented || !e.touches || e.touches.length !== 1 || !atTop() || blocked(target)) return;
     pull = { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0, on: false };
   }, { passive: true });
   // Bubble phase on window: runs after the game's own handlers, so a drag it handles is seen as taken.

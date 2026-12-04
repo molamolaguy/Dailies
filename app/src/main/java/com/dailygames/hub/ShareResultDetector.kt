@@ -12,7 +12,7 @@ package com.dailygames.hub
  * Android's ICU engine and the hub's JS agree exactly. `\z` here is JS's `$` (end of input).
  */
 object ShareResultDetector {
-    private const val CELL = """(?:[\x{2B1B}\x{2B1C}\x{26AB}\x{26AA}\x{2705}\x{274C}\x{1F7E0}-\x{1F7EB}\x{1F534}\x{1F535}\x{1F947}-\x{1F949}\x{2605}\x{2606}]|[0-9]\x{FE0F}?\x{20E3})"""
+    private const val CELL = """(?:[\x{2B1B}\x{2B1C}\x{26AB}\x{26AA}\x{2705}\x{274C}\x{1F51F}\x{1F7E0}-\x{1F7EB}\x{1F534}\x{1F535}\x{1F947}-\x{1F949}\x{2605}\x{2606}]|[0-9]\x{FE0F}?\x{20E3})"""
     private val TRIM = Regex("""^[ \t\n\r\f\x{0B}\x{00A0}\x{FEFF}]+|[ \t\n\r\f\x{0B}\x{00A0}\x{FEFF}]+\z""")
     // Two result squares / circles / keycaps / medals / stars side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🥉🥇", "★★★☆☆").
     private val GRID = Regex("""$CELL\x{FE0F}?[ ]?$CELL""")
@@ -20,6 +20,7 @@ object ShareResultDetector {
     private val GLYPH = Regex(CELL)
     private val SINGLE_URL = Regex("""^https?://[^ \t\n\r\f\x{0B}\x{00A0}]+\z""")
     private val FRACTION = Regex("""(?<![0-9/.])([0-9]{1,2}|x)[ \t\x{00A0}]*/[ \t\x{00A0}]*([0-9]{1,2})(?![0-9/])""")
+    private val INF_FRACTION = Regex("""(?<![0-9/.])(?:[0-9]{1,2}|[xX])[ \t\x{00A0}]*/[ \t\x{00A0}]*\x{221E}(?![0-9/])""")
     private val CONTEXT = Regex("""#[ \x{00A0}]?[0-9]|(?<![a-z0-9_])(?:puzzle|guess|guesses|guessed|tries|attempts?|mistakes?|streak)(?![a-z0-9_])""")
     private val COUNTED = Regex("""(?<![a-z0-9_])[0-9]+(?:\.[0-9]+)?[ \t\x{00A0}]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|s|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?|flips?|hops?|jumps?|gates?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)(?:[ \t\x{00A0}]+it)?[ \t\x{00A0}]+in[ \t\x{00A0}]+[0-9]|(?<![a-z0-9_])on[ \t\x{00A0}]+the[ \t\x{00A0}]+first[ \t\x{00A0}]+try(?![a-z0-9_])|(?<![a-z0-9_])(?:score|combo)[ \t\x{00A0}]*[:=]?[ \t\x{00A0}]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]+(?:out[ \t\x{00A0}]+of|of)[ \t\x{00A0}]+[0-9][0-9,]*(?![0-9])|(?<![a-z0-9_])off[ \t\x{00A0}]+by[ \t\x{00A0}]+[$€£]?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\x{00A0}]+(?:under|over)[ \t\x{00A0}]+(?:par|perfect)(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\x{00A0}]*/[ \t\x{00A0}]*[0-9]{1,2}(?![0-9])|\n[ \t\x{00A0}]*[0-9][0-9,]*[ \t\x{00A0}]*(?:\n|\z)""")
     // A solve time like "0:42" or "1:05:12" (not a clock time such as "9:14 am").
@@ -53,7 +54,8 @@ object ShareResultDetector {
     }
 
     private fun isNonDaily(t: String, lower: String, gameName: String?, gameUrl: String?): Boolean {
-        if (INFINITY_ROUND.containsMatchIn(t) && gameName.orEmpty().indexOf('\u221E') < 0) return true
+        val cleaned = INF_FRACTION.replace(t, "")
+        if (INFINITY_ROUND.containsMatchIn(cleaned) && gameName.orEmpty().indexOf('\u221E') < 0) return true
         val gameCtx = asciiLower(gameName.orEmpty()) + " " + asciiLower(gameUrl.orEmpty())
         return NON_DAILY_WORD.findAll(lower).any { m -> !gameCtx.contains(m.groupValues[1]) }
     }
@@ -93,11 +95,11 @@ object ShareResultDetector {
         return gameMention(lower, gameName, gameUrl) >= 1
     }
 
-    /** A guess fraction that could be a result: "3/6", "x/6" (not "24/7", "1/2 cup" or a date like "11/13/2026"). */
+    /** A guess fraction that could be a result: "3/6", "x/6", "5/∞" (not "24/7", "1/2 cup" or a date like "11/13/2026"). */
     private fun hasFraction(lower: String): Boolean = FRACTION.findAll(lower).any { m ->
         val max = m.groupValues[2].toInt()
         max >= 3 && (m.groupValues[1] == "x" || m.groupValues[1].toInt() <= max)
-    }
+    } || INF_FRACTION.containsMatchIn(lower)
 
     /** 2 = names the game clearly, 1 = in passing, 0 = not at all. See gameMention() in hub-core.js. */
     fun gameMention(lower: String, gameName: String?, gameUrl: String?): Int {
@@ -152,6 +154,20 @@ object ShareResultDetector {
      * a browser's URL parser reads it (as hub-core.js does with `new URL`): "https:host" and extra
      * slashes are fine, a backslash ends the host, and %-escapes in the host are decoded.
      */
+    private fun normalizePath(raw: String): String {
+        val clean = raw.substringBefore('#').substringBefore('?').replace('\\', '/')
+        if (clean.isEmpty() || clean == "/") return ""
+        val segs = mutableListOf<String>()
+        for (seg in clean.split('/')) {
+            when (seg) {
+                "", "." -> {}
+                ".." -> if (segs.isNotEmpty()) segs.removeAt(segs.size - 1)
+                else -> segs.add(seg)
+            }
+        }
+        return if (segs.isEmpty()) "" else "/" + segs.joinToString("/")
+    }
+
     private fun hostPath(url: String?): Pair<String, String> {
         val u = url?.trim().orEmpty()
         val m = URL_PARTS.find(u) ?: return "" to ""
@@ -160,8 +176,8 @@ object ShareResultDetector {
         // No IP-literal hosts ("[::1]"): no game lives there, and the two parsers read them differently.
         if (decoded.isEmpty() || decoded.startsWith("[") || decoded.any { it == ' ' || it == '%' }) return "" to ""
         val asciiHost = runCatching { java.net.IDN.toASCII(decoded) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return "" to ""
-        val path = m.groupValues[3].replace('\\', '/').ifEmpty { "/" }
-        return asciiLower(asciiHost).removePrefix("www.") to asciiLower(path).trimEnd('/')
+        val path = normalizePath(m.groupValues[3])
+        return asciiLower(asciiHost).removePrefix("www.") to asciiLower(path)
     }
 
     private val URL_PARTS = Regex("""^([hH][tT][tT][pP][sS]?):[/\\]*(?:[^/?#@\\]*@)?([^/?#:\\]+)(?::[0-9]*)?([/?#\\].*)?\z""")

@@ -1,0 +1,3 @@
+- Reworked Brushed Champagne Gold and Star Ruby app icons and Dark / Light / AMOLED surfaces while keeping emerald Completed calendar cells on Ruby.
+- Improved score parsing, personal bests, and duplicate detection for Quordle/Octordle keycaps, Coffee Golf, Quizle, Bandle, PokéDoku, TimeGuessr, Bracket City, and Squaredle.
+- Cleaned the 947-game catalog and hardened Hub, Web PWA, share-hook, WebView, network, and background worker reliability.

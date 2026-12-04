@@ -165,6 +165,14 @@ object CatalogLinkChecker {
         return AUTH_OR_WALL_PATH_RE.containsMatchIn(path) || AUTH_QUERY_RE.containsMatchIn(query)
     }
 
+    private val PARKED_PAGE_RE = Regex(
+        """(?:domain is for sale|buy this domain|this domain may be for sale|domain parking|sedoparking|hugedomains|godaddy\.com/forsale|afternic\.com|dan\.com/buy-domain)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun looksLikeParkedDomain(body: String): Boolean =
+        body.isNotEmpty() && PARKED_PAGE_RE.containsMatchIn(body.take(20_000))
+
     private fun normalizeComparableUrl(url: String): String {
         val u = runCatching { URI(url.trim()) }.getOrNull() ?: return url.trim()
         val scheme = (u.scheme ?: "https").lowercase(Locale.US)
@@ -180,6 +188,7 @@ object CatalogLinkChecker {
      */
     fun evaluateEntry(
         entry: CatalogEntry,
+        multiGameHosts: Set<String> = emptySet(),
         fetch: (String) -> SafeHttp.Response?
     ): EntryOutcome {
         val resp = fetch(entry.url) ?: return EntryOutcome("skip")
@@ -187,17 +196,21 @@ object CatalogLinkChecker {
             return EntryOutcome("skip")
         }
         if (resp.code == 404 || resp.code == 410) {
-            val rootUrl = "https://${entry.host}/"
-            if (normalizeComparableUrl(entry.url) != normalizeComparableUrl(rootUrl)) {
-                val rootResp = fetch(rootUrl)
-                if (rootResp != null && rootResp.code in 200..299) {
-                    val rootBody = String(rootResp.body, Charsets.UTF_8)
-                    val target = rootResp.finalUrl.ifBlank { rootUrl }
-                    if (target.startsWith("https://", true) &&
-                        !WebsiteScraper.looksLikeBotChallenge(rootBody) &&
-                        !isAuthOrWallUrl(target)
-                    ) {
-                        return EntryOutcome("moved", target)
+            val hostLower = entry.host.lowercase(Locale.US)
+            if (hostLower !in multiGameHosts) {
+                val rootUrl = "https://${entry.host}/"
+                if (normalizeComparableUrl(entry.url) != normalizeComparableUrl(rootUrl)) {
+                    val rootResp = fetch(rootUrl)
+                    if (rootResp != null && rootResp.code in 200..299) {
+                        val rootBody = String(rootResp.body, Charsets.UTF_8)
+                        val target = rootResp.finalUrl.ifBlank { rootUrl }
+                        if (target.startsWith("https://", true) &&
+                            !WebsiteScraper.looksLikeBotChallenge(rootBody) &&
+                            !looksLikeParkedDomain(rootBody) &&
+                            !isAuthOrWallUrl(target)
+                        ) {
+                            return EntryOutcome("moved", target)
+                        }
                     }
                 }
             }
@@ -207,6 +220,7 @@ object CatalogLinkChecker {
 
         val body = String(resp.body, Charsets.UTF_8)
         if (WebsiteScraper.looksLikeBotChallenge(body)) return EntryOutcome("skip")
+        if (looksLikeParkedDomain(body)) return EntryOutcome("dead")
 
         val finalUrl = resp.finalUrl.trim()
         if (!finalUrl.startsWith("https://", true) || isAuthOrWallUrl(finalUrl)) {
@@ -216,11 +230,8 @@ object CatalogLinkChecker {
         val finalNorm = normalizeComparableUrl(finalUrl)
         if (origNorm == finalNorm) return EntryOutcome("ok")
 
-        val fromSite = GameHealth.siteOf(entry.url)
-        val toSite = GameHealth.siteOf(finalUrl)
-        val crossSite = fromSite != null && toSite != null && fromSite != toSite
-        // Adopt a new URL when all redirect hops were permanent (301/308), or when the domain itself moved cleanly.
-        if (resp.allPermanentRedirects || crossSite) {
+        // Adopt a new URL only when all redirect hops were permanent (301/308), ignoring transient 302s.
+        if (resp.allPermanentRedirects) {
             return EntryOutcome("moved", finalUrl)
         }
         return EntryOutcome("ok")
@@ -249,6 +260,11 @@ object CatalogLinkChecker {
         }.getOrDefault(emptyList())
         if (allEntries.isEmpty()) return 0
 
+        val multiGameHosts = allEntries.groupingBy { it.host.lowercase(Locale.US) }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+
         val startCursor = if (entriesOverride != null) 0 else (sp.getInt(KEY_CURSOR, 0).coerceAtLeast(0) % allEntries.size)
         val batchSize = if (entriesOverride != null) allEntries.size else minOf(MAX_ENTRIES_PER_PASS, allEntries.size)
         val batch = ArrayList<CatalogEntry>(batchSize)
@@ -274,7 +290,7 @@ object CatalogLinkChecker {
             val futures = batch.map { entry ->
                 pool.submit(Callable {
                     if (!isActive() || System.nanoTime() > deadlineNs) null
-                    else entry.key to runCatching { evaluateEntry(entry, fetch) }.getOrDefault(EntryOutcome("skip"))
+                    else entry.key to runCatching { evaluateEntry(entry, multiGameHosts, fetch) }.getOrDefault(EntryOutcome("skip"))
                 })
             }
             for (f in futures) {

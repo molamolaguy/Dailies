@@ -209,6 +209,9 @@ class V110FeaturesTest {
         assertFalse(UpdateCheck.isNewer("nightly", "1.1.0"))
         assertNull(UpdateCheck.parse("1.x"))
         assertEquals(listOf(2, 0, 1), UpdateCheck.parse("v2.0.1-beta"))
+        assertTrue(UpdateCheck.isNewer("v1.12.0", "1.12.0-rc1"))
+        assertFalse(UpdateCheck.isNewer("v1.12.0", "1.12.0-debug"))
+        assertFalse(UpdateCheck.isNewer("v1.12.0-rc2", "1.12.0"))
 
         val ok = JSONObject(UpdateCheck.resultJson("""{"tag_name":"v1.2.0","draft":false,"prerelease":false}""", 200, "1.1.0"))
         assertTrue(ok.getBoolean("ok")); assertTrue(ok.getBoolean("newer")); assertEquals("1.2.0", ok.getString("latest"))

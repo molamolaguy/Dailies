@@ -1,8 +1,5 @@
-// Ruby accents (1.7.0): generated from the gold accent rules in app.css, so Ruby works exactly like
-// Gold. Every gold rule is copied with data-gold -> data-ruby and its colours moved to ruby (OKLCH:
-// hue 15, more chroma, a little darker so white highlights stay bright and shadows deep).
-// Then a gemstone finish goes on top (GEM below): 1.8.13, a smooth polished cabochon instead of the
-// metal sweep (and of the hard-edged facets before it), white text on filled buttons, and a red glow.
+// Ruby accents (1.7.0): generated from the gold accent rules in app.css, with semantic emerald Completed
+// states preserved on the calendar so Completed never collides with Missed / Failed.
 // Run from the repo root: node design/icons/ruby-css.js (re-run after changing the gold rules).
 const fs = require('fs');
 const path = require('path');
@@ -27,115 +24,85 @@ function rubyText(t) {
     return `rgba(${(v >> 16) & 255}${sp}${(v >> 8) & 255}${sp}${v & 255}${sp}${a})`;
   });
 }
-const BTN = ['.m4-primary-fab', '.bg-indigo-600', '.return-btn.primary', '.next-game-play', '.toast-action', '.ga-btn[data-game-action="play"]', '.m4-tonal-pill:not(#navIndicator)', '.filter-tab.on', '.hist-chip.on', '.hub-sort.tsel-btn.sorted', '.hub-search-btn[aria-pressed="true"]', '.hub-search-btn[aria-expanded="true"]', '.recap-seg.on', '.chg-undo', '.cal-today-btn'];
-const SWEEP_BTN = ['.m4-primary-fab', '.bg-indigo-600', '.return-btn.primary', '.next-game-play', '.ga-btn[data-game-action="play"]'];
+const CTA_BTN = ['.m4-primary-fab', '.bg-indigo-600', '.return-btn.primary', '.next-game-play', '.toast-action', '.ga-btn[data-game-action="play"]'];
+const TONAL_BTN = ['.m4-tonal-pill:not(#navIndicator)', '.filter-tab.on', '.hist-chip.on', '.hub-sort.tsel-btn.sorted', '.hub-search-btn[aria-pressed="true"]', '.hub-search-btn[aria-expanded="true"]', '.recap-seg.on', '.chg-undo', '.cal-today-btn'];
 const GEM = `html[data-ruby="true"] {
-  /* Radiant Star Ruby: horizontal crystalline sheen so top & bottom edges match evenly,
-     centered ruby aura, and a uniform 360-degree 1px border-box rim (no top crescent). */
-  --gold-shine: linear-gradient(90deg, #D91436 0%, #EE1E41 24%, #B30826 54%, #89041B 78%, #D91436 100%);
-  --gold-text: linear-gradient(95deg, #FFE6EB 0%, #FF6E88 40%, #FF4F6D 72%, #FF8EA2 100%);
-  --gold-edge: linear-gradient(135deg, rgba(255, 148, 168, 0.92), rgba(224, 17, 52, 0.4) 45%, rgba(82, 2, 16, 0.34) 72%, rgba(255, 46, 79, 0.85));
-  --gold-rim: #FF9EB0;
+  --gold-shine: linear-gradient(135deg, #E61E45 0%, #AA0827 100%);
+  --gold-text: linear-gradient(95deg, #FFE8ED 0%, #FF6B88 55%, #FF8FA6 100%);
+  --gold-edge: linear-gradient(135deg, rgba(255, 117, 143, 0.42), rgba(224, 26, 65, 0.16) 50%, rgba(240, 72, 104, 0.36));
+  --gold-rim: rgba(255, 194, 206, 0.34);
   --gold-ink: #FFFFFF;
-  --gold-glow: 0 0 18px -3px rgba(245, 22, 60, 0.72);
+  --gold-glow: 0 3px 10px -3px rgba(224, 26, 65, 0.36);
+  --gold-card: var(--md-container);
 }
+html[data-ruby="true"][data-amoled="true"] { --gold-card: #000; }
 html[data-ruby="true"][data-theme="light"] {
-  --gold-shine: linear-gradient(90deg, #D41335 0%, #E6193C 24%, #AB0724 54%, #7E0318 78%, #CE1232 100%);
-  --gold-text: linear-gradient(95deg, #800319 0%, #D10D30 45%, #610212 78%, #B80A28 100%);
-  --gold-edge: linear-gradient(135deg, rgba(214, 16, 50, 0.88), rgba(245, 56, 88, 0.4) 50%, rgba(150, 8, 34, 0.82));
-  --gold-rim: #9E0722;
-  --gold-glow: 0 0 14px -3px rgba(196, 12, 44, 0.50);
+  --gold-shine: linear-gradient(135deg, #C40E31 0%, #8F051F 100%);
+  --gold-text: linear-gradient(95deg, #78041A 0%, #B80B2C 55%, #660215 100%);
+  --gold-edge: linear-gradient(135deg, rgba(176, 11, 43, 0.38), rgba(224, 26, 65, 0.14) 50%, rgba(176, 11, 43, 0.32));
+  --gold-rim: rgba(176, 11, 43, 0.34);
+  --gold-ink: #FFFFFF;
+  --gold-glow: 0 3px 10px -3px rgba(176, 11, 43, 0.24);
 }
-${BTN.map((b) => `html[data-ruby="true"] ${b}`).join(',\n')} {
-  border: 1px solid transparent !important;
-  background: var(--gold-shine) padding-box, var(--gold-rim) border-box !important;
+html[data-ruby="true"] .bg-indigo-500\\/25 { background-color: #420B18; }
+html[data-ruby="true"] .border-indigo-400\\/30 { border-color: rgba(240, 72, 104, 0.28); }
+html[data-ruby="true"] .text-indigo-200 { color: #FFD9E1; }
+html[data-ruby="true"][data-theme="light"] .bg-indigo-500\\/25 { background-color: #FFDCE3; }
+html[data-ruby="true"][data-theme="light"] .border-indigo-400\\/30 { border-color: rgba(176, 11, 43, 0.28); }
+html[data-ruby="true"][data-theme="light"] .text-indigo-200 { color: #3B030E; }
+${CTA_BTN.map((b) => `html[data-ruby="true"] ${b}`).join(',\n')} {
+  border: 1px solid var(--gold-rim) !important;
+  background: var(--gold-shine) !important;
   color: #FFFFFF !important;
-  text-shadow: 0 1px 2px rgba(48, 0, 10, 0.7);
+  text-shadow: none;
   box-shadow: var(--gold-glow) !important;
 }
-${BTN.map((b) => `html[data-ruby="true"][data-theme="light"] ${b}`).join(',\n')} {
-  border: 1px solid transparent !important;
-  background: var(--gold-shine) padding-box, var(--gold-rim) border-box !important;
-  text-shadow: 0 1px 2px rgba(48, 0, 10, 0.6);
-  box-shadow: var(--gold-glow) !important;
+${TONAL_BTN.map((b) => `html[data-ruby="true"] ${b}`).join(',\n')} {
+  border: 1px solid color-mix(in srgb, var(--md-primary) 34%, transparent) !important;
+  background: var(--md-primary-container) !important;
+  color: var(--md-on-primary-container) !important;
+  box-shadow: none !important;
 }
-@keyframes rubySheenSweep {
-  0%, 58% { transform: translateX(-130%); }
-  100% { transform: translateX(140%); }
-}
-${SWEEP_BTN.map((b) => `html[data-ruby="true"] ${b}`).join(',\n')} {
-  position: relative; overflow: hidden;
-}
-${SWEEP_BTN.map((b) => `html[data-ruby="true"] ${b}::after`).join(',\n')} {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(110deg, transparent 22%, rgba(255, 235, 240, 0.30) 48%, transparent 74%);
-  transform: translateX(-130%); animation: rubySheenSweep 3.8s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  ${SWEEP_BTN.map((b) => `html[data-ruby="true"] ${b}::after`).join(',\n  ')} { display: none; }
-}
-html[data-ruby="true"] .play-next { border: 1px solid transparent !important; background: linear-gradient(135deg, #36050F, #160206 55%, #2B040C) padding-box, rgba(255, 110, 136, 0.56) border-box !important; color: #FF94A6 !important; }
-html[data-ruby="true"][data-theme="light"] .play-next { border: 1px solid transparent !important; background: linear-gradient(135deg, #FFE0E5, #FFC2CC) padding-box, rgba(196, 12, 44, 0.48) border-box !important; color: #4A0210 !important; }
-html[data-ruby="true"] #kpiTopStreak, html[data-ruby="true"] .stat-tile .v { color: #FF8EA2 !important; }
-html[data-ruby="true"][data-theme="light"] #kpiTopStreak, html[data-ruby="true"][data-theme="light"] .stat-tile .v { color: #AD0826 !important; }
-html[data-ruby="true"] .text-indigo-300, html[data-ruby="true"] .removed-add, html[data-ruby="true"] .done-toggle, html[data-ruby="true"] .bulk-actions button.bulk-done { color: #FF6E88 !important; }
-html[data-ruby="true"][data-theme="light"] .text-indigo-300, html[data-ruby="true"][data-theme="light"] .removed-add, html[data-ruby="true"][data-theme="light"] .done-toggle, html[data-ruby="true"][data-theme="light"] .bulk-actions button.bulk-done { color: #AD0826 !important; }
-html[data-ruby="true"] .app-toast .toast-msg { color: rgba(255, 194, 206, 0.88); }
-html[data-ruby="true"][data-theme="light"] .app-toast .toast-msg { color: #55011A; }
-html[data-ruby="true"] .app-toast .toast-close { color: #FF6E88; background: rgba(255, 110, 136, 0.16); }
-html[data-ruby="true"][data-theme="light"] .app-toast .toast-close { color: #AD0826; background: rgba(173, 8, 38, 0.12); }
-html[data-ruby="true"] .gc-streak, html[data-ruby="true"] .text-amber-300 { color: #FF6E88 !important; text-shadow: 0 0 10px rgba(245, 22, 60, 0.42); }
-html[data-ruby="true"][data-theme="light"] .gc-streak, html[data-ruby="true"][data-theme="light"] .text-amber-300 { color: #AD0826 !important; text-shadow: none; }
-html[data-ruby="true"] .gc-streak { background: rgba(245, 22, 60, 0.16); }
-html[data-ruby="true"][data-theme="light"] .gc-streak { background: rgba(173, 8, 38, 0.11); }
-html[data-ruby="true"] .hero-pill-streak { color: #FF8EA2; background: rgba(245, 22, 60, 0.16); border-color: rgba(255, 110, 136, 0.45); }
-html[data-ruby="true"][data-theme="light"] .hero-pill-streak { color: #AD0826; background: rgba(173, 8, 38, 0.11); border-color: rgba(173, 8, 38, 0.35); }
-html[data-ruby="true"] input[type="checkbox"]:checked { background: var(--gold-shine) padding-box, var(--gold-rim) border-box; border-color: transparent; }
+html[data-ruby="true"] .play-next { border: 1px solid color-mix(in srgb, var(--md-primary) 28%, transparent) !important; background: var(--md-primary-container) !important; color: var(--md-on-primary-container) !important; }
+html[data-ruby="true"] .hub-title-text { background-image: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent !important; -webkit-text-fill-color: transparent; }
+html[data-ruby="true"] #kpiTopStreak, html[data-ruby="true"] .stat-tile .v { color: #FF8FA6 !important; }
+html[data-ruby="true"][data-theme="light"] #kpiTopStreak, html[data-ruby="true"][data-theme="light"] .stat-tile .v { color: #B00B2B !important; }
+html[data-ruby="true"] .text-indigo-300, html[data-ruby="true"] .removed-add, html[data-ruby="true"] .done-toggle, html[data-ruby="true"] .bulk-actions button.bulk-done { color: #FF758F !important; }
+html[data-ruby="true"][data-theme="light"] .text-indigo-300, html[data-ruby="true"][data-theme="light"] .removed-add, html[data-ruby="true"][data-theme="light"] .done-toggle, html[data-ruby="true"][data-theme="light"] .bulk-actions button.bulk-done { color: #B00B2B !important; }
+html[data-ruby="true"] .app-toast .toast-msg { color: rgba(255, 217, 225, 0.86); }
+html[data-ruby="true"][data-theme="light"] .app-toast .toast-msg { color: #5C0518; }
+html[data-ruby="true"] .app-toast .toast-close { color: #FFD9E1; background: rgba(224, 26, 65, 0.16); }
+html[data-ruby="true"][data-theme="light"] .app-toast .toast-close { color: #B00B2B; background: rgba(176, 11, 43, 0.12); }
+html[data-ruby="true"] .gc-streak, html[data-ruby="true"] .text-amber-300 { color: #FF8FA6 !important; text-shadow: none; }
+html[data-ruby="true"][data-theme="light"] .gc-streak, html[data-ruby="true"][data-theme="light"] .text-amber-300 { color: #B00B2B !important; text-shadow: none; }
+html[data-ruby="true"] .gc-streak { background: rgba(224, 26, 65, 0.14); }
+html[data-ruby="true"][data-theme="light"] .gc-streak { background: rgba(176, 11, 43, 0.11); }
+html[data-ruby="true"] .hero-pill-streak { color: #FF8FA6; background: rgba(224, 26, 65, 0.14); border-color: rgba(240, 72, 104, 0.34); }
+html[data-ruby="true"][data-theme="light"] .hero-pill-streak { color: #B00B2B; background: rgba(176, 11, 43, 0.11); border-color: rgba(176, 11, 43, 0.30); }
+html[data-ruby="true"] input[type="checkbox"]:checked { background: var(--gold-shine); border-color: transparent; }
 html[data-ruby="true"] input[type="checkbox"]:checked::before { background-color: #FFFFFF; }
-html[data-ruby="true"] .cal-cell.done { background: linear-gradient(135deg, rgba(245, 26, 64, 0.40), rgba(145, 6, 30, 0.26)) !important; border-color: rgba(255, 46, 79, 0.85); color: #FFABB8; }
-html[data-ruby="true"][data-theme="light"] .cal-cell.done { background: linear-gradient(135deg, #DE1638, #A30722) !important; border-color: rgba(130, 5, 28, 0.6); color: #FFFFFF; }
-html[data-ruby="true"] .cal-cell.today { --today-c: #FF2E4F; }
-html[data-ruby="true"][data-theme="light"] .cal-cell.today { --today-c: #AD0826; }
-html[data-ruby="true"] .status-pill.status-completed { border: 1px solid transparent !important; color: #FFFFFF; background: var(--gold-shine) padding-box, var(--gold-rim) border-box !important; text-shadow: 0 1px 2px rgba(48, 0, 10, 0.65); box-shadow: 0 0 12px -3px rgba(245, 22, 60, 0.48); }
-html[data-ruby="true"][data-theme="light"] .status-pill.status-completed { border: 1px solid transparent !important; background: var(--gold-shine) padding-box, var(--gold-rim) border-box !important; box-shadow: none; }
-html[data-ruby="true"] .status-pill.status-completed .dot-star { color: #FFE3EA; }
-html[data-ruby="true"] .status-pill.status-completed .dot { background: #FFE3EA; }
+html[data-ruby="true"] .cal-cell.today { --today-c: #E01A41; }
+html[data-ruby="true"][data-theme="light"] .cal-cell.today { --today-c: #B00B2B; }
+html[data-ruby="true"] .ach.on { border-color: rgba(240, 72, 104, 0.36); }
+html[data-ruby="true"] .ach-star { color: var(--md-primary); text-shadow: none; }
+html[data-ruby="true"] .tsel-item.on { background: rgba(224, 26, 65, 0.16); color: #FFD9E1; }
+html[data-ruby="true"][data-theme="light"] .tsel-item.on { color: #B00B2B; }
+html[data-ruby="true"] .theme-choice.on, html[data-ruby="true"] .copy-today, html[data-ruby="true"] .icon-choice.on { border-color: var(--md-primary); }
 html[data-ruby="true"] .m4-floating-dock .nav-btn,
-html[data-ruby="true"] .m4-floating-dock .nav-btn.nav-on { color: #FFF5F7 !important; }
+html[data-ruby="true"] .m4-floating-dock .nav-btn.nav-on { color: #FFD9E1 !important; }
 html[data-ruby="true"][data-theme="light"] .m4-floating-dock .nav-btn,
-html[data-ruby="true"][data-theme="light"] .m4-floating-dock .nav-btn.nav-on { color: #3A0814 !important; }
+html[data-ruby="true"][data-theme="light"] .m4-floating-dock .nav-btn.nav-on { color: #3B030E !important; }
 html[data-ruby="true"] #navIndicator {
-  border: 1px solid transparent !important;
-  background: linear-gradient(90deg, rgba(96, 6, 22, 0.82), rgba(138, 10, 32, 0.88) 50%, rgba(96, 6, 22, 0.82)) padding-box,
-              rgba(255, 158, 176, 0.62) border-box !important;
-  box-shadow: 0 0 14px -3px rgba(245, 22, 60, 0.44) !important;
+  border: 1px solid rgba(240, 72, 104, 0.34) !important;
+  background: rgba(66, 11, 24, 0.78) !important;
+  box-shadow: 0 2px 10px -3px rgba(224, 26, 65, 0.22) !important;
 }
 html[data-ruby="true"][data-theme="light"] #navIndicator {
-  border: 1px solid transparent !important;
-  background: linear-gradient(90deg, rgba(224, 22, 56, 0.16), rgba(245, 56, 88, 0.26) 50%, rgba(224, 22, 56, 0.16)) padding-box,
-              rgba(173, 8, 38, 0.40) border-box !important;
-  box-shadow: 0 2px 10px -3px rgba(173, 8, 38, 0.20) !important;
-}
-html[data-ruby="true"] .range-value { color: #F25C7A; }
-html[data-ruby="true"][data-theme="light"] .range-value { color: #AD0826; }
-html[data-ruby="true"] .bg-indigo-500\\/25 { background-color: #4A0614; }
-html[data-ruby="true"] .border-indigo-400\\/30 { border-color: rgba(255, 46, 79, 0.55); }
-html[data-ruby="true"] .text-indigo-200 { color: #FFD9E0; }
-html[data-ruby="true"][data-theme="light"] .bg-indigo-500\\/25 { background-color: #FFE0E5; }
-html[data-ruby="true"][data-theme="light"] .border-indigo-400\\/30 { border-color: rgba(173, 8, 38, 0.45); }
-html[data-ruby="true"][data-theme="light"] .text-indigo-200 { color: #4A0210; }
-html[data-ruby="true"] .hub-sort.tsel-btn:not(.sorted),
-html[data-ruby="true"] .hub-search-btn:not([aria-pressed="true"]):not([aria-expanded="true"]) {
-  border: 1px solid transparent;
-  background: linear-gradient(135deg, #4A0614, #1C0309 60%, #3B0510) padding-box, rgba(255, 110, 136, 0.54) border-box;
-  color: #FFD9E0;
-}
-html[data-ruby="true"][data-theme="light"] .hub-sort.tsel-btn:not(.sorted),
-html[data-ruby="true"][data-theme="light"] .hub-search-btn:not([aria-pressed="true"]):not([aria-expanded="true"]) {
-  border: 1px solid transparent;
-  background: linear-gradient(135deg, #FFE8EC, #F9CCD5 60%, #F4BCC8) padding-box, rgba(173, 8, 38, 0.48) border-box;
-  color: #4A0210;
+  border: 1px solid rgba(176, 11, 43, 0.28) !important;
+  background: rgba(255, 220, 227, 0.65) !important;
+  box-shadow: 0 2px 8px -3px rgba(176, 11, 43, 0.14) !important;
 }`;
+const SKIP_COPY_RE = /\.toast-stack-badge|\.cal-cell\.done|\.legend-done|\.status-pill\.status-completed|\.status-dot\.status-completed|\.status-pill \.dot-star/;
 let css = fs.readFileSync(cssPath, 'utf8');
 // The block is rewritten where it is (1.8.13): rules after it in app.css adjust it and must stay after it.
 let before = css;
@@ -146,14 +113,15 @@ if (css.includes(START)) {
   css = before + after;
 }
 const out = [];
-// From the gold rules before the block (later rules that adjust gold and ruby together aren't copied).
+// Copy non-excluded gold structural rules from before the block, then apply the clean Ruby overrides.
 (after ? before : css).replace(/([^{}]*)\{([^{}]*)\}/g, (m, sel, body) => {
   if (!sel.includes('data-gold')) return m;
   const s = sel.replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/data-gold/g, 'data-ruby');
+  if (SKIP_COPY_RE.test(s)) return m;
   out.push(`${s} {${rubyText(body.replace(/[ \t]*\/\*[\s\S]*?\*\/\n?/g, ''))}}`);
   return m;
 });
-const block = `${START}\n${out.join('\n')}\n/* Gemstone finish */\n${GEM}\n${END}`;
+const block = `${START}\n${out.join('\n')}\n/* Clean Ruby theme */\n${GEM}\n${END}`;
 css = after ? before + block + after : `${css.replace(/\n+$/, '\n')}\n${block}\n`;
 fs.writeFileSync(cssPath, css);
 console.log(`${out.length} ruby rules`);

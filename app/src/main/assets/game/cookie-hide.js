@@ -52,9 +52,18 @@
   if (!addStyle()) document.addEventListener('readystatechange', addStyle, { once: true });
   // Some tools set overflow:hidden or overflow-y:hidden straight on <html>/<body>: undo that once their banner is (hidden) on the page.
   var joined = SELECTORS.join(',');
+  function hasRealBanner() {
+    var hits = document.querySelectorAll(joined);
+    for (var i = 0; i < hits.length; i++) {
+      var h = hits[i];
+      if (!h || h.hasAttribute('hidden') || h.getAttribute('aria-hidden') === 'true') continue;
+      if (h.childElementCount > 0 || (h.textContent || '').trim().length > 0) return true;
+    }
+    return false;
+  }
   function unlock() {
     try {
-      if (!document.querySelector(joined)) return;
+      if (!hasRealBanner()) return;
       [document.documentElement, document.body].forEach(function (el) {
         if (!el || !el.style) return;
         if (el.style.overflow === 'hidden') el.style.overflow = '';

@@ -23,7 +23,8 @@ class InFlightGameSessionTest {
             openedAt = 1_773_540_000_000L,
             shareText = "Wordle 1234 3/6\n🟩🟩🟩🟩🟩",
             shareConfirmed = true,
-            earlierJson = """[{"id":"connections","elapsedMs":15000,"openedAt":1773539000000,"share":"","confirmed":false}]"""
+            earlierJson = """[{"id":"connections","elapsedMs":15000,"openedAt":1773539000000,"share":"","confirmed":false}]""",
+            effectiveUrl = "https://www.merriam-webster.com/games/quordle"
         )
 
         assertTrue(InFlightGameSession.saveToFile(file, snap))

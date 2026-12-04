@@ -1,5 +1,5 @@
-// Gold app icon (Brushed Champagne): pure-vector diagonal specular sweep across smooth champagne gold
-// with a razor-clean hairline rim, centered elevation shadow, warm golden aura, and obsidian backdrop.
+// Gold app icon (Satin Champagne): smooth 3-stop champagne gold diagonal sweep with a clean
+// specular rim, outer-flower shadow, and crisp warm-ivory cutout star & sparkles.
 // Run from the repo root: node design/icons/gold-icon.js (uses Playwright if installed, or system Chromium via CDP).
 // `node design/icons/gold-icon.js preview <dir>` writes preview-gold.png only.
 const fs = require('fs');
@@ -20,37 +20,37 @@ const BUILDER = String.raw`function goldIconSvg(o) {
       const p = o.p || METAL_ICON_PALETTES.gold;
       const k = o.k || 1;
       const flower = '${FLOWER}';
-      const star = flower + ' ' + '${MARK}' + ' ' + '${SPARKS}';
+      const mark = '${MARK}';
+      const sparks = '${SPARKS}';
       const defs = '<defs>'
         + '<radialGradient id="' + id + 'bg" cx="54" cy="54" r="46" gradientUnits="userSpaceOnUse">'
         + '<stop offset="0" stop-color="' + p.bg0 + '"/><stop offset="0.58" stop-color="' + p.bg1 + '"/><stop offset="1" stop-color="' + p.base + '"/></radialGradient>'
-        // Brushed Champagne: smooth diagonal specular highlight band with pure vector edges (no noise grain).
-        + '<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="24" y1="34" x2="84" y2="74">'
-        + '<stop offset="0" stop-color="' + p.g0 + '"/><stop offset="0.3" stop-color="' + p.g1 + '"/><stop offset="0.5" stop-color="' + p.hi + '"/>'
-        + '<stop offset="0.72" stop-color="' + p.g2 + '"/><stop offset="1" stop-color="' + p.g3 + '"/></linearGradient>'
+        + '<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="30" y1="26" x2="78" y2="82">'
+        + '<stop offset="0" stop-color="' + p.hi + '"/><stop offset="0.52" stop-color="' + p.g1 + '"/><stop offset="1" stop-color="' + p.g2 + '"/></linearGradient>'
         + '<linearGradient id="' + id + 'rim" gradientUnits="userSpaceOnUse" x1="28" y1="28" x2="80" y2="80">'
-        + '<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.88"/><stop offset="0.5" stop-color="' + p.g1 + '" stop-opacity="0.3"/>'
-        + '<stop offset="1" stop-color="' + p.sh + '" stop-opacity="0.88"/></linearGradient>'
-        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3.2"/></filter>'
-        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="2.1"/></filter>'
+        + '<stop offset="0" stop-color="#FFFDF5" stop-opacity="0.72"/><stop offset="0.5" stop-color="' + p.g1 + '" stop-opacity="0.2"/>'
+        + '<stop offset="1" stop-color="' + p.sh + '" stop-opacity="0.55"/></linearGradient>'
+        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="2.6"/></filter>'
+        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="1.6"/></filter>'
         + (o.clip ? '<clipPath id="' + id + 'c">' + o.clip + '</clipPath>' : '')
         + '</defs>';
       const t = 'translate(54 54) scale(' + k + ') translate(-54 -54)';
       const bg = o.bg ? '<rect width="108" height="108" fill="url(#' + id + 'bg)"/>' : '';
       const fg = o.star
         ? '<g transform="' + t + '">'
-          + '<path d="' + flower + '" fill="' + p.glow + '" fill-opacity="0.32" transform="translate(0 1.2)" filter="url(#' + id + 'gl)"/>'
-          + '<path d="' + star + '" fill-rule="evenodd" fill="#000" fill-opacity="0.68" transform="translate(0 2.4)" filter="url(#' + id + 'sh)"/>'
-          + '<path d="' + star + '" fill-rule="evenodd" fill="url(#' + id + 'g)"/>'
-          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.85" stroke-linejoin="round"/></g>'
+          + '<path d="' + flower + '" fill="' + p.glow + '" fill-opacity="0.18" transform="translate(0 1)" filter="url(#' + id + 'gl)"/>'
+          + '<path d="' + flower + '" fill="#000" fill-opacity="0.45" transform="translate(0 1.8)" filter="url(#' + id + 'sh)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'g)"/>'
+          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.6" stroke-linejoin="round"/>'
+          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFDF5"/></g>'
         : '';
       return '<svg xmlns="http://www.w3.org/2000/svg" width="' + o.size + '" height="' + o.size + '" viewBox="' + (o.viewBox || '0 0 108 108') + '">'
         + defs + (o.clip ? '<g clip-path="url(#' + id + 'c)">' + bg + fg + '</g>' : bg + fg) + '</svg>';
     }`;
 const PALETTES = {
   gold: {
-    g0: '#B08F44', g1: '#EBD796', hi: '#FFF8DF', g2: '#CBA854', g3: '#8C6D28',
-    sh: '#403112', glow: '#D9BD6C', bg0: '#292214', bg1: '#12100A', base: '#080706'
+    hi: '#FFF3C4', g1: '#E2B94E', g2: '#A67B22',
+    sh: '#59400E', glow: '#E2B94E', bg0: '#1A150C', bg1: '#0F0C07', base: '#080705'
   }
 };
 const PALETTES_JS = 'const METAL_ICON_PALETTES = ' + JSON.stringify(PALETTES) + ';';
