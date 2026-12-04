@@ -15,7 +15,7 @@ $Description = "One home for every daily web puzzle: reset alerts, streaks, auto
 $Root = Split-Path -Parent $PSScriptRoot
 $GradleFile = Join-Path $Root "app\build.gradle.kts"
 $VersionMatch = Select-String -Path $GradleFile -Pattern '^\s*versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
-$Version = if ($VersionMatch) { $VersionMatch.Matches[0].Groups[1].Value } else { "1.12.0" }
+$Version = if ($VersionMatch) { $VersionMatch.Matches[0].Groups[1].Value } else { "1.12.1" }
 if (-not $Apk) { $Apk = Join-Path (Split-Path -Parent $Root) "Dailies-$Version.apk" }
 
 function Say($m) { Write-Host "`n$m" -ForegroundColor Cyan }
@@ -68,7 +68,7 @@ $jks = if ($SigningDir) { Join-Path $SigningDir "dailies-release.jks" } else { "
 $props = if ($SigningDir) { Join-Path $SigningDir "signing.properties" } else { "" }
 if ($SigningDir -and (Test-Path $jks) -and (Test-Path $props)) {
   $p = @{}
-  Get-Content $props | Where-Object { $_ -match '^[^#].*=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $p[$k] = $v }
+  Get-Content $props | Where-Object { $_ -match '^[^#].*=' } | ForEach-Object { $k, $v = $_ -split '=', 2; $p[$k.Trim()] = $v.TrimEnd("`r") }
   [Convert]::ToBase64String([IO.File]::ReadAllBytes($jks)) | gh secret set RELEASE_KEYSTORE_BASE64 -R "$Login/$RepoName"
   $p['release.storePassword'] | gh secret set RELEASE_STORE_PASSWORD -R "$Login/$RepoName"
   $p['release.keyAlias']      | gh secret set RELEASE_KEY_ALIAS -R "$Login/$RepoName"
@@ -81,11 +81,22 @@ if ($SigningDir -and (Test-Path $jks) -and (Test-Path $props)) {
 Say "5/5  Publishing release v$Version with the APK"
 $named = Join-Path $env:TEMP "Dailies-$Version.apk"
 Copy-Item $Apk $named -Force
+$notesFile = Join-Path $env:TEMP "dailies-notes.md"
+if (Test-Path "RELEASE_NOTES.md") {
+  $noteLines = @()
+  foreach ($line in Get-Content "RELEASE_NOTES.md") {
+    if ($line -eq "---") { break }
+    $noteLines += $line
+  }
+  Set-Content -Path $notesFile -Value $noteLines -Encoding UTF8
+} else {
+  Set-Content -Path $notesFile -Value "" -Encoding UTF8
+}
 gh release view "v$Version" -R "$Login/$RepoName" 2>$null | Out-Null
 if ($LASTEXITCODE -eq 0) {
   gh release upload "v$Version" $named --clobber -R "$Login/$RepoName"
 } else {
-  gh release create "v$Version" $named -R "$Login/$RepoName" --title "Dailies $Version" --notes-file RELEASE_NOTES.md --latest
+  gh release create "v$Version" $named -R "$Login/$RepoName" --title "Dailies $Version" --notes-file $notesFile --latest
 }
 
 Say "Done!"

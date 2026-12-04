@@ -128,6 +128,14 @@
     }
     if (current) menu.scrollTop = Math.max(0, current.offsetTop - menu.clientHeight / 2 + current.offsetHeight / 2);
 
+    function notifyHost(isOpen) {
+      try {
+        if (window.DailiesSelect && typeof window.DailiesSelect.postMessage === 'function') {
+          window.DailiesSelect.postMessage(isOpen ? '1' : '0');
+        }
+      } catch (e) {}
+    }
+
     function onScroll(e) {
       var target = e && e.target;
       if (target && (target === menu || (menu.contains && menu.contains(target)))) return;
@@ -141,6 +149,7 @@
       window.removeEventListener('resize', close);
       window.removeEventListener('popstate', close);
       window.removeEventListener('scroll', onScroll, true);
+      notifyHost(false);
     }
     scrim.addEventListener('click', close);
     menu.addEventListener('click', function (e) {
@@ -154,6 +163,7 @@
     window.addEventListener('popstate', close);
     window.addEventListener('scroll', onScroll, true);
     open = { select: select, close: close };
+    notifyHost(true);
   }
 
   try {

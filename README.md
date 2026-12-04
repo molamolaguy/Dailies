@@ -21,7 +21,7 @@
 
 ## Highlights
 
-- **Add any daily game by link** — Paste or share any URL (or pick from **69 built-in popular daily games** including Wordle, Connections, Strands, Nerdle, Globle, Farflung, Nintendoku, Pokedoku, TimeGuessr, Bandle, and LinkedIn games). Dailies scrapes the live and rendered page to fill in the game's title, icon, category, target format / par, concise how-to-play description, daily reset time, and published time zone, while catching duplicate or redirected game links.
+- **Add any daily game by link or title** — Type a title to search **947+ built-in daily games** on the full-screen Add / Edit Game page, or paste / share any URL (including Wordle, Connections, Strands, Nerdle, Globle, Farflung, Nintendoku, Pokedoku, TimeGuessr, Bandle, and LinkedIn games). Dailies scrapes the live and rendered page to fill in the game's title, icon, category, target format / par, concise how-to-play description, daily reset time, and published time zone, while catching duplicate or redirected game links.
 - **Exact time-zone reset clocks & alerts** — Stores each puzzle's reset in the zone the game publishes it in (`local`, `UTC`, fixed `UTC±offset`, or any IANA zone like `America/New_York` or `Europe/Berlin`) and converts it to your phone's local clock across DST changes. Optionally checks weekly for game page updates and suggests schedule fixes if puzzle numbers drift.
 - **Play all & ad-free built-in player** — Tap **Play all** to run through every unplayed game in sequence, or switch games from the player's top bar. Includes a built-in blocker (~316,000 ad/tracker domains, 21,500 URL rules, and 42,900 cosmetic rules) with a per-site shield toggle, cookie-banner hiding, dark mode for bright game sites, per-site page zoom, pull-to-refresh, and Wi-Fi asset preloading after reset.
 - **Automatic result logging & screenshot OCR** — Quietly captures results when you tap a game's **Share** or **Copy** button or when a game reaches its end screen (including delayed finish animations, word countdowns, `aria-label` buttons, and two-step share menus), while ignoring live in-game progress counters and Unlimited / Practice rounds. For games without a Share button, on-device OCR reads results straight from a screenshot.
@@ -33,10 +33,10 @@
 
 ## Themes, App Icons & Unlockables
 
-Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`), Dark / Light / Match-phone modes, Android 12+ **Material You** wallpaper colors, pitch-black **AMOLED** surfaces, **12 preset color themes** (Iris, Ocean, Forest, Sunset, Rose, Teal, Amber, Crimson, Cobalt, Sage, Plum, Slate), custom color seeds, and **Daily Random Theme** rotation with matching launcher icons. Earning achievements unlocks the **Brushed Champagne Gold** and **Crystalline Prism Ruby** themes and launcher icons.
+Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`), Dark / Light / Match-phone modes, Android 12+ **Material You** wallpaper colors, pitch-black **AMOLED** surfaces, **12 preset color themes** (Iris, Ocean, Forest, Sunset, Rose, Teal, Amber, Crimson, Cobalt, Sage, Plum, Slate), custom color seeds, and **Daily Random Theme** rotation with matching launcher icons. Earning achievements unlocks the **Brushed Champagne Gold** and **Star Ruby** themes and launcher icons.
 
 <p align="center">
-  <img src="design/icons/app-icon-styles.png" width="820" alt="18 Dailies launcher icon styles including Default, Midnight, 12 color themes, Mono, Brushed Champagne Gold, Crystalline Prism Ruby, and Custom" />
+  <img src="design/icons/app-icon-styles.png" width="820" alt="18 Dailies launcher icon styles including Default, Midnight, 12 color themes, Mono, Brushed Champagne Gold, Star Ruby, and Custom" />
 </p>
 
 ---

@@ -1,8 +1,8 @@
-# Dailies 1.12.0: How the App Works
+# Dailies 1.12.1: How the App Works
 
 - **App name**: Dailies
 - **Package ID**: `com.dailygames.hub`
-- **Version**: `1.12.0` (`versionCode = 42`)
+- **Version**: `1.12.1` (`versionCode = 43`)
 - **Android**: 7.0 (API 24) or newer; built for Android 17 (API 37)
 - **Layout target**: large phones such as the Pixel XL line (about 448 CSS px wide), checked down to 360 px
 - **License**: GPL-3.0 (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
@@ -18,12 +18,12 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
 | Area | What you get |
 |---|---|
 | **Daily Hub** | A card for every game you add, with a live countdown to its next reset, your streak, and Play / Log / Edit actions. Search, sort, filter by All / Ready / Done, group finished games, long-press to drag-reorder or open Quick Actions (with notes), or tap **Play all** to run through unplayed games in sequence. |
-| **Adding games** | Type a game title to search 952 built-in daily games with known schedules, or paste / share any link (or a `dailies://add` shared list / QR code) on the full-screen Add / Edit Game page with Android Predictive Back. |
+| **Adding games** | Type a game title to search 947+ built-in daily games with known schedules, or paste / share any link (or a `dailies://add` shared list / QR code) on the full-screen Add / Edit Game page with Android Predictive Back. |
 | **Reset times** | Each reset is stored in the time zone the game publishes it in (your local time, UTC, or a named zone such as `America/New_York` or `Europe/Berlin`). It's always shown in your phone's local time, with daylight-saving changes handled correctly. |
 | **Game player** | Full-screen player with Hub, a game switcher on the title, Next, an ad-block shield (with a blocked count), a ⋮ menu (Reload, Open in browser, Zoom) and Log. Supports fullscreen video and canvas, file uploads (Photo Picker), downloads, cookie-banner hiding, pull-to-refresh, dark game pages, asset preloading and safe `intent://` links. |
-| **Auto-logging** | When you tap a game's **Share** or **Copy** button — or when a game reaches its end screen — the result is captured. Going back to the hub logs it as Solved (or Missed for a failed result such as "X/6"), with the share text as your score and an **Undo** button. Practice, Unlimited, Replay and Archive rounds are ignored so they never overwrite today's Daily. You can also read results from screenshots via on-device OCR. |
+| **Auto-logging** | When you tap a game's **Share** or **Copy** button — or when a game reaches its end screen — the result is captured. Going back to the hub logs it as Solved (or Failed for a lost attempt such as "X/6"), with the share text as your score and an **Undo** button. Practice, Unlimited, Replay and Archive rounds are ignored so they never overwrite today's Daily. You can also read results from screenshots via on-device OCR. |
 | **Ad blocking** | About 316,000 ad, tracker and malware domains, 21,500 URL rules and 42,900 element-hiding rules, built from EasyList, EasyPrivacy, AdGuard Base, HaGeZi Pro and StevenBlack. You can switch it off per site or everywhere. |
-| **My Results** | A completion calendar per game (best streak, current streak, plays, score stats and personal bests), weekly and monthly swipeable recaps, searchable and filterable score history (grouped by whole day), and always-open two-tier + secret monochrome achievements. |
+| **My Results** | A completion calendar per game (current streak, plays, best streak, win rate, average score, play time, and personal bests), weekly and monthly swipeable recaps, searchable and filterable score history (grouped by whole day), and always-open two-tier + secret monochrome achievements. |
 | **Reset alerts** | A notification when a game's new puzzle is out, optional global and per-game streak reminders before reset, per-game on/off toggles, grouped alerts, and exact timing where Android allows it. |
 | **Look** | Material 3 Expressive with Google Sans, Material Symbols icons, Dark / Light / Match phone themes, Material You wallpaper colors, custom color seeds, true-black AMOLED mode, selectable app icons (including Custom, Gold and Ruby), and compact cards. |
 | **Your data** | Stored only on your phone, with no size limit. Every save is atomic and keeps a backup copy. You can export/import `.json` backups, schedule weekly folder backups, export `.csv`, and undo from Recent changes or Trash. |
@@ -49,16 +49,15 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
 ## 3. Using the app
 
 ### Tab 1: Daily Hub
-- **Adding a game**: tap **+ Add Game** and paste a link (or a shared `dailies://add` list link), or use **Share → Dailies** from Chrome.
-  - **Or pick from popular daily games** lists the 69 built-in games by category (searchable); tap one to fill in its link, name and reset time.
-  - The name, icon, category, target format/par, short description, reset time and reset time zone fill in by themselves.
+- **Adding a game**: tap **+ Add Game** to open the full-screen Add / Edit Game page, then type a title in **Game Title** to search the 947+ built-in daily games, paste a link (or a shared `dailies://add` list link), or use **Share → Dailies** from Chrome.
+  - Picking a game or scraping a link fills in the name, icon, category, target format/par, short description, reset time and reset time zone automatically.
   - Anything you've already typed is never overwritten.
-  - **✓ Reset time from built-in list** means the time came from the catalog of popular games.
+  - **✓ Reset time from built-in list** means the time came from the built-in catalog of daily games.
   - Pick the reset's time zone if the site doesn't say. The hint shows what that is in your time ("= 2:00 PM your time").
 - **Game cards** show:
   - the icon, title and streak (🔥 7d);
   - the reset time in your local time;
-  - a status pill (Ready / Done / Missed);
+  - a status pill (Ready / Done / Failed / Missed);
   - a live countdown and the action buttons.
 - **Reset time check**: when a game's logged puzzle numbers don't fit its reset time (two puzzles on one day, or one puzzle on two), a banner suggests the time that fits, such as midnight New York time. **Update** changes it (moving history the same way as editing it); ✕ hides that suggestion for good. You can also turn on automatic reset-time fixes in Settings.
 - **Search, sort & filter**: search games by name, site, category or notes; sort by custom order, status, next reset, streak or name; filter by **All / Ready / Done**; and optionally fold finished games under **Done today**.
@@ -68,9 +67,9 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
   - Long-press a card until it lifts, then drag it to reorder (the list auto-scrolls near the edges).
   - Long-press and release without moving (or right-click on desktop) to open **Quick Actions** (edit notes, archive, move, delete).
   - With a filter on, only the visible cards swap places.
-- **Playing**: **Play** opens the game player. **✓** logs a result by hand: **Solved**, **Missed**, an optional score, or **Read from screenshot**. **📋 Paste** drops in a copied share text.
+- **Playing**: **Play** opens the game player. **✓** logs a result by hand: **Solved**, **Failed**, **Missed**, an optional score, or **Read from screenshot**. **📋 Paste** drops in a copied share text.
 - **After playing**:
-  - Come back from a game you haven't logged and a sheet offers **Solved / Missed / + Score**.
+  - Come back from a game you haven't logged and a sheet offers **Solved / Failed / Missed / + Score**.
   - If the puzzle reset while you were playing, the sheet first asks **which puzzle** you finished: the one you opened, or the new one.
 
 ### The game player
@@ -98,12 +97,12 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
 - **Completion calendar**:
   - Pick a game, swipe the calendar or use ‹ › to change month, and **Today** to jump back.
   - Tap a day to see its result (outcome, time, play time, streak and the result text) with **Copy** and **Edit**.
-  - The tiles show **Best streak**, **Current** and **Plays**.
+  - The tiles show **Current** and **Plays** (with **Best streak** in Score stats and Recaps).
   - **Score stats** below them: win rate, the average score, play times and personal bests. Scores are read as guesses ("3/6"), game times ("1:42", "1m 05s"), points ("2,450 pts", "4,250m", or a line that's just a number, like Krillion's "60") or counts ("45 guesses"); each game is compared in the kind it uses most.
 - **Weekly & monthly recaps**: swipe between weeks or months to compare puzzles solved, win rate, best streak, best game and puzzling time.
 - **Score history**:
   - Every result is listed newest first, grouped by day (keeping all entries from the same day on the same page): game, date, time, play time, outcome and streak.
-  - Search every result (all words must match the result text, game name or date; matches are highlighted), and filter by game (the dropdown) and by **All / Completed / Missed**.
+  - Search every result (all words must match the result text, game name or date; matches are highlighted), and filter by game (the dropdown) and by **All / Completed / Failed / Missed**.
   - Tap an entry to expand the text the game shared, and **Copy result** to copy it with its line breaks and emoji.
   - When results span multiple pages, a pager appears: tap ‹ › or swipe on the list (it follows your finger, like the calendar).
   - Logging the same day again replaces that day's entry. Once today is logged as done, the card's ✓ is hidden; use **Edit entry** in the game's settings (⚙). Stats are recalculated from the history, so they go down as well as up.
@@ -718,6 +717,12 @@ Measured in the real WebView on the CI emulator (`SwipeTimingDeviceTest`, logcat
 ## 48. New in 1.12.0
 
 - **Full-screen Add / Edit Game page & Android Predictive Back (`index.html`, `app.css`, `HubActivity.kt`)**: converted `#modalAddGame` into a full-screen page sitting flush on the header's surface plane and wired `OnBackPressedCallback` (`handleOnBackStarted` / `handleOnBackProgressed` / `handleOnBackCancelled`) to `window.onBackGesture*`.
-- **952-game catalog & live Game Title search (`known-games.js`, `CatalogLinkChecker.kt`, `index.html`)**: expanded `KnownGames.CATALOG` to 952 live games with rotating background link batches (`MAX_ENTRIES_PER_PASS = 160`) and replaced `"Or pick from popular daily games"` with `.tsel-menu` / `.tsel-item` live title autocomplete (`KnownGames.search`).
+- **947+ game catalog & live Game Title search (`known-games.js`, `CatalogLinkChecker.kt`, `index.html`)**: expanded `KnownGames.CATALOG` to 947+ live games with rotating background link batches (`MAX_ENTRIES_PER_PASS = 160`) and replaced `"Or pick from popular daily games"` with `.tsel-menu` / `.tsel-item` live title autocomplete (`KnownGames.search`).
 - **Score & personal-best audit fixes (`hub-core.js`, `ShareResultDetector.kt`)**: added `isHigherFractionResult` polarity for quiz/grid fractions, keycap digit normalization, Globle `= N`, `Absurdle N/∞`, `top X%`, golf `under/over par`, `off by N`, `Rarity: N`, and word-hunt counts while guarding `#N / M moves` and give-up shares.
 - **Globle auto-logging & UI polish (`share-hook.js`, `index.html`, `app.css`)**: fixed initial-load observer gating, IME `<form>` `submit` tracking, trailing fade-in scans, and scroll-safe `Share` button handling on Globle; aligned stacked `.app-toast` cards horizontally; unified calendar `.cal-cell.failed` and `.cal-cell.missed` in red under `Missed / Failed`; and removed the Today's Results emoji toggle while preventing toast overlap.
+
+## 49. New in 1.12.1
+
+- **Cleaner Brushed Champagne Gold & Star Ruby icons and themes (`design/icons/*`, `mipmap-*`, `AppIcon.kt`, `app.css`)**: reworked Gold and Ruby adaptive/legacy launcher icons and Dark / Light / AMOLED surface palettes while preserving semantic emerald `.cal-cell.done` cells on Star Ruby.
+- **Score parsing, personal-best & duplicate refinements (`hub-core.js`, `ShareResultDetector.kt`)**: fixed `🔟` keycap normalization, spaced/gridless `∞` fractions, DST reset offsets, Coffee Golf and `0/M` `Hints`/`Mistakes` exemptions, multi-keycap Quordle/Octordle scoring, `Quizle 10/10`, `Bandle 1/6`, `#waffle`, `PokéDoku`, `Thrice`, `Bracket City`, `Squaredle`, `TimeGuessr`, `pts` vs. `words`, and colliding-title / brand-mode duplicate guards.
+- **Catalog hygiene, Web PWA & native shell hardening (`known-games.js`, `CatalogLinkChecker.kt`, `game/*.js`, `web/*`, `GameActivity.kt`, `HubActivity.kt`, `SafeHttp.kt`, `PageCache.kt`)**: cleaned `KnownGames.CATALOG` to 947 live entries, guarded multi-game domains from root collapse, hardened `share-hook.js` / `select-menu.js` / `pull-refresh.js` / `cookie-hide.js`, persisted `effectiveUrl` across redirects, and tightened WebView, HTTP/DNS, backup, and background worker safeguards.

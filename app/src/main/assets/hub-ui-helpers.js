@@ -59,6 +59,16 @@
     return s;
   }
 
+  function isPublicWebHostname(hostname) {
+    const h = String(hostname || '').toLowerCase().replace(/\.+$/, '');
+    if (!h || h.startsWith('[') || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return false;
+    const labels = h.split('.');
+    if (labels.length < 2 || labels.some((l) => !l)) return false;
+    const last = labels[labels.length - 1];
+    if (/^(?:\d+|0x[0-9a-f]+)$/i.test(last)) return false;
+    return true;
+  }
+
   function cleanGameUrl(rawUrl) {
     let c = extractUrlCandidateFromText(rawUrl);
     if (!c) return '';
@@ -66,11 +76,11 @@
     try {
       const u = new URL(c);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
-      if (!u.hostname || !u.hostname.includes('.')) return '';
+      if (!isPublicWebHostname(u.hostname)) return '';
+      return u.href;
     } catch (e) {
       return '';
     }
-    try { return new URL(c).href; } catch (e) { return c; }
   }
 
   /** Strict http(s) URL validator for persisted secondary links (altUrls, embeds). */
@@ -81,7 +91,7 @@
     try {
       const u = new URL(s);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
-      if (!u.hostname || !u.hostname.includes('.')) return '';
+      if (!isPublicWebHostname(u.hostname)) return '';
       return u.href;
     } catch (e) {
       return '';

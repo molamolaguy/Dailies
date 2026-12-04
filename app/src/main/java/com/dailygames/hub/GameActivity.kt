@@ -190,6 +190,8 @@ class GameActivity : ComponentActivity() {
     private lateinit var banner: TextView
     private val hideBanner = Runnable { if (::banner.isInitialized) banner.animate().alpha(0f).setDuration(220).withEndAction { banner.visibility = View.GONE } }
 
+    @Volatile private var selectMenuOpen = false
+    @Volatile private var lastDownloadConsumedAt = 0L
     private fun isAutoLogActive(): Boolean = autoLogEnabled && !currentGameLoggedResult
 
     // ---- Ad blocking ----
@@ -554,7 +556,7 @@ class GameActivity : ComponentActivity() {
                     if (adBlockActive) onRequestBlocked()
                     return true
                 }
-                launchExternalScheme(uri)
+                launchExternalScheme(uri, request.isForMainFrame)
                 return true
             }
 
@@ -582,13 +584,21 @@ class GameActivity : ComponentActivity() {
                 // A new document: every frame asks for its page CSS again, and old frames are gone.
                 helloAnswered.clear()
                 blobFrames.clear()
-                if (view === webView) { probeResultsThisPage = 0; probeAcceptUntil = 0L; screenOfferedThisPage = false }
+                if (view === webView) {
+                    probeResultsThisPage = 0
+                    probeAcceptUntil = 0L
+                    screenOfferedThisPage = false
+                    selectMenuOpen = false
+                    updateBackIntercept()
+                }
                 if (!documentStartScriptsSupported) injectPageScriptsFallback()
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 this@GameActivity.progress.visibility = View.GONE
-                if (view === webView && !hasUserInteracted && url != null) {
+                if (view === webView && !hasUserInteracted && url != null &&
+                    (effectiveGameUrl != gameUrl || AdBlockEngine.sameSite(url.toUri().host.orEmpty(), gameHost))
+                ) {
                     adoptInitialRedirect(url)
                 }
                 // The new game's page has loaded: clear once more (the first clear ran while it was loading).
@@ -662,12 +672,13 @@ class GameActivity : ComponentActivity() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 if (probeGuarded()) return false
-                if (!isUserGesture && adBlockActive) {
+                val hasRecentGesture = isUserGesture || userActedWithin(1_500L)
+                if (!hasRecentGesture && adBlockActive) {
                     onRequestBlocked()
                     return false
                 }
                 closePopup()
-                transport.webView = createPopupWebView(isUserGesture)
+                transport.webView = createPopupWebView(hasRecentGesture)
                 resultMsg.sendToTarget()
                 return true
             }
@@ -697,7 +708,16 @@ class GameActivity : ComponentActivity() {
         // files or the Save picker on their own. Web links download with the page's cookies; blob: and
         // data: files (made by the page itself) are saved through the system file picker.
         setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            if (!userActedWithin(DOWNLOAD_GESTURE_WINDOW_MS) || probeGuarded()) return@DownloadListener
+            if (lastUserInputAt <= lastDownloadConsumedAt || !userActedWithin(DOWNLOAD_GESTURE_WINDOW_MS) || probeGuarded()) return@DownloadListener
+            if (adBlockActive && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+                val blocked = AdBlocker.network(0)
+                    ?.shouldBlock(url, pageHost, AdBlockEngine.RequestType.OTHER) == true
+                if (blocked) {
+                    onRequestBlocked()
+                    return@DownloadListener
+                }
+            }
+            lastDownloadConsumedAt = lastUserInputAt
             when {
                 url.startsWith("http://", true) || url.startsWith("https://", true) ->
                     startHttpDownload(url, userAgent, contentDisposition, mimeType)
@@ -718,8 +738,13 @@ class GameActivity : ComponentActivity() {
      * checks, and ShareResultDetector accept captures from the canonical game host.
      */
     private fun adoptInitialRedirect(url: String) {
+        if (switching) return
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return
         val host = url.toUri().host?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return
+        if (!SafeHttp.allowPrivateHostsForTests && !SafeHttp.proxiedHostAllowed(host)) return
+        if (host != gameHost && adBlockActive &&
+            AdBlocker.network(0)?.shouldBlock(url, initialHost, AdBlockEngine.RequestType.SUBDOCUMENT) == true
+        ) return
         if (host != gameHost) {
             gameHost = host
             if (pageHost.isNullOrEmpty() || pageHost == initialHost) pageHost = host
@@ -767,6 +792,7 @@ class GameActivity : ComponentActivity() {
         }
         helloAnswered.clear()
         blobFrames.clear()
+        selectMenuOpen = false
         webView = createGameWebView()
         root.addView(webView, index)
         setUpPageHooks()
@@ -823,7 +849,7 @@ class GameActivity : ComponentActivity() {
             decided = true
             if (scheme != "http" && scheme != "https") {
                 container.post { closePopup() }
-                if (userGesture && !probeGuarded() && scheme != "blob" && scheme != "data") launchExternalScheme(uri)
+                if (userGesture && !probeGuarded() && scheme != "blob" && scheme != "data") launchExternalScheme(uri, isMainFrame = false)
                 return false
             }
             return when (GamePlayerPolicy.popupAction(uri.host, uri.path, gameHost, userGesture)) {
@@ -848,7 +874,7 @@ class GameActivity : ComponentActivity() {
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "blob" ||
                     scheme == "data" || scheme == "javascript") return false
-                if (request.hasGesture() && !probeGuarded()) launchExternalScheme(uri)
+                if (request.hasGesture() && !probeGuarded()) launchExternalScheme(uri, isMainFrame = false)
                 return true
             }
 
@@ -1027,6 +1053,17 @@ class GameActivity : ComponentActivity() {
             if (blockAdsSetting) addCosmeticListener(webView)
             WebViewCompat.addWebMessageListener(webView, "DailesDownload", anyOrigin) { _, message, sourceOrigin, _, reply ->
                 onDownloadChannelMessage(message.data, sourceOrigin, reply)
+            }
+            WebViewCompat.addWebMessageListener(webView, "DailiesSelect", anyOrigin) { _, message, _, isMainFrame, _ ->
+                if (isMainFrame) {
+                    val open = message.data == "1"
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            selectMenuOpen = open
+                            updateBackIntercept()
+                        }
+                    }
+                }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 syncShareHookRegistration()
@@ -1651,7 +1688,8 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun updateBackIntercept() {
-        backCallback.isEnabled = customView != null || donePrompt != null || screenPrompt != null || (::webView.isInitialized && webView.canGoBack())
+        backCallback.isEnabled = customView != null || donePrompt != null || screenPrompt != null || selectMenuOpen ||
+            (::webView.isInitialized && webView.canGoBack())
     }
 
     private fun handleGameBackPress() {
@@ -1659,6 +1697,13 @@ class GameActivity : ComponentActivity() {
             customView != null -> exitFullscreen()
             donePrompt != null -> hideDonePrompt()
             screenPrompt != null -> hideScreenPrompt()
+            selectMenuOpen && ::webView.isInitialized -> {
+                selectMenuOpen = false
+                updateBackIntercept()
+                webView.evaluateJavascript("(window.__dailiesCloseSelectMenu ? window.__dailiesCloseSelectMenu() : false)") { closed ->
+                    if (closed != "true") handleGameBackPress()
+                }
+            }
             ::webView.isInitialized && webView.canGoBack() -> {
                 webView.evaluateJavascript("(window.__dailiesCloseSelectMenu ? window.__dailiesCloseSelectMenu() : false)") { closed ->
                     if (closed != "true" && ::webView.isInitialized && webView.canGoBack()) webView.goBack()
@@ -1762,6 +1807,17 @@ class GameActivity : ComponentActivity() {
         super.onResume()
         resumedAt = SystemClock.elapsedRealtime()
         activeFilter = WeakReference(this)
+        if (gameId.isNotEmpty()) {
+            val loggedNow = GameStore.completedWithLoggedResultOrNull(this, gameId)
+            if (loggedNow != null && loggedNow != currentGameLoggedResult) {
+                currentGameLoggedResult = loggedNow
+                logPill?.visibility = if (loggedNow) View.GONE else View.VISIBLE
+                syncShareHookRegistration()
+            }
+            if (preloaded?.let { System.currentTimeMillis() >= it.expiresAt } == true) {
+                preloaded = null
+            }
+        }
         syncClipboardListener()
         if (::webView.isInitialized) webView.onResume()
     }
@@ -1788,11 +1844,15 @@ class GameActivity : ComponentActivity() {
         openLogOnReturn = openLog
         val played = foregroundMs + if (resumedAt > 0) SystemClock.elapsedRealtime() - resumedAt else 0L
         val earlierStr = if (earlierResults.length() > 0) earlierResults.toString() else ""
+        val adoptedUrl = effectiveGameUrl.takeIf {
+            it.isNotBlank() && it != gameUrl && (it.startsWith("https://", true) || it.startsWith("http://", true))
+        }.orEmpty()
         val data = Intent().putExtra(EXTRA_ID, gameId).putExtra(EXTRA_LOG, openLog).putExtra(EXTRA_ELAPSED_MS, played)
             .putExtra(EXTRA_OPENED_AT, openedAt)
         capturedShare?.let { data.putExtra(EXTRA_SHARE_TEXT, it) }
         if (capturedShare != null && capturedConfirmed) data.putExtra(EXTRA_SHARE_CONFIRMED, true)
         if (earlierStr.isNotEmpty()) data.putExtra(EXTRA_EARLIER, earlierStr)
+        if (adoptedUrl.isNotEmpty()) data.putExtra(EXTRA_EFFECTIVE_URL, adoptedUrl)
         setResult(RESULT_OK, data)
         if (gameId.isNotEmpty()) {
             InFlightGameSession.save(
@@ -1804,7 +1864,8 @@ class GameActivity : ComponentActivity() {
                     openedAt = openedAt,
                     shareText = capturedShare.orEmpty(),
                     shareConfirmed = capturedShare != null && capturedConfirmed,
-                    earlierJson = earlierStr
+                    earlierJson = earlierStr,
+                    effectiveUrl = adoptedUrl
                 )
             )
         }
@@ -2153,6 +2214,8 @@ class GameActivity : ComponentActivity() {
         hideScreenPrompt()
         closePopup()
         exitFullscreen()
+        selectMenuOpen = false
+        updateBackIntercept()
         gameId = target.id
         loadPreloaded(target.id)
         gameName = target.name
@@ -2296,15 +2359,15 @@ class GameActivity : ComponentActivity() {
     // ---- Other apps ------------------------------------------------------------------------
 
     /** A tapped link to another app: `intent://` gets its safe form, any other scheme a browsable VIEW. */
-    private fun launchExternalScheme(uri: Uri) {
-        if (uri.scheme.equals("intent", true)) openIntentUri(uri.toString()) else viewExternally(uri)
+    private fun launchExternalScheme(uri: Uri, isMainFrame: Boolean = true) {
+        if (uri.scheme.equals("intent", true)) openIntentUri(uri.toString(), isMainFrame) else viewExternally(uri)
     }
 
     /**
      * `intent://` links (e.g. "open in app"): launched only as a browsable VIEW of another app, never an
      * internal component; falls back to the link's `browser_fallback_url` when no app handles it.
      */
-    private fun openIntentUri(raw: String) {
+    private fun openIntentUri(raw: String, isMainFrame: Boolean = true) {
         val parsed = runCatching { Intent.parseUri(raw, Intent.URI_INTENT_SCHEME) }.getOrNull() ?: return
         val fallback = parsed.getStringExtra("browser_fallback_url")
         val dataUri = parsed.data
@@ -2321,7 +2384,7 @@ class GameActivity : ComponentActivity() {
             }
             launched = runCatching { startActivity(safe) }.isSuccess
         }
-        if (!launched && !probeGuarded()) {
+        if (!launched && isMainFrame && !probeGuarded()) {
             val fb = fallback?.toUri()
             val s = fb?.scheme?.lowercase(Locale.US)
             if (fb != null && (s == "https" || s == "http")) {
@@ -2650,6 +2713,7 @@ class GameActivity : ComponentActivity() {
         const val EXTRA_ID = "game_id"
         const val EXTRA_NAME = "game_name"
         const val EXTRA_URL = "game_url"
+        const val EXTRA_EFFECTIVE_URL = "effective_url"
         const val EXTRA_LOG = "open_log"
         const val EXTRA_ELAPSED_MS = "elapsed_ms"
         const val EXTRA_OPENED_AT = "opened_at"

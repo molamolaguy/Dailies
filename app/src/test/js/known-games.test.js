@@ -115,9 +115,13 @@ test('applyLinkUpdates updates moved URLs, preserves old/new aliases, flags dead
   assert.equal(known.CATALOG.find((e) => e.name === 'Sedecordle').dead, undefined);
 });
 
-test('expanded catalog contains 950+ live games, excludes dead/hijacked domains, and KnownGames.search ranks closest matches', () => {
-  assert.ok(known.CATALOG.length >= 950, `expected >= 950 catalog entries, got ${known.CATALOG.length}`);
+test('expanded catalog contains 945+ live games, excludes dead/bogon domains, and KnownGames.search ranks closest matches', () => {
+  assert.ok(known.CATALOG.length >= 945, `expected >= 945 catalog entries, got ${known.CATALOG.length}`);
   assert.equal(known.CATALOG.some((e) => e.host === 'moviedle.app'), false);
+  assert.equal(known.CATALOG.some((e) => /^0\./.test(e.host)), false);
+  assert.equal(known.CATALOG.some((e) => /listdle/i.test(known.entryUrl(e))), false);
+  assert.equal(known.CATALOG.some((e) => /\p{Extended_Pictographic}/u.test((e.desc || '') + (e.maxTries || ''))), false);
+  assert.equal(known.entryHost({ host: 'www.nytimes.com', url: 'https://m.nytimes.com/games/wordle' }), 'nytimes.com');
 
   const wordleHits = known.search('wordle', 5);
   assert.ok(wordleHits.length > 0);
@@ -130,9 +134,14 @@ test('expanded catalog contains 950+ live games, excludes dead/hijacked domains,
   const feHits = known.search('feguess', 5);
   assert.ok(feHits.some((e) => e.name === 'FE Guess'));
 
-  // Dead entries flagged by background checks are hidden from autocomplete suggestions.
+  // Dead entries flagged by background checks are hidden from autocomplete suggestions and deprioritized in find().
   known.applyLinkUpdates({ updates: { 'fe-guess.com': { status: 'dead' } } });
   assert.equal(known.search('fe guess', 10).some((e) => e.name === 'FE Guess'), false);
+  known.applyLinkUpdates({ updates: {} });
+
+  // Pathless host updates do NOT clobber sibling entries on multi-game portals like nytimes.com.
+  assert.equal(known.applyLinkUpdates({ updates: { 'nytimes.com': { status: 'dead' } } }), 0);
+  assert.equal(known.CATALOG.find((e) => e.name === 'Wordle').dead, undefined);
   known.applyLinkUpdates({ updates: {} });
 });
 

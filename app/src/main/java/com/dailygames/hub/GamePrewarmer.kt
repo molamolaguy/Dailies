@@ -148,6 +148,7 @@ class GamePrewarmer(private val host: ViewGroup) {
             val completed = loadHtmlAndAwait(effectiveUrl, html, pageHost, PER_GAME_TIMEOUT_MS)
             if (completed && !paused) {
                 warmedCycles[target.id] = target.cycleKey
+                warmedExpiry[target.id] = target.expiresAt
             }
         } else {
             // Even when static HTTP fetch is challenged (e.g. Cloudflare), preconnect DNS + TLS in Chromium.
@@ -299,19 +300,28 @@ class GamePrewarmer(private val host: ViewGroup) {
         private const val PRECONNECT_COOLDOWN_MS = 45_000L
 
         private val warmedCycles = ConcurrentHashMap<String, String>()
+        private val warmedExpiry = ConcurrentHashMap<String, Long>()
 
-        /** Whether [gameId] has completed Chromium-native HTTP cache warming for [cycleKey] (or any active cycle when null). */
-        fun isNativelyWarmed(gameId: String, cycleKey: String? = null): Boolean {
+        /** Whether [gameId] has completed Chromium-native HTTP cache warming for [cycleKey] (or any active unexpired cycle when null). */
+        fun isNativelyWarmed(gameId: String, cycleKey: String? = null, nowMs: Long = System.currentTimeMillis()): Boolean {
             val warmed = warmedCycles[gameId] ?: return false
+            val exp = warmedExpiry[gameId] ?: 0L
+            if (exp > 0L && nowMs >= exp) {
+                warmedCycles.remove(gameId)
+                warmedExpiry.remove(gameId)
+                return false
+            }
             return cycleKey == null || warmed == cycleKey
         }
 
         fun forgetGame(gameId: String) {
             warmedCycles.remove(gameId)
+            warmedExpiry.remove(gameId)
         }
 
         fun clearWarmedState() {
             warmedCycles.clear()
+            warmedExpiry.clear()
         }
 
         private fun collectReadyTargets(

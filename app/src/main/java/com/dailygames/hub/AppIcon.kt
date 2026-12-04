@@ -78,8 +78,8 @@ object AppIcon {
         "plum" -> 0xFF9C36B5.toInt()
         "slate" -> 0xFF5C728A.toInt()
         "mono" -> 0xFF757575.toInt()
-        "gold" -> 0xFFCBA854.toInt()
-        "ruby" -> 0xFFC8163F.toInt()
+        "gold" -> 0xFFD4A843.toInt()
+        "ruby" -> 0xFFD90D34.toInt()
         "custom" -> customStar(ctx)
         else -> ThemePrefs.playerColors(ctx)["primary"]
             ?: if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ThemePrefs.isDynamic(ctx)) {

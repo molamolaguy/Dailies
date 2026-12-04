@@ -197,9 +197,15 @@
   }
   function resetOnDay(resetTime, zone, ref, dayOffset) {
     const z = normalizeZone(zone) === 'utc' ? 'utc' : 'local';
-    const key = z === 'utc'
-      ? `${resetTime}|utc|${ref.getUTCFullYear()}|${ref.getUTCMonth()}|${ref.getUTCDate()}|${dayOffset}`
-      : `${resetTime}|local|${ref.getFullYear()}|${ref.getMonth()}|${ref.getDate()}|${dayOffset}|${localZone()}`;
+    let key;
+    if (z === 'utc') {
+      key = `${resetTime}|utc|${ref.getUTCFullYear()}|${ref.getUTCMonth()}|${ref.getUTCDate()}|${dayOffset}`;
+    } else {
+      const y = ref.getFullYear(), mo = ref.getMonth(), d = ref.getDate(), off = Number(dayOffset) || 0;
+      const o0 = new Date(y, mo, d + off, 0, 0).getTimezoneOffset();
+      const o12 = new Date(y, mo, d + off, 12, 0).getTimezoneOffset();
+      key = `${resetTime}|local|${y}|${mo}|${d}|${off}|${localZone()}|${o0}:${o12}`;
+    }
     return new Date(resetOnDayMemo(key));
   }
   function resetOnDayUncached(resetTime, zone, ref, dayOffset) {
@@ -549,13 +555,14 @@
   const strictTrim = (s) => String(s == null ? '' : s).replace(STRICT_TRIM_RE, '');
   const asciiLower = (s) => String(s == null ? '' : s).replace(/[A-Z]/g, (c) => c.toLowerCase());
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&');
-  const GRID_CELL = '(?:[\\u2B1B\\u2B1C\\u26AB\\u26AA\\u2705\\u274C\\u{1F7E0}-\\u{1F7EB}\\u{1F534}\\u{1F535}\\u{1F947}-\\u{1F949}\\u2605\\u2606]|[0-9]\\uFE0F?\\u20E3)';
+  const GRID_CELL = '(?:[\\u2B1B\\u2B1C\\u26AB\\u26AA\\u2705\\u274C\\u{1F51F}\\u{1F7E0}-\\u{1F7EB}\\u{1F534}\\u{1F535}\\u{1F947}-\\u{1F949}\\u2605\\u2606]|[0-9]\\uFE0F?\\u20E3)';
   // Two result squares / circles / keycaps / medals / stars side by side: a share grid ("🟩🟩⬛", "5️⃣7️⃣", "🥉🥇", "★★★☆☆").
   const STRICT_GRID_RE = new RegExp(`${GRID_CELL}\\uFE0F?[ ]?${GRID_CELL}`, 'u');
   // A single one only counts with the game's name or a puzzle number ("✅ milk" is a shopping list).
   const STRICT_GLYPH_RE = new RegExp(GRID_CELL, 'u');
   const SINGLE_URL_RE = /^https?:\/\/[^ \t\n\r\f\v\u00A0]+$/;
   const STRICT_FRACTION_RE = /(?<![0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*([0-9]{1,2})(?![0-9/])/g;
+  const STRICT_INF_FRACTION_RE = /(?<![0-9/.])(?:[0-9]{1,2}|[xX])[ \t\u00A0]*\/[ \t\u00A0]*\u221E(?![0-9/])/g;
   const STRICT_CONTEXT_RE = /#[ \u00A0]?[0-9]|(?<![a-z0-9_])(?:puzzle|guess|guesses|guessed|tries|attempts?|mistakes?|streak)(?![a-z0-9_])/;
   const STRICT_COUNTED_RE = /(?<![a-z0-9_])[0-9]+(?:\.[0-9]+)?[ \t\u00A0]*(?:guess|guesses|tries|attempts?|mistakes?|points?|pts|moves?|swaps?|seconds?|secs?|s|minutes?|mins?|words?|clues?|hints?|strokes?|shots?|steps?|flips?|hops?|jumps?|gates?)(?![a-z0-9_])|(?<![a-z0-9_])(?:guessed|solved|got it)(?:[ \t\u00A0]+it)?[ \t\u00A0]+in[ \t\u00A0]+[0-9]|(?<![a-z0-9_])on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try(?![a-z0-9_])|(?<![a-z0-9_])(?:score|combo)[ \t\u00A0]*[:=]?[ \t\u00A0]*-?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\u00A0]+(?:out[ \t\u00A0]+of|of)[ \t\u00A0]+[0-9][0-9,]*(?![0-9])|(?<![a-z0-9_])off[ \t\u00A0]+by[ \t\u00A0]+[$€£]?[0-9]|(?<![a-z0-9_])[0-9]+[ \t\u00A0]+(?:under|over)[ \t\u00A0]+(?:par|perfect)(?![a-z0-9_])|(?<![0-9.,])[0-9][0-9,]{2,}[ \t\u00A0]*\/[ \t\u00A0]*[0-9][0-9,]{2,}(?![0-9])|(?<![0-9.])[0-9]{1,2}\.[0-9][ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9])|\n[ \t\u00A0]*[0-9][0-9,]*[ \t\u00A0]*(?:\n|$)/;
   // A solve time like "0:42" or "1:05:12" (not a clock time such as "9:14 am").
@@ -637,7 +644,7 @@
     return level;
   }
 
-  /** A guess fraction that could be a result: "3/6", "x/6" (not "24/7", "1/2 cup" or a date like "11/13/2026"). */
+  /** A guess fraction that could be a result: "3/6", "x/6", "5/∞" (not "24/7", "1/2 cup" or a date like "11/13/2026"). */
   function hasStrictFraction(lower) {
     STRICT_FRACTION_RE.lastIndex = 0;
     let m;
@@ -645,14 +652,18 @@
       const max = Number(m[2]);
       if (max >= 3 && (m[1] === 'x' || Number(m[1]) <= max)) return true;
     }
-    return false;
+    STRICT_INF_FRACTION_RE.lastIndex = 0;
+    const inf = STRICT_INF_FRACTION_RE.test(lower);
+    STRICT_INF_FRACTION_RE.lastIndex = 0;
+    return inf;
   }
 
   const STRICT_NON_DAILY_RE = /(?<![a-z0-9_\/.-])(unlimited|practice|replay|unranked|free[ \t\u00A0]+play|training[ \t\u00A0]+mode|custom[ \t\u00A0]+(?:puzzle|game|grid)|archive)(?![a-z0-9_\/.-])/g;
   const STRICT_INFINITY_ROUND_RE = /(?:^|[ \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\n|$)/;
 
   function isNonDailyResult(t, lower, name, url) {
-    if (STRICT_INFINITY_ROUND_RE.test(t) && String(name == null ? '' : name).indexOf('\u221E') < 0) return true;
+    const cleaned = String(t || '').replace(STRICT_INF_FRACTION_RE, '');
+    if (STRICT_INFINITY_ROUND_RE.test(cleaned) && String(name == null ? '' : name).indexOf('\u221E') < 0) return true;
     const gameCtx = `${asciiLower(name)} ${asciiLower(url)}`;
     STRICT_NON_DAILY_RE.lastIndex = 0;
     let m;
@@ -705,18 +716,38 @@
   const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t (?:solve|get it)|couldn[’']t (?:get|find|solve)|failed(?![ \t\u00A0]+to(?![A-Za-z]))|result[ \t\u00A0]*:[ \t\u00A0]*lost|surrendered|beat me|out of (?:guesses|tries|lives|layers|swaps|moves|hearts)|missed the gambit|the dots got away|i gave up|i solved 0 puzzles|0[ \t\u00A0]+of[ \t\u00A0]+[1-9][0-9]*[ \t\u00A0]+(?:stones|words|puzzles|rounds)|you lost|game over|perdiste|has perdido|perdu|echec|échec|verloren|leider nicht|hai perso|não conseguiu)(?![A-Za-z0-9_])|(?:^|\n)[ \t\u00A0]*0[ \t\u00A0]*⭐|[·\/][ \t\u00A0]*❌|·[ \t\u00A0]*revealed\b/i;
   const GROUP_SQUARES = new Set(['\u{1F7E8}', '\u{1F7E9}', '\u{1F7E6}', '\u{1F7EA}']); // yellow green blue purple
   // Fraction games where higher N/M is better (Waffle stars, GeoGrid/PokeDoku/Immaculate Grid/NintenDoku/quiz/grid games).
-  const HIGHER_FRACTION_CONTEXT_RE = /#waffle\b|wafflegame|geogrid|boxofficega|moviegrid|immaculate\s*grid|pokedoku|nintendoku|crossover|betweenle|historiaquest|statle|pricier|readthetape|freehand\.fun|futbolle\.com\/missing-xi|wordclips|quizingo|★|⭐|\bscore[ \t\u00A0]*:[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}\b|\bstars?\b|\brarity[ \t\u00A0]*:|\b[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*(?:calls?|correct|found|words?|rungs?|legs?|categories|groups|players|puzzles?[ \t]+(?:solved|cleared))\b/i;
-  // Leading date patterns ("Played 11/13", "Date: 11/13/2026", "11/13/2026") that should not masquerade as N/M scores.
-  const LEADING_DATE_RE = /\b(?:played|date|on)[ \t\u00A0:]+[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?\b|\b[0-9]{1,2}\/[0-9]{1,2}\/[0-9]{2,4}\b/gi;
-  // Guess-based 0/M (e.g. "Wordle #1234 0/6") when not in a higher-is-better score/grid context.
-  const ZERO_FRACTION_RE = /(?:^|[^\d/.\-#])0\s*\/\s*(\d{1,2})(?![\d/:,])/;
+  const HIGHER_FRACTION_CONTEXT_RE = /#waffle(?:\b|[0-9])|wafflegame|geogrid|boxofficega|moviegrid|immaculate\s*grid|pok[eé]doku|nintendoku|crossover|betweenle|historiaquest|statle|pricier|readthetape|freehand\.fun|futbolle\.com\/missing-xi|wordclips|quizingo|★|⭐|\bscore[ \t\u00A0]*:[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}\b|\bstars?\b|\brarity[ \t\u00A0]*:|\b[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*(?:calls?|correct|found|words?|rungs?|legs?|categories|groups|players|puzzles?[ \t]+(?:solved|cleared))\b/i;
+  // Leading date patterns ("Played 11/13", "Date: 11/13/2026", "the 11/13 puzzle", "11/13/2026") that should not masquerade as N/M scores.
+  const LEADING_DATE_RE = /\b(?:played|date|on)[ \t\u00A0:]+[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?\b|\bthe[ \t\u00A0]+[0-9]{1,2}\/[0-9]{1,2}(?:\/[0-9]{2,4})?(?=[ \t\u00A0]+(?:puzzle|board|daily|squaredle|game|word|grid|challenge)\b)|\b[0-9]{1,2}\/[0-9]{1,2}\/[0-9]{2,4}\b/gi;
+  // Guess-based 0/M (e.g. "Wordle #1234 0/6") when not in a higher-is-better score/grid context or a flawless 0/M hints/mistakes counter.
+  const ZERO_FRACTION_GLOBAL_RE = /(^|[^\d/.\-#])0\s*\/\s*(\d{1,2})(?![\d/:,])/g;
+  const NON_OUTCOME_FRAC_BEFORE_RE = /\b(?:hints?|mistakes?|errors?|clues?|strikes?|penalties|wrong[ \t\u00A0]+guesses?)(?:[ \t\u00A0]+(?:used|taken|left|remaining|made))?[ \t\u00A0]*[:=#]?[ \t\u00A0]*$/i;
+  const NON_OUTCOME_FRAC_AFTER_RE = /^[ \t\u00A0]*(?:hints?|mistakes?|errors?|strikes?|penalties|wrong[ \t\u00A0]+guesses?)\b/i;
   function stripNonScoreDates(text) {
     return String(text || '').replace(LEADING_DATE_RE, ' ');
   }
   function normalizeKeycapDigits(text) {
     return String(text || '')
+      .replace(/((?:\u{1F51F}|[0-9]\uFE0F?\u20E3))(?=\u{1F51F}|[0-9]\uFE0F?\u20E3)/gu, '$1 ')
       .replace(/\u{1F51F}/gu, '10')
       .replace(/([0-9])\uFE0F?\u20E3/g, '$1');
+  }
+  const KEYCAP_GRID_LINE_RE = /^[ \t\u00A0]*(?:(?:\u{1F51F}|[0-9]\uFE0F?\u20E3)[ \t\u00A0]*)+$/u;
+  const KEYCAP_TOKEN_RE = /\u{1F51F}|([0-9])\uFE0F?\u20E3/gu;
+  function extractKeycapGridSum(text) {
+    const lines = String(text || '').split(/\r?\n/);
+    let total = 0;
+    let count = 0;
+    for (const line of lines) {
+      if (!KEYCAP_GRID_LINE_RE.test(line)) continue;
+      KEYCAP_TOKEN_RE.lastIndex = 0;
+      let m;
+      while ((m = KEYCAP_TOKEN_RE.exec(line))) {
+        total += m[1] ? Number(m[1]) : 10;
+        count += 1;
+      }
+    }
+    return count >= 2 ? { sum: total, count } : null;
   }
 
   const RESULT_SQUARE_RE = /[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]/gu;
@@ -724,11 +755,16 @@
 
   function isHigherFractionResult(raw, n, max) {
     if (HIGHER_FRACTION_CONTEXT_RE.test(raw)) return true;
-    if (typeof n === 'number' && typeof max === 'number' && max >= 3 && max <= 15 && n >= 0 && n < max) {
+    if (typeof n === 'number' && typeof max === 'number' && max >= 3 && max <= 15 && n >= 0 && n <= max) {
       const cells = String(raw || '').match(RESULT_SQUARE_RE);
       if (cells && cells.length === max) {
         const greens = cells.filter((c) => GREEN_SQUARE_SET.has(c)).length;
-        if (greens === n) return true;
+        if (greens === n) {
+          if (n === 1 && GREEN_SQUARE_SET.has(cells[0]) && cells.slice(1).every((c) => c === '\u2B1C' || c === '\u2B1B' || c === '\u25FB' || c === '\u25FC')) {
+            return false;
+          }
+          return true;
+        }
       }
     }
     return false;
@@ -739,9 +775,13 @@
     if (!t) return false;
     if (FAILED_FRACTION_RE.test(t) || FAILED_PHRASE_RE.test(t)) return true;
     const cleaned = stripNonScoreDates(t);
-    const zm = ZERO_FRACTION_RE.exec(cleaned);
-    if (zm) {
-      const zMax = Number(zm[1]);
+    ZERO_FRACTION_GLOBAL_RE.lastIndex = 0;
+    let zm;
+    while ((zm = ZERO_FRACTION_GLOBAL_RE.exec(cleaned))) {
+      const before = cleaned.slice(0, zm.index + zm[1].length);
+      const after = cleaned.slice(zm.index + zm[0].length);
+      if (NON_OUTCOME_FRAC_BEFORE_RE.test(before) || NON_OUTCOME_FRAC_AFTER_RE.test(after)) continue;
+      const zMax = Number(zm[2]);
       if (zMax >= 3 && zMax <= 99 && !isHigherFractionResult(t, 0, zMax)) return true;
     }
     // Framed-style rows: every attempt red (🟥 / ❌) and no green or partial-credit colour anywhere,
@@ -750,8 +790,8 @@
     const reds = cellsAll.filter((c) => c === '\u{1F7E5}' || c === '❌').length;
     const hasGreenOrPartial = cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅' || c === '\u{1F7E2}' || c === '\u{1F7E8}' || c === '\u{1F7E7}' || c === '\u{1F7E6}' || c === '\u{1F7EA}');
     if (reds >= 3 && !hasGreenOrPartial && !/[1-9][0-9]*[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{3,}/.test(t)) return true;
-    // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved.
-    if (reds >= 1 && /[0-9]\uFE0F?\u20E3/.test(t)) return true;
+    // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved (never Coffee Golf holes).
+    if (reds >= 1 && /(?:\u{1F51F}|[0-9]\uFE0F?\u20E3)/u.test(t) && !GOLF_CONTEXT_RE.test(t) && !/\u{1F7E6}\u{1F7E9}\u{1F7E8}\u{1F7E5}|\u{1F7E9}\u{1F7E8}\u{1F7E5}\u{1F7EA}/u.test(t)) return true;
     // Connections-style grid: rows of four group colours; a mixed row is a mistake, four ends the game.
     let mixedRows = 0;
     t.split('\n').forEach((line) => {
@@ -764,7 +804,7 @@
   const SCORE_RE = /(?:^|[^\d/.\-#])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/,]|:[0-9])/;
   const SCORE_GLOBAL_RE = /(^|[^\d/.\-#])(\d{1,2}|[xX])\s*\/\s*(\d{1,2})(?![\d/,]|:[0-9])/g;
   // A slash fraction followed by a non-guess unit ("12/15 points", "54 moves" after "#40 / 54 moves").
-  const SCORE_AFTER_NON_GUESS_RE = /^[ \t\u00A0]*(?:pts|points?|%|moves?|swaps?|steps?|strokes?|shots?|flips?|tiles?|squares?)\b/i;
+  const SCORE_AFTER_NON_GUESS_RE = /^[ \t\u00A0]*(?:pts|points?|%|moves?|swaps?|steps?|strokes?|shots?|flips?|tiles?|squares?|hints?|mistakes?|errors?|strikes?|penalties)\b/i;
   const SCORE_AFTER_WORDS_RE = /^[ \t\u00A0]*words?\b/i;
 
   /** "3/6" -> { n: 3, max: 6 }; "X/6" -> { n: null, max: 6, fail: true }; null when there's no N/M score. */
@@ -779,6 +819,8 @@
       const max = Number(m[3]);
       if (!(max >= 3 && max <= 99)) continue;
       const after = cleaned.slice(m.index + m[0].length);
+      if (NON_OUTCOME_FRAC_BEFORE_RE.test(before) || NON_OUTCOME_FRAC_AFTER_RE.test(after)) continue;
+      if (/^[ \t\u00A0]*(?:->|\u2192)/.test(after)) continue;
       if (/x/i.test(m[2])) return { n: null, max, fail: true };
       const n = Number(m[2]);
       if (n < 0 || n > max) continue;
@@ -804,19 +846,22 @@
   const TIME_HM_RE = /(?<![A-Za-z0-9_.])([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*([0-9]{1,2})[ \t\u00A0]*m(?:in(?:ute)?s?)?(?![A-Za-z0-9_])/i;
   const TIME_MINUTES_RE = /(?<![A-Za-z0-9_.])([0-9]{1,3})[ \t\u00A0]*min(?:ute)?s?(?![A-Za-z0-9_])/i;
   const COMPARISON_PCT_RE = /\b(?:better|higher|faster|closer|more|smarter|further)[ \t\u00A0]+than[ \t\u00A0]+[0-9]+(?:\.[0-9]+)?%[ \t\u00A0]+of[ \t\u00A0]+players\b/gi;
-  const TOP_PERCENT_RE = /(?<![A-Za-z0-9_])top[ \t\u00A0]+([0-9]{1,2}(?:\.[0-9]+)?)%(?![A-Za-z0-9_])/i;
+  const TOP_PERCENT_RE = /(?<![A-Za-z0-9_])top[ \t\u00A0]+([0-9]{1,3}(?:\.[0-9]+)?)%(?![A-Za-z0-9_])/i;
+  const EXPLICIT_POINTS_RE = /(?<![A-Za-z0-9_#.,\-\u2212])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp)(?![A-Za-z0-9_])/i;
   const POINTS_RE = /(?<![A-Za-z0-9_#.,\-\u2212])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp|m|meters?|metres?|km|%)(?![A-Za-z0-9_])/i;
   // "38,412/50,000" (TimeGuessr, FoodGuessr), "265/500 km*" (Farflung), or "5000 out of 5000" (Decade).
-  const POINTS_OF_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?/i;
+  const POINTS_OF_GLOBAL_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?/gi;
+  const SKIP_POINTS_OF_BEFORE_RE = /\b(uniqueness|rank|placement|position)[ \t\u00A0]*[:=#]?[ \t\u00A0]*$/i;
   const DISTANCE_CONTEXT_RE = /depth|deep|dive|metre|meter|distance|krillion/i;
   const GOLF_CONTEXT_RE = /\u26F3|golf|strokes?|(?<![A-Za-z])par(?![A-Za-z])/i;
+  const MULTI_BOARD_GUESS_RE = /\b(?:quordle|octordle|sedecordle|duotrigordle|nordle)\b/i;
   const GOLF_REL_PAR_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,3})[ \t\u00A0]+(under|over)[ \t\u00A0]+(?:par|perfect)|\+([0-9]{1,3})[ \t\u00A0]+over[ \t\u00A0]+(?:par|perfect)|even[ \t\u00A0]+par)(?![A-Za-z0-9_])/i;
   const OFF_BY_RE = /(?:off[ \t\u00A0]+by[ \t\u00A0]+[$€£]?([0-9]+(?:\.[0-9]+)?)|[$€£]([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]+(?:total[ \t\u00A0]+)?off\b|(?<![0-9.])([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]*(?:°|years?|km|mi|miles?|m)[ \t\u00A0]+off\b)/i;
-  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total)[ \t\u00A0]*[:=][ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])|(?<![A-Za-z0-9_])(?:final[ \t\u00A0]+score|score)[ \t\u00A0]+([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])/gi;
+  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total|pinpoints)[ \t\u00A0]*[:=][ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])|(?<![A-Za-z0-9_])(?:final[ \t\u00A0]+score|score)[ \t\u00A0]+([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])/gi;
   const NOT_THIS_SCORE_RE = /(?:high|best|top|record|max|average|avg)[ \t\u00A0]*$/i;
   const WORDS_FOUND_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,4})[ \t\u00A0]*words?[ \t\u00A0]+(?:found|cleared)|words[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4}))(?![0-9])/i;
   const COUNT_RE = /(?<![A-Za-z0-9_#.,\/])([0-9]{1,4})[ \t\u00A0]*(guess(?:es)?|tries|try|attempts?|moves?|mistakes?|misses|strikes?|swaps?|clicks?|steps?|strokes?|shots?|flips?|hops?|jumps?|hints?|words?|clues?)(?![A-Za-z0-9_])/i;
-  const COUNT_LABEL_FIRST_RE = /(?<![A-Za-z0-9_])(?:total[ \t\u00A0]+|your[ \t\u00A0]+)?(guesses|tries|attempts|moves|mistakes|hints|flips|hops|jumps|strokes|shortest[ \t\u00A0]+path)[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4})(?![0-9])/i;
+  const COUNT_LABEL_FIRST_RE = /(?<![A-Za-z0-9_])(?:total[ \t\u00A0]+|your[ \t\u00A0]+)?(wrong[ \t\u00A0]+guesses?|guesses|tries|attempts|moves|mistakes|hints|flips|hops|jumps|strokes|shortest[ \t\u00A0]+path)[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4})(?![0-9.])/i;
   const INFINITY_GUESS_RE = /(?<![0-9.,\/#])([0-9]{1,4})[ \t\u00A0]*\/[ \t\u00A0]*\u221E/;
   const FIRST_TRY_RE = /(?<![A-Za-z0-9_])(?:on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try|solved[ \t\u00A0]+first[ \t\u00A0]+try)(?![A-Za-z0-9_])/i;
   const GRID_EQUALS_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}])\uFE0F?[ \t\u00A0]*=[ \t\u00A0]*([0-9]{1,4})(?![0-9])/u;
@@ -832,6 +877,7 @@
 
   function normalizeCountUnit(raw) {
     return raw.toLowerCase()
+      .replace(/^wrong[ \t\u00A0]+guesses?$/, 'mistakes')
       .replace(/^(guess)(es)?$/, 'guesses').replace(/^(tries|try)$/, 'tries')
       .replace(/^attempts?$/, 'attempts').replace(/^moves?$/, 'moves').replace(/^mistakes?$/, 'mistakes')
       .replace(/^misses$/, 'misses').replace(/^strikes?$/, 'strikes')
@@ -848,8 +894,17 @@
     if (isFailedShareResult(rawOrig)) return null;
     const t = normalizeKeycapDigits(rawOrig);
     const cleaned = stripNonScoreDates(t).replace(COMPARISON_PCT_RE, ' ');
-    let m = POINTS_OF_RE.exec(cleaned);
-    if (m && num(m[1]) <= num(m[2])) {
+    let rankFallback = null;
+    POINTS_OF_GLOBAL_RE.lastIndex = 0;
+    let m;
+    while ((m = POINTS_OF_GLOBAL_RE.exec(cleaned))) {
+      if (num(m[1]) > num(m[2])) continue;
+      const beforeOf = cleaned.slice(Math.max(0, m.index - 24), m.index);
+      const rm = SKIP_POINTS_OF_BEFORE_RE.exec(beforeOf);
+      if (rm) {
+        if (!rankFallback) rankFallback = { kind: rm[1].toLowerCase() === 'uniqueness' ? 'uniqueness' : 'rank', value: num(m[1]) };
+        continue;
+      }
       const value = num(m[1]);
       const uRaw = (m[3] || '').toLowerCase();
       const unit = uRaw === 'km' ? 'km' : (/^(m|meters?|metres?)$/.test(uRaw) ? 'm' : (uRaw === 'xp' ? 'xp' : 'pts'));
@@ -888,6 +943,13 @@
       const ms = (Number(m[1]) * 3600 + Number(m[2]) * 60) * 1000;
       if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
     }
+    m = EXPLICIT_POINTS_RE.exec(cleaned);
+    if (m) {
+      const uRaw = m[3].toLowerCase();
+      const unit = uRaw === 'xp' ? 'xp' : 'pts';
+      const value = signed(m[1], m[2]);
+      return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
+    }
     m = WORDS_FOUND_RE.exec(cleaned);
     if (m) {
       const value = Number(m[1] || m[2]);
@@ -897,6 +959,9 @@
     if (m) {
       const unit = normalizeCountUnit(m[2]);
       const n = Number(m[1]);
+      if (unit === 'words' && !/\bin[ \t\u00A0]+$/i.test(cleaned.slice(Math.max(0, m.index - 8), m.index)) && !/letter[ \t\u00A0]*boxed/i.test(cleaned)) {
+        return { kind: 'points', value: n, unit: 'words', group: 'p:words', rank: -n, label: `${n} words` };
+      }
       return { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` };
     }
     m = COUNT_LABEL_FIRST_RE.exec(cleaned);
@@ -923,7 +988,7 @@
     m = TOP_PERCENT_RE.exec(cleaned);
     if (m) {
       const val = Number(m[1]);
-      return { kind: 'count', n: val, unit: 'top%', group: 'c:top%', rank: val, label: `top ${val}%` };
+      if (val > 0 && val <= 100) return { kind: 'count', n: val, unit: 'top%', group: 'c:top%', rank: val, label: `top ${val}%` };
     }
     m = POINTS_RE.exec(cleaned);
     if (m) {
@@ -936,10 +1001,17 @@
       }
       return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
     }
+    const keycapGrid = extractKeycapGridSum(rawOrig);
     SCORE_LABEL_RE.lastIndex = 0;
     while ((m = SCORE_LABEL_RE.exec(cleaned))) {
       if (NOT_THIS_SCORE_RE.test(cleaned.slice(0, m.index))) continue;
       const value = signed(m[1] || m[3], m[2] || m[4]);
+      if ((MULTI_BOARD_GUESS_RE.test(rawOrig) || (keycapGrid && value === keycapGrid.sum)) && value > 0) {
+        return { kind: 'count', n: value, unit: 'guesses', group: 'c:guesses', rank: value, label: `${value} guesses` };
+      }
+      if (/geogrid/i.test(rawOrig)) {
+        return { kind: 'count', n: value, unit: 'rarity', group: 'c:rarity', rank: value, label: `${value} rarity` };
+      }
       return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
     }
     m = GOLF_REL_PAR_RE.exec(cleaned);
@@ -958,8 +1030,18 @@
       const val = Number(m[1]);
       return { kind: 'count', n: val, unit: 'rarity', group: 'c:rarity', rank: val, label: `${val} rarity` };
     }
+    if (rankFallback) {
+      const unit = rankFallback.kind;
+      const val = rankFallback.value;
+      const lbl = unit === 'rank' ? `rank ${val.toLocaleString('en-US')}` : `${val.toLocaleString('en-US')} uniqueness`;
+      return { kind: 'count', n: val, unit, group: `c:${unit}`, rank: val, label: lbl };
+    }
     m = TIME_MINUTES_RE.exec(cleaned);
     if (m) { const ms = Number(m[1]) * 60000; if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) }; }
+    if (keycapGrid) {
+      const unit = GOLF_CONTEXT_RE.test(rawOrig) ? 'strokes' : 'guesses';
+      return { kind: 'count', n: keycapGrid.sum, unit, group: `c:${unit}`, rank: keycapGrid.sum, label: `${keycapGrid.sum} ${unit}` };
+    }
     const lines = t.split(/\r?\n/);
     for (let i = 1; i < lines.length; i++) {
       const b = BARE_NUMBER_LINE_RE.exec(lines[i]);
@@ -1317,7 +1399,7 @@
 
   /** Each tracked day (sorted) with whether every game eligible that day was solved, and how many were eligible. */
   function trackedDays(games) {
-    const list = (Array.isArray(games) ? games : []).filter((g) => g && g.dayHistory && typeof g.dayHistory === 'object');
+    const list = (Array.isArray(games) ? games : []).filter((g) => g && !g.nonDaily && g.dayHistory && typeof g.dayHistory === 'object');
     const first = new Map();
     const done = new Map();
     list.forEach((g) => {
@@ -1378,7 +1460,7 @@
         if (start <= at && at - start < HOUR) early += 1;
       } catch (e) {}
     });
-    // Personal bests: a solve that beat every earlier comparable result of the same game.
+    // Personal bests: a solve that beat every earlier comparable result of the same game (score or fastest play time).
     let records = 0;
     const perGame = new Map();
     solvedRows.forEach((r) => { const k = gameKey(r); if (!perGame.has(k)) perGame.set(k, []); perGame.get(k).push(r); });
@@ -1386,10 +1468,18 @@
       const best = new Map();
       list.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)) || (Number(a.loggedAt) || 0) - (Number(b.loggedAt) || 0))
         .forEach((r) => {
+          let beat = false;
           const v = parseResultValue(r.score);
-          if (!v) return;
-          if (best.has(v.group) && v.rank < best.get(v.group)) records += 1;
-          if (!best.has(v.group) || v.rank < best.get(v.group)) best.set(v.group, v.rank);
+          if (v) {
+            if (best.has(v.group) && v.rank < best.get(v.group)) beat = true;
+            if (!best.has(v.group) || v.rank < best.get(v.group)) best.set(v.group, v.rank);
+          }
+          const tm = Number(r.timeMs);
+          if (tm > 0 && Number.isFinite(tm) && (!v || v.kind !== 'time')) {
+            if (best.has('__timeMs__') && tm < best.get('__timeMs__')) beat = true;
+            if (!best.has('__timeMs__') || tm < best.get('__timeMs__')) best.set('__timeMs__', tm);
+          }
+          if (beat) records += 1;
         });
     });
     // Days with a solve (from the log and the games' histories), weekends with both days solved.
@@ -1408,7 +1498,7 @@
       const [y, m, d] = k.split('-').map(Number);
       if (new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 6 && solvedDays.has(addDaysToCycleKey(k, 1))) weekends += 1;
     });
-    const active = gs.filter((g) => !g.archived);
+    const active = gs.filter((g) => !g.archived && !g.nonDaily);
     const activeDays = trackedDays(active);
     let maxStreak = 0;
     for (const g of gs) {
@@ -1639,7 +1729,9 @@
    * distinct games, days played and total play time.
    */
   function periodRecap(logs, fromKey, toKey) {
-    const rows = (Array.isArray(logs) ? logs : []).filter((r) => r && typeof r.date === 'string' && r.date >= fromKey && r.date <= toKey);
+    const isAutoMissed = (r) => r && r.outcome !== 'Completed'
+      && (/^auto-marked missed/i.test(String(r.score || '').trim()) || /^auto-marked missed/i.test(String(r.note || '').trim()));
+    const rows = (Array.isArray(logs) ? logs : []).filter((r) => r && typeof r.date === 'string' && r.date >= fromKey && r.date <= toKey && !isAutoMissed(r));
     const solved = rows.filter((r) => r.outcome === 'Completed');
     const per = new Map();
     rows.forEach((r) => {
@@ -1717,7 +1809,11 @@
       if (parsed.length >= 20 || !r) return;
       const text = String(r.score || '');
       const g = parseScore(text);
-      if (g) { parsed.push({ kind: 'guesses', max: g.max }); return; }
+      if (g) {
+        if (isHigherFractionResult(text, g.n, g.max)) { parsed.push({ kind: 'points' }); return; }
+        parsed.push({ kind: 'guesses', max: g.max });
+        return;
+      }
       const v = parseResultValue(text);
       if (!v) return;
       if (v.kind === 'time') parsed.push({ kind: 'time' });
@@ -1847,7 +1943,7 @@
     const typical = kind === 'guesses' ? `${round1(med)}/${same[0].v.max}`
       : kind === 'time' ? formatClock(med)
       : kind === 'count' ? `${round1(med)} ${same[0].v.unit}`
-      : pointsLabel(round1(-med), same[0].v.unit);
+      : (same[0].v.max ? `${round1(-med)}/${same[0].v.max}` : pointsLabel(round1(-med), same[0].v.unit));
     const tough = [];
     same.forEach((x) => {
       const r = x.v.rank;
@@ -1880,8 +1976,8 @@
   }
 
   // Lines that are only emoji squares, circles, keycaps, hearts and stars (a game's grid).
-  const GRID_ONLY_STRIP_RE = /[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}\u{1F7E5}]|[\s️‍]/gu;
-  const GRID_ONLY_CELL_RE = /[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}]/gu;
+  const GRID_ONLY_STRIP_RE = /\u{1F51F}|[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}\u{1F7E5}]|[\s️‍]/gu;
+  const GRID_ONLY_CELL_RE = /\u{1F51F}|[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}]/gu;
   function isGridLine(line) {
     const l = String(line || '');
     if (!l.trim()) return false;
@@ -2112,7 +2208,7 @@
     && (a.path === '' || b.path === '' || b.path.startsWith(a.path + '/') || a.path.startsWith(b.path + '/')));
   /** Same site or one's sub-site (play.site.com, site.com). */
   const relatedHost = (a, b) => Boolean(a && b && (a.host === b.host || a.host.endsWith('.' + b.host) || b.host.endsWith('.' + a.host)));
-  const GENERIC_NAME = /^(daily|game|games|puzzle|puzzles|play|home|menu|today|daily ?game|daily ?puzzle|word ?game|untitled|sudoku|crossword|crosswords|jigsaw|trivia|quiz|solitaire|mahjong|minesweeper|nonogram|kakuro|wordsearch|chess|anagram|bingo)$/;
+  const GENERIC_NAME = /^(daily|game|games|puzzle|puzzles|play|home|menu|today|daily ?game|daily ?puzzle|word ?game|untitled|sudoku|crossword|crosswords|jigsaw|trivia|quiz|solitaire|mahjong|minesweeper|nonogram|kakuro|wordsearch|chess|anagram|bingo|sound|queens|tango|pinpoint|patches|shikaku|hitori|nurikabe|slitherlink|futoshiki|kenken|hashi|star ?battle|mines|checkers|reversi|othello|word ?ladder|cryptogram|acrostic|riddle|cipher|slide|flip|shift|stack|chain)$/;
   const MODE_QUALIFIER_RE = /\b(quote|classic|artwork|keywords|splash|ability|emoji|episode|oneframe|capitals|mini|maxi|micro|deluxe|sequence|rescue|chill|extreme|instant|speed|bilingual|sports|junior|kids|pro|plus)\b/i;
 
   /** A name reduced to what identifies the game: "The NYT Wordle - Play Online" -> "wordle", keeping distinct mode suffixes ("LoLdle - Quote" -> "loldlequote"). */
@@ -2201,7 +2297,18 @@
       g = pick((x) => gameNameKey(x.name) === nk && gameLinks(x).some((k) => mine.some((m) => relatedHost(k, m))));
       if (g) return { game: g, reason: 'same', sure: true };
 
-      g = pick((x) => gameNameKey(x.name) === nk && (urlMentionsBrand(gameLinks(x), nk) || urlMentionsBrand(mine, nk)));
+      const distinctCatalogEntries = (x) => {
+        if (typeof o.findKnownGame !== 'function' || !rawMine.length) return false;
+        const candKnown = rawMine.map((u) => o.findKnownGame(u)).find(Boolean);
+        const existingKnown = rawGameUrls(x).map((u) => o.findKnownGame(u)).find(Boolean);
+        if (!candKnown || !existingKnown) return false;
+        if (typeof o.sameKnownGame === 'function') {
+          return !rawGameUrls(x).some((xu) => rawMine.some((mu) => o.sameKnownGame(xu, mu)));
+        }
+        return candKnown.host !== existingKnown.host || (candKnown.path || '') !== (existingKnown.path || '');
+      };
+
+      g = pick((x) => gameNameKey(x.name) === nk && !distinctCatalogEntries(x) && (urlMentionsBrand(gameLinks(x), nk) || urlMentionsBrand(mine, nk)));
       if (g) return { game: g, reason: 'name', sure: true, relatedSite: false };
     }
 
@@ -2227,9 +2334,10 @@
   const RESULT_URL_RE = /https?:\/\/[^\s"'<>)]+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|org|net|io|app|game|games|earth|wtf|me|world|day|fr|uk|de|ca|au|co|gg|xyz|tv|us|info|fun)(?:\/[^\s"'<>)]*)?/gi;
   const RESULT_HASHTAG_RE = /(?:^|\s)#([a-z][a-z0-9_]{2,30})\b/gi;
   const RESULT_DATE_TEXT_RE = /\b(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2}|\d{1,2}[\/.]\d{1,2}[\/.]\d{2,4})\b/gi;
-  const RESULT_QUOTE_RE = /(?:"[^"\n]{1,60}"|“[^”\n]{1,60}”|'[^'\n]{2,60}'|‘[^’\n]{2,60}’)/g;
-  const RESULT_TILE_RE = /[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤💡🎥🎬🎞️🔊🎵🔇🎧⬆️⬇️⬅️➡️↗️↘️↙️↖️\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}]/gu;
-  const RESULT_TRIVIAL_SKELETON_RE = /^(?:(?:puzzle|day|daily|game|score|solved|result|#|<n>|<frac>|<time>|<date>|[:\-–—|·()/\s])+)$/i;
+  const RESULT_QUOTE_RE = /(?:"[^"\n]{1,60}"|\u201C[^\u201D\n]{1,60}\u201D|(?<![A-Za-z0-9])'[^'\n]{2,60}'(?![A-Za-z0-9])|(?<![A-Za-z0-9])\u2018[^\u2019\n]{2,60}\u2019(?![A-Za-z0-9]))/g;
+  const RESULT_TILE_RE = /\u{1F51F}|[0-9#*]️?⃣|[⬛⬜⚫⚪✅❌⭐❤💡🎥🎬🎞️🔊🎵🔇🎧⬆️⬇️⬅️➡️↗️↘️↙️↖️\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u{1F499}-\u{1F49C}\u{1F5A4}\u{1F90D}\u{1F90E}\u{1F31F}]/gu;
+  const RESULT_TRIVIAL_SKELETON_RE = /^(?:(?:puzzle|day|daily|game|score|solved|result|#|<n>|<frac>|<time>|<date>|<tags>|[:\-–—|·()/\s])+)$/i;
+  const SEO_HASHTAG_CLOUD_RE = /(?:^|[ \t\u00A0])(?:#[a-z][a-z0-9_]{1,30}(?:[ \t\u00A0]+|$)){3,}$/i;
 
   function classifyTilePalette(sample) {
     if (/[🎥🎬🎞️🔊🎵🔇🎧]/u.test(sample)) return 'media';
@@ -2237,7 +2345,7 @@
     if (/[🟦🟪]/u.test(sample) && !/[🔵🟣]/u.test(sample)) return 'squares-rainbow';
     if (/[🔴🟠🟡🟢🔵🟣⚫⚪💡]/u.test(sample) && !/[🟩🟨⬛⬜]/u.test(sample)) return 'circles';
     if (/[🟥🟧]/u.test(sample)) return 'heat';
-    if (/[0-9#*]️?⃣/u.test(sample)) return 'keycaps';
+    if (/\u{1F51F}|[0-9#*]️?⃣/u.test(sample)) return 'keycaps';
     return 'squares-bwg';
   }
 
@@ -2267,17 +2375,18 @@
     }
     const canonUrls = urls.map(canonicalGameLink).filter(Boolean);
 
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+    const strippedSeoText = lines.map((l) => l.replace(SEO_HASHTAG_CLOUD_RE, '')).filter(Boolean).join('\n');
     const hashtags = [];
     let hm;
     RESULT_HASHTAG_RE.lastIndex = 0;
-    while ((hm = RESULT_HASHTAG_RE.exec(raw)) !== null) {
+    while ((hm = RESULT_HASHTAG_RE.exec(strippedSeoText)) !== null) {
       const hk = gameNameKey(hm[1]);
       if (hk && !hashtags.includes(hk)) hashtags.push(hk);
     }
 
     const pv = parseResultValue(raw);
     const sc = parseScore(raw);
-    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
 
     const tileRows = [];
     const textLines = [];
@@ -2321,6 +2430,7 @@
     let brandKey = '';
     for (let i = 0; i < Math.min(2, textLines.length) && !brandKey; i++) {
       let h = textLines[i]
+        .replace(SEO_HASHTAG_CLOUD_RE, ' ')
         .replace(RESULT_URL_RE, ' ')
         .replace(RESULT_QUOTE_RE, ' ')
         .replace(RESULT_DATE_TEXT_RE, ' ')
@@ -2348,6 +2458,7 @@
       inGrid = false;
       const normLine = l
         .toLowerCase()
+        .replace(SEO_HASHTAG_CLOUD_RE, ' <tags>')
         .replace(RESULT_URL_RE, '<url>')
         .replace(RESULT_QUOTE_RE, '<quote>')
         .replace(RESULT_DATE_TEXT_RE, '<date>')
@@ -2378,14 +2489,22 @@
     };
   }
 
+  function fractionGroupMax(scoreGroup) {
+    const m = /^(?:f:|hi:|g)(\d+)$/.exec(String(scoreGroup || ''));
+    return m ? m[1] : '';
+  }
+
   function sameResultFormatAndStyle(a, b) {
     if (!a || !b) return false;
     if (a.modeKey && b.modeKey && a.modeKey !== b.modeKey) return false;
     if (a.puzzleEpoch !== null && b.puzzleEpoch !== null && Math.abs(a.puzzleEpoch - b.puzzleEpoch) > 2) return false;
     if (a.gridStyle && b.gridStyle && a.gridStyle !== b.gridStyle) return false;
     if (a.scoreGroup && b.scoreGroup && a.scoreGroup !== b.scoreGroup) {
-      // Allow e.g. solved `45 guesses` vs failed message only if one has no numeric group; otherwise groups must match.
-      return false;
+      const af = /^f:(\d+)$/.exec(a.scoreGroup);
+      const bf = /^f:(\d+)$/.exec(b.scoreGroup);
+      const compat = (af && /^(?:g|hi:)/.test(b.scoreGroup) && fractionGroupMax(b.scoreGroup) === af[1])
+        || (bf && /^(?:g|hi:)/.test(a.scoreGroup) && fractionGroupMax(a.scoreGroup) === bf[1]);
+      if (!compat) return false;
     }
     return Boolean(a.scoreGroup || a.gridStyle);
   }
@@ -2393,11 +2512,12 @@
   function compatibleMaxTries(maxTries, sig) {
     const m = String(maxTries || '').trim().toLowerCase();
     if (!m || m === 'daily puzzle') return true;
+    const fm = fractionGroupMax(sig && sig.scoreGroup);
     const numMatch = m.match(/^(\d+)\s+(?:guesses|tries|equations|frames|shots|chances|attempts)\b/);
-    if (numMatch && sig.scoreGroup && sig.scoreGroup.startsWith('f:')) {
-      return sig.scoreGroup === `f:${numMatch[1]}`;
+    if (numMatch && fm) {
+      return fm === numMatch[1];
     }
-    if (m === 'fastest time' && sig.scoreGroup && sig.scoreGroup.startsWith('f:')) return false;
+    if (m === 'fastest time' && fm) return false;
     return true;
   }
 
@@ -2440,13 +2560,18 @@
         .slice(0, 6);
       const otherSigs = otherRows.map((r) => shareResultSignature(r.score, r.date)).filter(Boolean);
 
-      // 1. Embedded URL inside the result matches `other` or one of `other`'s logged results.
+      // 1. Embedded URL inside the result matches `other` or one of `other`'s logged results (unless brand/mode explicitly conflicts).
       if (sig.canonUrls.length) {
-        const otherCanon = canonicalGameLinks(other);
-        const urlMatchesGame = otherCanon.some((ok) => sig.canonUrls.some(( cu ) => sameLink(ok, cu)))
-          || (typeof o.sameKnownGame === 'function' && rawGameUrls(other).some((ou) => sig.urls.some((su) => o.sameKnownGame(ou, su))));
-        const urlMatchesLogs = otherSigs.some((os) => os.canonUrls.some((oc) => sig.canonUrls.some((cu) => sameLink(oc, cu))));
-        if (urlMatchesGame || urlMatchesLogs) return { game: other, reason: 'result-url' };
+        const brandConflict = Boolean(sig.brandKey && otherNameKey && sig.brandKey !== otherNameKey
+          && !otherSigs.some((os) => os.brandKey === sig.brandKey || os.hashtags.includes(sig.brandKey)));
+        const modeConflict = Boolean((sig.modeKey || otherMode) && sig.modeKey !== otherMode);
+        if (!brandConflict && !modeConflict) {
+          const otherCanon = canonicalGameLinks(other);
+          const urlMatchesGame = otherCanon.some((ok) => sig.canonUrls.some(( cu ) => sameLink(ok, cu)))
+            || (typeof o.sameKnownGame === 'function' && rawGameUrls(other).some((ou) => sig.urls.some((su) => o.sameKnownGame(ou, su))));
+          const urlMatchesLogs = otherSigs.some((os) => os.canonUrls.some((oc) => sig.canonUrls.some((cu) => sameLink(oc, cu))));
+          if (urlMatchesGame || urlMatchesLogs) return { game: other, reason: 'result-url' };
+        }
       }
 
       // 2. Exact non-trivial result snippet already logged on `other`.

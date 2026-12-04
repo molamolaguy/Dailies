@@ -22,7 +22,8 @@ object InFlightGameSession {
         val openedAt: Long,
         val shareText: String,
         val shareConfirmed: Boolean,
-        val earlierJson: String
+        val earlierJson: String,
+        val effectiveUrl: String = ""
     ) {
         fun toJson(): String = JSONObject()
             .put("gameId", gameId)
@@ -32,6 +33,7 @@ object InFlightGameSession {
             .put("shareText", shareText)
             .put("shareConfirmed", shareConfirmed)
             .put("earlierJson", earlierJson)
+            .put("effectiveUrl", effectiveUrl)
             .toString()
 
         companion object {
@@ -47,7 +49,8 @@ object InFlightGameSession {
                     openedAt = obj.optLong("openedAt", 0L).coerceAtLeast(0L),
                     shareText = obj.optString("shareText", ""),
                     shareConfirmed = obj.optBoolean("shareConfirmed", false),
-                    earlierJson = obj.optString("earlierJson", "")
+                    earlierJson = obj.optString("earlierJson", ""),
+                    effectiveUrl = obj.optString("effectiveUrl", "")
                 )
             }
         }

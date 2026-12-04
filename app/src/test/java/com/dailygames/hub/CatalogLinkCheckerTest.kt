@@ -17,7 +17,7 @@ class CatalogLinkCheckerTest {
         val jsFile = candidates.firstOrNull { it.exists() }
             ?: error("Could not locate known-games.js from ${File(".").absolutePath}")
         val entries = CatalogLinkChecker.parseCatalogJs(jsFile.readText(Charsets.UTF_8))
-        assertTrue("expected >= 67 catalogue entries, got ${entries.size}", entries.size >= 67)
+        assertTrue("expected >= 945 catalogue entries, got ${entries.size}", entries.size >= 945)
 
         val byName = entries.associateBy { it.name }
         assertEquals("nytimes.com/games/wordle", byName.getValue("Wordle").key)
@@ -70,7 +70,21 @@ class CatalogLinkCheckerTest {
         assertEquals("ok", loginRedirect.status)
         assertNull(loginRedirect.url)
 
-        // 4) Subpath 404 where bare origin https://example.com/ works -> heals to root URL.
+        // 3b) Temporary 302 cross-site redirect -> kept as ok (only permanent 301/308 moves overwrite URL).
+        val tempCrossSite = CatalogLinkChecker.evaluateEntry(entry) {
+            SafeHttp.Response(
+                200,
+                "https://moved-temp.example/games/daily",
+                "text/html",
+                okHtml,
+                emptyMap(),
+                allPermanentRedirects = false
+            )
+        }
+        assertEquals("ok", tempCrossSite.status)
+        assertNull(tempCrossSite.url)
+
+        // 4) Subpath 404 where bare origin https://example.com/ works -> heals to root URL for single-game hosts.
         val healedToRoot = CatalogLinkChecker.evaluateEntry(entry) { url ->
             if (url.endsWith("/games/daily")) {
                 SafeHttp.Response(404, url, "text/html", ByteArray(0))
@@ -80,6 +94,23 @@ class CatalogLinkCheckerTest {
         }
         assertEquals("moved", healedToRoot.status)
         assertEquals("https://example.com/", healedToRoot.url)
+
+        // 4b) Multi-game host 404 must NOT heal subpath to portal root -> dead.
+        val multiHost404 = CatalogLinkChecker.evaluateEntry(entry, multiGameHosts = setOf("example.com")) { url ->
+            if (url.endsWith("/games/daily")) {
+                SafeHttp.Response(404, url, "text/html", ByteArray(0))
+            } else {
+                SafeHttp.Response(200, "https://example.com/", "text/html", okHtml)
+            }
+        }
+        assertEquals("dead", multiHost404.status)
+
+        // 4c) Parked / for-sale page -> dead.
+        val parkedHtml = "<html><body><h1>This domain is for sale via SedoParking</h1></body></html>".toByteArray()
+        val parked = CatalogLinkChecker.evaluateEntry(entry) { url ->
+            SafeHttp.Response(200, url, "text/html", parkedHtml)
+        }
+        assertEquals("dead", parked.status)
 
         // 5) Whole site 404 -> dead.
         val deadSite = CatalogLinkChecker.evaluateEntry(entry) { url ->

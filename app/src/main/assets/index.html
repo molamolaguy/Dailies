@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: https: http: data: blob:; font-src 'self' file: data:; connect-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
   <title>Dailies</title>
   <link rel="stylesheet" href="app.css" />
   <script>
@@ -1421,7 +1422,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.12.0';
+    const APP_VERSION = '1.12.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -2027,7 +2028,7 @@
               // Archived games keep their settings but never alert or remind.
               archived: Boolean(g.archived),
               nonDaily: Boolean(g.nonDaily),
-              notifyEnabled: Boolean(g.notifyEnabled) && !g.archived,
+              notifyEnabled: Boolean(g.notifyEnabled) && !g.archived && !g.nonDaily,
               reminderMinutes: normalizeReminderMinutes(g.reminderMinutes),
               lastCycleKey: g.lastCycleKey || liveKey,
               lastPlayedCycle: (g.status === 'completed' || g.status === 'failed') ? liveKey : '',
@@ -2170,11 +2171,11 @@
         let swatchCls = 'theme-swatch';
         let inner = '';
         if (t.id === 'gold') {
-          swatch = 'background: linear-gradient(125deg, #FFF8DF 0%, #CBA854 48%, #8C6D28 100%)';
+          swatch = 'background: linear-gradient(135deg, #F7E3A1 0%, #C99B3B 100%)';
           swatchCls += ' theme-swatch-special';
           inner = '<span class="theme-edit" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M4 15l2-9 6 4 6-4 2 9z"/></svg></span>';
         } else if (t.id === 'ruby') {
-          swatch = 'background: linear-gradient(125deg, #FF4262 0%, #B30826 48%, #7D0318 100%)';
+          swatch = 'background: linear-gradient(135deg, #F2385A 0%, #9E0824 100%)';
           swatchCls += ' theme-swatch-special';
           inner = '<span class="theme-edit" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 12L2 9z"/><path d="M2 9h20"/><path d="M12 21L8 9l4-6 4 6z"/></svg></span>';
         } else {
@@ -2301,33 +2302,33 @@
       let specialTokens = null;
       if (ruby) {
         specialTokens = light
-          ? { '--md-surface': '#FFF8F9', '--md-container-low': '#FCEEEF', '--md-container': '#F7E3E6',
-            '--md-container-high': '#F1D8DC', '--md-container-highest': '#EACDD2',
-            '--md-primary': '#AD0826', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#FFE0E5', '--md-on-primary-container': '#4A0210',
-            '--md-secondary-container': '#FCE4E8', '--md-tertiary': '#AD0826', '--md-tertiary-container': '#FFE3E8',
-            '--md-outline': 'rgba(173, 8, 38, 0.26)', '--md-glow': 'rgba(196, 12, 44, 0.24)' }
+          ? { '--md-surface': '#FDF8F9', '--md-container-low': '#F9EEF0', '--md-container': '#F3E3E7',
+            '--md-container-high': '#ECD7DC', '--md-container-highest': '#E4C9D0',
+            '--md-primary': '#B00B2B', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#FFDCE3', '--md-on-primary-container': '#3B030E',
+            '--md-secondary-container': '#FCE2E7', '--md-tertiary': '#B00B2B', '--md-tertiary-container': '#FFE0E6',
+            '--md-outline': 'rgba(176, 11, 43, 0.20)', '--md-glow': 'rgba(176, 11, 43, 0.16)' }
           : Object.assign(
-            amoledOn ? {} : { '--md-surface': '#151012', '--md-container-low': '#1E1518', '--md-container': '#261B1F' },
-            { '--md-container-high': '#322328', '--md-container-highest': '#3E2C32',
-              '--md-primary': '#D90B32', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#4A0614', '--md-on-primary-container': '#FFD9E0',
-              '--md-secondary-container': '#3D0813', '--md-tertiary': '#FF6E88', '--md-tertiary-container': '#520818',
-              '--md-outline': 'rgba(255, 110, 136, 0.28)', '--md-glow': 'rgba(245, 22, 60, 0.36)' }
+            amoledOn ? {} : { '--md-surface': '#130E10', '--md-container-low': '#1B1417', '--md-container': '#231A1E' },
+            { '--md-container-high': '#2E2227', '--md-container-highest': '#392B31',
+              '--md-primary': '#E01A41', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#420B18', '--md-on-primary-container': '#FFD9E1',
+              '--md-secondary-container': '#360914', '--md-tertiary': '#FF758F', '--md-tertiary-container': '#4A0C1B',
+              '--md-outline': 'rgba(240, 72, 104, 0.20)', '--md-glow': 'rgba(224, 26, 65, 0.24)' }
           );
         Object.keys(specialTokens).forEach((k) => root.style.setProperty(k, specialTokens[k]));
       }
       if (gold) {
         specialTokens = light
-          ? { '--md-surface': '#FDF9EE', '--md-container-low': '#F7F0DC', '--md-container': '#F0E6CB',
-            '--md-container-high': '#E8DBB8', '--md-container-highest': '#DFCFA5',
-            '--md-primary': '#8C6D28', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#EBD796', '--md-on-primary-container': '#1F1707',
-            '--md-secondary-container': '#F5E8BE', '--md-tertiary': '#8C6D28', '--md-tertiary-container': '#F5E4B5',
-            '--md-outline': 'rgba(140, 109, 40, 0.28)', '--md-glow': 'rgba(176, 143, 68, 0.28)' }
+          ? { '--md-surface': '#FCF9F2', '--md-container-low': '#F6F0E2', '--md-container': '#EFE6D2',
+            '--md-container-high': '#E7DCC3', '--md-container-highest': '#DDD0B2',
+            '--md-primary': '#8A681C', '--md-on-primary': '#FFFFFF', '--md-primary-container': '#F3E2B3', '--md-on-primary-container': '#261B04',
+            '--md-secondary-container': '#EFE0B9', '--md-tertiary': '#8A681C', '--md-tertiary-container': '#F2E1B6',
+            '--md-outline': 'rgba(138, 104, 28, 0.20)', '--md-glow': 'rgba(138, 104, 28, 0.16)' }
           : Object.assign(
-            amoledOn ? {} : { '--md-surface': '#12100A', '--md-container-low': '#1B170F', '--md-container': '#241E13' },
-            { '--md-container-high': '#2E2618', '--md-container-highest': '#3A301F',
-              '--md-primary': '#CBA854', '--md-on-primary': '#1F1707', '--md-primary-container': '#403112', '--md-on-primary-container': '#EBD796',
-              '--md-secondary-container': '#382B12', '--md-tertiary': '#EBD796', '--md-tertiary-container': '#4A3916',
-              '--md-outline': 'rgba(217, 189, 108, 0.28)', '--md-glow': 'rgba(217, 189, 108, 0.32)' }
+            amoledOn ? {} : { '--md-surface': '#11100C', '--md-container-low': '#181610', '--md-container': '#201D15' },
+            { '--md-container-high': '#2A251B', '--md-container-highest': '#352F22',
+              '--md-primary': '#DFB858', '--md-on-primary': '#1F1605', '--md-primary-container': '#382D14', '--md-on-primary-container': '#F5E2AC',
+              '--md-secondary-container': '#2F2612', '--md-tertiary': '#EACE82', '--md-tertiary-container': '#3D3117',
+              '--md-outline': 'rgba(223, 184, 88, 0.18)', '--md-glow': 'rgba(223, 184, 88, 0.22)' }
           );
         Object.keys(specialTokens).forEach((k) => root.style.setProperty(k, specialTokens[k]));
       }
@@ -2896,6 +2897,7 @@
       const cand = Object.assign({}, extraInfo || {}, { url: cleaned });
       const hit = HubCore.findSameGame(cand, state.games, {
         sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null,
+        findKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.find) ? KnownGames.find : null,
         includeArchived: true
       });
       return hit && hit.sure ? hit.game : null;
@@ -3231,7 +3233,7 @@
         grid.innerHTML = noGamesAtAll ? `
           <div class="glass-card rounded-2xl p-6 text-center border border-slate-800">
             <p class="text-base font-bold text-white">No games yet</p>
-            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Tap <strong class="text-slate-200">+</strong> in the bottom bar and paste a daily game's link${IS_WEB ? ', or pick one from the list of popular games' : ', or share a link to Dailies from your browser'}.</p>
+            <p class="text-xs text-slate-400 mt-1.5 leading-relaxed">Tap <strong class="text-slate-200">+</strong> in the bottom bar and paste a daily game's link${IS_WEB ? ', or type its title' : ', or share a link to Dailies from your browser'}.</p>
           </div>
         ` : `
           <div class="glass-card rounded-2xl p-6 text-center border border-slate-800">
@@ -3349,6 +3351,7 @@
       rawList.forEach((g) => {
         const dupInBatch = HubCore.findSameGame({ url: g.url, name: g.name }, seenBatch, {
           sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null,
+          findKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.find) ? KnownGames.find : null,
           includeArchived: true
         });
         if (dupInBatch && dupInBatch.sure) return;
@@ -4955,6 +4958,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.12.1': [
+        ['palette', 'Cleaner Gold & Ruby icons and themes', 'Reworked the Brushed Champagne Gold and Star Ruby launcher icons and Dark / Light / AMOLED surfaces, while keeping emerald Completed calendar cells distinct on Star Ruby.'],
+        ['trophy', 'Expanded score & duplicate accuracy', 'Accurate personal bests and failure checks for Quordle/Octordle keycaps, Coffee Golf, Quizle, Bandle, PokéDoku, TimeGuessr, Bracket City, and Squaredle, plus tighter duplicate detection.'],
+        ['wrench', 'Catalog hygiene & player reliability', 'Cleaned the 947-game catalog, protected multi-game links during background checks, and hardened in-game result capture, redirects, backups, and network checks.']
+      ],
       '1.12.0': [
         ['layers', 'Full-screen Add / Edit Game page & Predictive Back', 'Adding or editing a game now opens on a full-screen page with Android predictive back swipe-to-peek and live Game Title suggestions across 950+ daily games.'],
         ['trophy', 'Smarter score & personal-best tracking', 'Higher-is-better grids (such as Immaculate Grid and Statle), top percentiles, golf par, off-by scores, keycap digits, and Globle results now parse and rank personal bests accurately.'],
@@ -5702,8 +5710,8 @@
       { id: 'slate', label: 'Slate', bg: ['#131B24', '#1E293B'], star: [[0, '#CBD5E1'], [1, '#475569']], mark: '#FFFFFF' },
       { id: 'mono', label: 'Mono', bg: ['#111111', '#111111'], star: [[0, '#FFFFFF'], [1, '#FFFFFF']], mark: '#111111' },
       { id: 'custom', label: 'Custom', custom: true },
-      { id: 'gold', label: 'Gold', bg: ['#12100A', '#080706'], star: [[0, '#B08F44'], [0.3, '#EBD796'], [0.5, '#FFF8DF'], [0.72, '#CBA854'], [1, '#8C6D28']], mark: '#1F1707', sparks: '#1F1707', bevel: true, locked: true },
-      { id: 'ruby', label: 'Ruby', bg: ['#0C090A', '#0C090A'], star: [[0, '#F0627E'], [1, '#7E0B24']], mark: '#0C090A', gem: true, locked: true }
+      { id: 'gold', label: 'Gold', bg: ['#1A150C', '#080705'], star: [[0, '#FFF3C4'], [0.52, '#E2B94E'], [1, '#A67B22']], mark: '#FFFDF5', sparks: '#FFFDF5', bevel: true, locked: true },
+      { id: 'ruby', label: 'Ruby', bg: ['#21060D', '#070204'], star: [[0, '#FF5E7E'], [0.52, '#D90D34'], [1, '#7D031B']], mark: '#FFF7F9', sparks: '#FFF7F9', gem: true, locked: true }
     ];
     const PRESET_THEME_ICON_IDS = new Set(['iris', 'ocean', 'forest', 'sunset', 'rose', 'teal', 'amber', 'crimson', 'cobalt', 'sage', 'plum', 'slate']);
     const earnedTierKeys = () => new Set(Array.isArray(state.achievements) ? state.achievements : []);
@@ -5798,36 +5806,36 @@
     }
     /** The icon as an SVG (same shapes and colours as the launcher icon). */
     // ---- Gold icon: Brushed Champagne gold star, as on the launcher (same design as its PNGs) ----
-    const METAL_ICON_PALETTES = {"gold":{"g0":"#B08F44","g1":"#EBD796","hi":"#FFF8DF","g2":"#CBA854","g3":"#8C6D28","sh":"#403112","glow":"#D9BD6C","bg0":"#292214","bg1":"#12100A","base":"#080706"}};
+    const METAL_ICON_PALETTES = {"gold":{"hi":"#FFF3C4","g1":"#E2B94E","g2":"#A67B22","sh":"#59400E","glow":"#E2B94E","bg0":"#1A150C","bg1":"#0F0C07","base":"#080705"}};
     function goldIconSvg(o) {
       // o: { id, size, viewBox, k, bg: bool, star: bool, clip: '' | svg clip shape, p: palette (METAL_ICON_PALETTES) }
       const id = o.id;
       const p = o.p || METAL_ICON_PALETTES.gold;
       const k = o.k || 1;
       const flower = 'M54,27.96C55.56,27.96 57.28,29.5 58.68,30.46C60.08,31.42 60.96,33.11 62.4,33.71C63.85,34.31 65.67,33.73 67.33,34.04C69,34.36 71.31,34.48 72.41,35.59C73.52,36.69 73.64,39 73.96,40.67C74.27,42.33 73.69,44.15 74.29,45.6C74.89,47.04 76.58,47.92 77.54,49.32C78.5,50.72 80.04,52.44 80.04,54C80.04,55.56 78.5,57.28 77.54,58.68C76.58,60.08 74.89,60.96 74.29,62.4C73.69,63.85 74.27,65.67 73.96,67.33C73.64,69 73.52,71.31 72.41,72.41C71.31,73.52 69,73.64 67.33,73.96C65.67,74.27 63.85,73.69 62.4,74.29C60.96,74.89 60.08,76.58 58.68,77.54C57.28,78.5 55.56,80.04 54,80.04C52.44,80.04 50.72,78.5 49.32,77.54C47.92,76.58 47.04,74.89 45.6,74.29C44.15,73.69 42.33,74.27 40.67,73.96C39,73.64 36.69,73.52 35.59,72.41C34.48,71.31 34.36,69 34.04,67.33C33.73,65.67 34.31,63.85 33.71,62.4C33.11,60.96 31.42,60.08 30.46,58.68C29.5,57.28 27.96,55.56 27.96,54C27.96,52.44 29.5,50.72 30.46,49.32C31.42,47.92 33.11,47.04 33.71,45.6C34.31,44.15 33.73,42.33 34.04,40.67C34.36,39 34.48,36.69 35.59,35.59C36.69,34.48 39,34.36 40.67,34.04C42.33,33.73 44.15,34.31 45.6,33.71C47.04,33.11 47.92,31.42 49.32,30.46C50.72,29.5 52.44,27.96 54,27.96Z';
-      const star = flower + ' ' + 'M54,41 C56.08,51.92 56.08,51.92 67,54 C56.08,56.08 56.08,56.08 54,67 C51.92,56.08 51.92,56.08 41,54 C51.92,51.92 51.92,51.92 54,41Z' + ' ' + 'M65.5,38.3 C66.17,41.83 66.17,41.83 69.7,42.5 C66.17,43.17 66.17,43.17 65.5,46.7 C64.83,43.17 64.83,43.17 61.3,42.5 C64.83,41.83 64.83,41.83 65.5,38.3Z M43,62.5 C43.48,65.02 43.48,65.02 46,65.5 C43.48,65.98 43.48,65.98 43,68.5 C42.52,65.98 42.52,65.98 40,65.5 C42.52,65.02 42.52,65.02 43,62.5Z';
+      const mark = 'M54,41 C56.08,51.92 56.08,51.92 67,54 C56.08,56.08 56.08,56.08 54,67 C51.92,56.08 51.92,56.08 41,54 C51.92,51.92 51.92,51.92 54,41Z';
+      const sparks = 'M65.5,38.3 C66.17,41.83 66.17,41.83 69.7,42.5 C66.17,43.17 66.17,43.17 65.5,46.7 C64.83,43.17 64.83,43.17 61.3,42.5 C64.83,41.83 64.83,41.83 65.5,38.3Z M43,62.5 C43.48,65.02 43.48,65.02 46,65.5 C43.48,65.98 43.48,65.98 43,68.5 C42.52,65.98 42.52,65.98 40,65.5 C42.52,65.02 42.52,65.02 43,62.5Z';
       const defs = '<defs>'
         + '<radialGradient id="' + id + 'bg" cx="54" cy="54" r="46" gradientUnits="userSpaceOnUse">'
         + '<stop offset="0" stop-color="' + p.bg0 + '"/><stop offset="0.58" stop-color="' + p.bg1 + '"/><stop offset="1" stop-color="' + p.base + '"/></radialGradient>'
-        // Brushed Champagne: smooth diagonal specular highlight band with pure vector edges (no noise grain).
-        + '<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="24" y1="34" x2="84" y2="74">'
-        + '<stop offset="0" stop-color="' + p.g0 + '"/><stop offset="0.3" stop-color="' + p.g1 + '"/><stop offset="0.5" stop-color="' + p.hi + '"/>'
-        + '<stop offset="0.72" stop-color="' + p.g2 + '"/><stop offset="1" stop-color="' + p.g3 + '"/></linearGradient>'
+        + '<linearGradient id="' + id + 'g" gradientUnits="userSpaceOnUse" x1="30" y1="26" x2="78" y2="82">'
+        + '<stop offset="0" stop-color="' + p.hi + '"/><stop offset="0.52" stop-color="' + p.g1 + '"/><stop offset="1" stop-color="' + p.g2 + '"/></linearGradient>'
         + '<linearGradient id="' + id + 'rim" gradientUnits="userSpaceOnUse" x1="28" y1="28" x2="80" y2="80">'
-        + '<stop offset="0" stop-color="#FFFFFF" stop-opacity="0.88"/><stop offset="0.5" stop-color="' + p.g1 + '" stop-opacity="0.3"/>'
-        + '<stop offset="1" stop-color="' + p.sh + '" stop-opacity="0.88"/></linearGradient>'
-        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3.2"/></filter>'
-        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="2.1"/></filter>'
+        + '<stop offset="0" stop-color="#FFFDF5" stop-opacity="0.72"/><stop offset="0.5" stop-color="' + p.g1 + '" stop-opacity="0.2"/>'
+        + '<stop offset="1" stop-color="' + p.sh + '" stop-opacity="0.55"/></linearGradient>'
+        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="2.6"/></filter>'
+        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="1.6"/></filter>'
         + (o.clip ? '<clipPath id="' + id + 'c">' + o.clip + '</clipPath>' : '')
         + '</defs>';
       const t = 'translate(54 54) scale(' + k + ') translate(-54 -54)';
       const bg = o.bg ? '<rect width="108" height="108" fill="url(#' + id + 'bg)"/>' : '';
       const fg = o.star
         ? '<g transform="' + t + '">'
-          + '<path d="' + flower + '" fill="' + p.glow + '" fill-opacity="0.32" transform="translate(0 1.2)" filter="url(#' + id + 'gl)"/>'
-          + '<path d="' + star + '" fill-rule="evenodd" fill="#000" fill-opacity="0.68" transform="translate(0 2.4)" filter="url(#' + id + 'sh)"/>'
-          + '<path d="' + star + '" fill-rule="evenodd" fill="url(#' + id + 'g)"/>'
-          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.85" stroke-linejoin="round"/></g>'
+          + '<path d="' + flower + '" fill="' + p.glow + '" fill-opacity="0.18" transform="translate(0 1)" filter="url(#' + id + 'gl)"/>'
+          + '<path d="' + flower + '" fill="#000" fill-opacity="0.45" transform="translate(0 1.8)" filter="url(#' + id + 'sh)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'g)"/>'
+          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.6" stroke-linejoin="round"/>'
+          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFDF5"/></g>'
         : '';
       return '<svg xmlns="http://www.w3.org/2000/svg" width="' + o.size + '" height="' + o.size + '" viewBox="' + (o.viewBox || '0 0 108 108') + '">'
         + defs + (o.clip ? '<g clip-path="url(#' + id + 'c)">' + bg + fg + '</g>' : bg + fg) + '</svg>';
@@ -5845,36 +5853,25 @@
       const lin = (n, x1, y1, x2, y2, list) => '<linearGradient id="' + id + n + '" gradientUnits="userSpaceOnUse" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '">' + stops(list) + '</linearGradient>';
       const defs = '<defs>'
         + '<radialGradient id="' + id + 'bg" cx="54" cy="54" r="46" gradientUnits="userSpaceOnUse">'
-        + stops([[0, '#400612'], [0.55, '#170307'], [1, '#080305']]) + '</radialGradient>'
-        // Crystalline Prism: 4 broad geometric crystal planes + center diamond table.
-        + lin('p1', 28, 28, 54, 54, [[0, '#FF4766'], [1, '#BD0B2C']])
-        + lin('p2', 80, 28, 54, 54, [[0, '#B00725'], [1, '#6E0215']])
-        + lin('p3', 28, 80, 54, 54, [[0, '#7D0318'], [1, '#C90E2F']])
-        + lin('p4', 80, 80, 54, 54, [[0, '#47010D'], [0.6, '#96051F'], [1, '#EB1C3F']])
-        + lin('rim', 28, 28, 80, 80, [[0, '#FFFFFF', 0.95], [0.5, '#FF5C77', 0.35], [1, '#300009', 0.95]])
-        + '<clipPath id="' + id + 'k"><path d="' + flower + '"/></clipPath>'
-        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="2"/></filter>'
-        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3.4"/></filter>'
-        + '<filter id="' + id + 'sg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="0.8"/></filter>'
+        + stops([[0, '#21060D'], [0.55, '#100307'], [1, '#070204']]) + '</radialGradient>'
+        + lin('g', 30, 26, 78, 82, [[0, '#FF5E7E'], [0.52, '#D90D34'], [1, '#7D031B']])
+        + '<radialGradient id="' + id + 'lu" cx="40" cy="36" r="28" gradientUnits="userSpaceOnUse">'
+        + stops([[0, '#FFAEC0', 0.26], [1, '#FF5E7E', 0]]) + '</radialGradient>'
+        + lin('rim', 28, 28, 80, 80, [[0, '#FFFFFF', 0.72], [0.5, '#FF758F', 0.2], [1, '#4A0210', 0.55]])
+        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="1.6"/></filter>'
+        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="2.6"/></filter>'
         + (o.clip ? '<clipPath id="' + id + 'c">' + o.clip + '</clipPath>' : '')
         + '</defs>';
       const t = sc(k);
       const bg = o.bg ? '<rect width="108" height="108" fill="url(#' + id + 'bg)"/>' : '';
       const fg = o.star
         ? '<g transform="' + t + '">'
-          + '<path d="' + flower + '" fill="#FF2247" fill-opacity="0.42" transform="translate(0 1.5)" filter="url(#' + id + 'gl)"/>'
-          + '<path d="' + flower + '" fill="#000" fill-opacity="0.75" transform="translate(0.8 2.6)" filter="url(#' + id + 'sh)"/>'
-          + '<g clip-path="url(#' + id + 'k)">'
-          + '<polygon points="0,0 54,0 54,54 0,54" fill="url(#' + id + 'p1)"/>'
-          + '<polygon points="54,0 108,0 108,54 54,54" fill="url(#' + id + 'p2)"/>'
-          + '<polygon points="0,54 54,54 54,108 0,108" fill="url(#' + id + 'p3)"/>'
-          + '<polygon points="54,54 108,54 108,108 54,108" fill="url(#' + id + 'p4)"/>'
-          + '<polygon points="54,34 74,54 54,74 34,54" fill="#B50928" fill-opacity="0.45" stroke="#FFE0E6" stroke-opacity="0.32" stroke-width="0.6"/>'
-          + '<line x1="24" y1="54" x2="84" y2="54" stroke="#FFD6DE" stroke-opacity="0.18" stroke-width="0.5"/>'
-          + '<line x1="54" y1="24" x2="54" y2="84" stroke="#FFD6DE" stroke-opacity="0.18" stroke-width="0.5"/></g>'
-          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.95" stroke-linejoin="round"/>'
-          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFFFF" fill-opacity="0.65" filter="url(#' + id + 'sg)"/>'
-          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFFFF"/></g>'
+          + '<path d="' + flower + '" fill="#FF244D" fill-opacity="0.22" transform="translate(0 1)" filter="url(#' + id + 'gl)"/>'
+          + '<path d="' + flower + '" fill="#000" fill-opacity="0.48" transform="translate(0 1.8)" filter="url(#' + id + 'sh)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'g)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'lu)"/>'
+          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.6" stroke-linejoin="round"/>'
+          + '<path d="' + mark + ' ' + sparks + '" fill="#FFF7F9"/></g>'
         : '';
       return '<svg xmlns="http://www.w3.org/2000/svg" width="' + o.size + '" height="' + o.size + '" viewBox="' + (o.viewBox || '0 0 108 108') + '">'
         + defs + (o.clip ? '<g clip-path="url(#' + id + 'c)">' + bg + fg + '</g>' : bg + fg) + '</svg>';
@@ -5934,7 +5931,7 @@
       const st = ICON_STYLES.find((x) => x.id === style);
       if (!st) return;
       if (iconLocked(st)) {
-        showToast(`${st.label} is locked`, st.id === 'ruby' ? 'Some achievements are secret. Find them all.' : 'Keep playing. It unlocks somewhere along the way.', 'indigo');
+        showToast(`${st.label} is locked`, st.id === 'ruby' ? 'Some achievements are secret. Find them all to unlock Ruby.' : 'Keep playing — Gold unlocks somewhere along the way.', 'indigo');
         return;
       }
       if (state.settings && state.settings.dailyRandomTheme && !st.custom) {
@@ -7944,6 +7941,12 @@
     let pendingDuplicatePrompt = null;
     let activeDuplicatePrompt = null;
     const backGestureState = { active: false, edge: 0, progress: 0 };
+    let addPageCloseTimer = 0;
+    let addPageCancelTimer = 0;
+    function clearAddPageTimers() {
+      if (addPageCloseTimer) { clearTimeout(addPageCloseTimer); addPageCloseTimer = 0; }
+      if (addPageCancelTimer) { clearTimeout(addPageCancelTimer); addPageCancelTimer = 0; }
+    }
 
     function resetAddPageTransform(el) {
       if (!el) return;
@@ -7956,11 +7959,13 @@
     }
 
     window.onBackGestureStart = function (swipeEdge) {
+      clearAddPageTimers();
       const open = MODAL_IDS.filter(isModalOpen);
       if (themedSelectOpen || !open.length || open[open.length - 1] !== 'modalAddGame') {
         backGestureState.active = false;
         return;
       }
+      hideTitleSuggestions();
       const el = document.getElementById('modalAddGame');
       if (!el || REDUCED_MOTION) return;
       backGestureState.active = true;
@@ -7998,7 +8003,8 @@
       el.style.transform = 'translate3d(0, 0, 0) scale(1)';
       el.style.borderRadius = '0px';
       el.style.opacity = '1';
-      setTimeout(() => resetAddPageTransform(el), 230);
+      if (addPageCancelTimer) clearTimeout(addPageCancelTimer);
+      addPageCancelTimer = setTimeout(() => { addPageCancelTimer = 0; resetAddPageTransform(el); }, 230);
     };
 
     function isModalOpen(id) {
@@ -8014,6 +8020,7 @@
       const wasOpen = isModalOpen(id);
       if (!wasOpen) modalReturnFocus = document.activeElement;
       if (id === 'modalAddGame') {
+        clearAddPageTimers();
         backGestureState.active = false;
         resetAddPageTransform(el);
         el.scrollTop = 0;
@@ -8037,6 +8044,7 @@
       if (!el || el.classList.contains('hidden')) return;
       let cancelCb = null;
       if (id === 'modalAddGame') {
+        clearAddPageTimers();
         hideTitleSuggestions();
         latestActiveScrapeId = ++scrapeRequestIdCounter;
         if (urlInputDebounceTimer) {
@@ -8079,7 +8087,7 @@
         el.style.transition = 'transform 165ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease';
         el.style.transform = `translate3d(${endTx}px, 0, 0) scale(0.88)`;
         el.style.opacity = '0';
-        setTimeout(finishClose, 165);
+        addPageCloseTimer = setTimeout(() => { addPageCloseTimer = 0; finishClose(); }, 165);
         return;
       }
       backGestureState.active = false;
@@ -8325,6 +8333,7 @@
       const name = document.getElementById('inputGameName').value.trim();
       return HubCore.findSameGame(Object.assign({}, info, { url, name: name || info.name }), state.games, {
         sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null,
+        findKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.find) ? KnownGames.find : null,
         includeArchived: true
       });
     }
@@ -8873,6 +8882,15 @@
       checkDailyRollovers({ silent: true });
       const game = state.games.find((g) => g.id === gameId);
       if (!game) return;
+      const effUrl = opts && typeof opts.effectiveUrl === 'string' ? cleanGameUrl(opts.effectiveUrl) : '';
+      if (effUrl && normalizeUrlKey(effUrl) !== normalizeUrlKey(game.url)) {
+        const prevUrl = game.url;
+        game.url = effUrl;
+        const alts = [prevUrl].concat(Array.isArray(game.altUrls) ? game.altUrls : [])
+          .filter((u) => u && normalizeUrlKey(u) !== normalizeUrlKey(effUrl));
+        game.altUrls = [...new Set(alts)].slice(0, 4);
+        saveState({ sync: false });
+      }
       const background = Boolean(opts && opts.background);
       const interrupted = Boolean(opts && opts.interrupted);
       const fromWebTab = Boolean(opts && opts.fromWebTab);
@@ -8941,6 +8959,11 @@
 
     window.handleBackPress = function () {
       if (themedSelectOpen) { themedSelectOpen.close(); return true; }
+      const tsMenu = document.getElementById('gameTitleSuggestions');
+      if (isModalOpen('modalAddGame') && tsMenu && !tsMenu.classList.contains('hidden')) {
+        hideTitleSuggestions();
+        return true;
+      }
       // The visible top layer first: an open modal, then the "Finished?" sheet, then hub search, then the tab.
       const open = MODAL_IDS.filter(isModalOpen);
       if (open.length) {
@@ -9011,7 +9034,11 @@
           const dupInBackup = HubCore.findSameGame(
             { url: norm.url },
             validatedGames,
-            { sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null, includeArchived: true }
+            {
+              sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null,
+              findKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.find) ? KnownGames.find : null,
+              includeArchived: true
+            }
           );
           if (dupInBackup && dupInBackup.sure) {
             if (importedLogs && norm.id && norm.id !== dupInBackup.game.id) {
@@ -9047,6 +9074,7 @@
           if (importedKeys.has(g.id) || importedKeys.has(normalizeUrlKey(g.url)) || importedKeys.has(HubCore.canonicalUrlKey(g.url))) return false;
           const hit = HubCore.findSameGame({ url: g.url }, validatedGames, {
             sameKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.sameGame) ? KnownGames.sameGame : null,
+            findKnownGame: (typeof KnownGames !== 'undefined' && KnownGames.find) ? KnownGames.find : null,
             includeArchived: true
           });
           return !(hit && hit.sure);
@@ -9598,6 +9626,7 @@
         try { window.AndroidBridge && window.AndroidBridge.chooseAutoBackupFolder && (autoBackupBusy = true, window.AndroidBridge.chooseAutoBackupFolder()); } catch (e) {}
       });
       onClick('btnAutoBackupNow', () => {
+        flushPendingSave();
         try { autoBackupBusy = true; window.AndroidBridge.runAutoBackupNow(); } catch (e) {}
       });
       onClick('btnAutoBackupOff', () => {
@@ -10269,6 +10298,8 @@
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && themedSelectOpen) { themedSelectOpen.close(); e.preventDefault(); return; }
+        const tsMenu = document.getElementById('gameTitleSuggestions');
+        if (e.key === 'Escape' && isModalOpen('modalAddGame') && tsMenu && !tsMenu.classList.contains('hidden')) { hideTitleSuggestions(); e.preventDefault(); return; }
         const openId = MODAL_IDS.find(isModalOpen);
         if (!openId) return;
         if (e.key === 'Escape') { closeModal(openId); e.preventDefault(); return; }
@@ -10309,6 +10340,7 @@
       });
 
       document.getElementById('btnAutoDetectMeta').addEventListener('click', () => {
+        userEditedModalFields.clear();
         triggerUrlScrape(document.getElementById('inputGameUrl').value, true, true);
       });
 

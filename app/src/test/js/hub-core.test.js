@@ -1386,3 +1386,169 @@ test('spreadsheet score audit: higher-is-better N/M grids, Globle, keycap digits
 
 
 
+
+test('audit Step 3: Coffee Golf, Hints 0/3, Quordle/Octordle keycaps, Quizle 10/10, Bandle 1/6, GeoGrid/PokeDoku/Thrice/SpellingBee/BracketCity/Squaredle, PBs & recap', () => {
+  // 1. Coffee Golf with 🟥 hole emoji and keycaps is NOT failed; strokes still parse.
+  const cgText = 'Coffee Golf - Dec 3\n12 Strokes - Top 10%\n🟦🟩🟨🟥🟪\n2️⃣2️⃣3️⃣2️⃣3️⃣';
+  assert.equal(core.isFailedShareResult(cgText), false);
+  assert.deepEqual(core.parseResultValue(cgText).label, '12 strokes');
+  assert.equal(core.isFailedShareResult('Daily Quordle 1389\n🟥🟥\n6️⃣4️⃣'), true);
+
+  // 2. Flawless 0/M hints or mistakes counters are NOT failed, preserving actual solve times.
+  const sudoku = 'Sudoku #42\n⏱️ 3:14\nHints: 0/3';
+  assert.equal(core.isFailedShareResult(sudoku), false);
+  assert.equal(core.parseScore(sudoku), null);
+  assert.deepEqual(core.parseResultValue(sudoku).label, '3:14');
+  assert.equal(core.isFailedShareResult('Connections #900\nMistakes: 0/4\n🟨🟨🟨🟨\n🟩🟩🟩🟩'), false);
+
+  // 3. Quordle / Octordle keycaps do not concatenate into 2-digit points and rank lower-is-better.
+  const q1 = core.parseResultValue('Daily Quordle 1389\n4️⃣5️⃣\n6️⃣7️⃣');
+  const q2 = core.parseResultValue('Daily Quordle 1390\n2️⃣3️⃣\n4️⃣5️⃣');
+  assert.equal(q1.kind, 'count');
+  assert.equal(q1.label, '22 guesses');
+  assert.ok(q2.rank < q1.rank, 'fewer total Quordle guesses rank better');
+
+  const oct = core.parseResultValue('Daily Octordle #1400\n5️⃣7️⃣\n8️⃣9️⃣\n🔟4️⃣\n3️⃣6️⃣\nScore: 52');
+  assert.equal(oct.kind, 'count');
+  assert.equal(oct.label, '52 guesses');
+  assert.ok(core.parseResultValue('Daily Octordle #1401\nScore: 44').rank < oct.rank);
+
+  // 4. Higher-is-better fractions vs Bandle/Framed 1/6 hole-in-one.
+  const q10 = core.parseResultValue('Quizle #50 10/10\n🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩');
+  const q9 = core.parseResultValue('Quizle #49 9/10\n🟩🟩🟩🟩🟩🟩🟩🟩🟩🟥');
+  assert.equal(q10.group, 'hi:10');
+  assert.ok(q10.rank < q9.rank, '10/10 quiz beats 9/10');
+  const b1 = core.parseResultValue('Bandle #800 1/6\n🟩⬜⬜⬜⬜⬜');
+  const b3 = core.parseResultValue('Bandle #801 3/6\n🟥🟥🟩⬜⬜⬜');
+  assert.equal(b1.group, 'g6');
+  assert.equal(b3.group, 'g6');
+  assert.ok(b1.rank < b3.rank, '1/6 hole-in-one beats 3/6');
+  assert.equal(core.parseResultValue('#waffle1390 5/5').group, 'hi:5');
+
+  // 5. PokeDoku uniqueness, GeoGrid rank/rarity, Thrice arrow points, Spelling Bee vs Letter Boxed, Bracket City, Squaredle, Top 100%.
+  const pd = core.parseResultValue('PokéDoku #400 9/9\nUniqueness: 312/900');
+  assert.equal(pd.group, 'hi:9');
+  assert.equal(pd.label, '9/9');
+
+  const gg = core.parseResultValue('GeoGrid #100\nScore: 8/9\nRank: 1,204 / 9,872');
+  assert.equal(gg.group, 'hi:9');
+  assert.equal(gg.label, '8/9');
+  const ggRar = core.parseResultValue('GeoGrid #100\nScore: 142.3');
+  const ggRarBetter = core.parseResultValue('GeoGrid #101\nScore: 98.5');
+  assert.equal(ggRar.unit, 'rarity');
+  assert.ok(ggRarBetter.rank < ggRar.rank);
+  const ggRankOnly = core.parseResultValue('GeoGrid #100\nRank: 1,204 / 9,872');
+  assert.equal(ggRankOnly.unit, 'rank');
+  assert.ok(core.parseResultValue('GeoGrid #101\nRank: 200 / 9,872').rank < ggRankOnly.rank);
+
+  const thrice = core.parseResultValue('Thrice #123: 2/15 -> 15 pts');
+  assert.equal(thrice.kind, 'points');
+  assert.equal(thrice.label, '15 pts');
+
+  const beeBoth = core.parseResultValue('Spelling Bee\nGenius · 184 pts · 31 words');
+  assert.equal(beeBoth.label, '184 pts');
+  const beeWords = core.parseResultValue('Spelling Bee\n31 words');
+  const beeMore = core.parseResultValue('Spelling Bee\n45 words');
+  assert.ok(beeMore.rank < beeWords.rank, 'more words beats fewer in Spelling Bee');
+  assert.ok(core.parseResultValue('Letter Boxed\nSolved in 2 words').rank < core.parseResultValue('Letter Boxed\nSolved in 4 words').rank);
+
+  assert.equal(core.parseResultValue('Bracket City — Wrong guesses: 2').label, '2 mistakes');
+  assert.equal(core.parseResultValue('Squaredle — Solved the 11/13 puzzle in 1:42').label, '1:42');
+  assert.equal(core.parseResultValue('TimeGuessr #900\nPinpoints: 42,100').label, '42,100 pts');
+  assert.equal(core.parseResultValue('Top 100%').label, 'top 100%');
+
+  // 6. Analytics: timeMs PBs in achievementMetrics, hi:M in learnScoreFormat & toughDays, Auto-marked missed in periodRecap, nonDaily in trackedDays.
+  const metrics = core.achievementMetrics(
+    [{ id: 'm', name: 'Mini', resetTime: '00:00', resetZone: 'utc' }],
+    [
+      { gameId: 'm', date: '2026-11-01', outcome: 'Completed', score: '', timeMs: 50000, loggedAt: 1000 },
+      { gameId: 'm', date: '2026-11-02', outcome: 'Completed', score: '', timeMs: 32000, loggedAt: 2000 }
+    ]
+  );
+  assert.equal(metrics.records, 1);
+
+  assert.deepEqual(
+    core.learnScoreFormat(['#waffle1 5/5', '#waffle2 4/5', '#waffle3 3/5'].map((s, i) => ({ score: s, loggedAt: i + 1 }))),
+    { kind: 'points', label: 'Most points' }
+  );
+
+  const ggTough = core.toughDays([9, 8, 9, 8, 2, 9, 8, 9].map((n, i) => ({
+    date: `2026-11-0${i + 1}`, outcome: 'Completed', score: `GeoGrid #${i} Score: ${n}/9`
+  })));
+  assert.deepEqual(ggTough.get('2026-11-05'), { label: '2/9', typical: '8.5/9' });
+
+  const recap = core.periodRecap([
+    { gameId: 'a', gameName: 'Wordle', date: '2026-11-10', outcome: 'Completed', score: 'Wordle 3/6' },
+    { gameId: 'b', gameName: 'Mini', date: '2026-11-10', outcome: 'Missed', score: 'Auto-marked missed (daily reset occurred before completion)' },
+    { gameId: 'b', gameName: 'Mini', date: '2026-11-11', outcome: 'Missed', score: 'Auto-marked missed (daily reset occurred before completion)' }
+  ], '2026-11-09', '2026-11-15');
+  assert.equal(recap.results, 1);
+  assert.equal(recap.winRate, 100);
+  assert.equal(recap.topGame.name, 'Wordle');
+
+  const sweepMetrics = core.achievementMetrics([
+    { id: 'd1', dayHistory: { '2026-11-01': 'completed' } },
+    { id: 'd2', dayHistory: { '2026-11-01': 'completed' } },
+    { id: 'd3', dayHistory: { '2026-11-01': 'completed' } },
+    { id: 'nd', nonDaily: true, dayHistory: { '2026-11-01': 'missed' } }
+  ], []);
+  assert.equal(sweepMetrics.sweeps, 1);
+  assert.equal(sweepMetrics.perfectDays, 1);
+});
+
+test('audit Step 4: duplicate detection handles f:M vs gM/hi:M, result-url brand/mode conflicts, contractions, and SEO tag clouds', () => {
+  const games = [
+    { id: 'w', name: 'Wordle', url: 'https://www.nytimes.com/games/wordle/index.html', maxTries: '6 guesses', totalPlayed: 30 },
+    { id: 'waf', name: 'Waffle', url: 'https://wafflegame.net/daily', maxTries: '15 swaps', totalPlayed: 20 }
+  ];
+  const logs = [
+    { gameId: 'w', gameName: 'Wordle', date: '2026-11-26', outcome: 'Completed', score: 'Wordle 1,622 X/6\n⬛⬛⬛⬛⬛\n⬛⬛⬛⬛⬛' },
+    { gameId: 'waf', gameName: 'Waffle', date: '2026-11-26', outcome: 'Completed', score: '#waffle1390 5/5\nwafflegame.net' }
+  ];
+
+  // f:6 (failed X/6) matches g6 (solved 3/6) for same game format/style.
+  const copyW = { id: 'new-w', name: 'Five Letters', url: 'https://fiveletters.example/' };
+  const hitFailedToSolved = core.findDuplicateByResult(
+    copyW,
+    'Wordle 1,623 3/6\n⬛🟩🟨⬛⬛\n🟩🟩🟩🟩🟩',
+    '2026-11-27',
+    [...games, copyW],
+    logs
+  );
+  assert.ok(hitFailedToSolved);
+  assert.equal(hitFailedToSolved.game.id, 'w');
+
+  // Deluxe Waffle on wafflegame.net does NOT result-url collide with Waffle.
+  const deluxe = { id: 'new-deluxe', name: 'Deluxe Waffle', url: 'https://wafflegame.net/deluxe' };
+  assert.equal(
+    core.findDuplicateByResult(deluxe, 'Deluxe Waffle #100 5/5\nwafflegame.net', '2026-11-27', [...games, deluxe], logs),
+    null
+  );
+
+  // Contractions ("couldn't ... today's") do not swallow the word in between as a quote when computing brandKey/skeleton.
+  const sigC = core.shareResultSignature("Clues #10\nI couldn't solve today's board\n🟩🟩🟩🟩");
+  assert.ok(!sigC.skeleton.includes('<quote>'), `contractions must not match as quote: ${sigC.skeleton}`);
+
+  // Multi-hashtag SEO tag cloud does not inject bogus hashtags (#wordle) into signature hashtags.
+  const sigSeo = core.shareResultSignature('Alpha #42 3/6\n🟩🟩🟩🟩🟩\n#wordle #daily #puzzle #wordgame');
+  assert.deepEqual(sigSeo.hashtags, []);
+  const seoGame = { id: 'new-alpha', name: 'Alpha', url: 'https://alpha.example/' };
+  assert.equal(
+    core.findDuplicateByResult(seoGame, 'Alpha #42 3/6\n🟩🟩🟩🟩🟩\n#wordle #daily #puzzle #wordgame', '2026-11-27', [...games, seoGame], logs),
+    null
+  );
+});
+
+test('audit Step 4b: findSameGame avoids hard-blocking distinct catalog entries with colliding names and expands GENERIC_NAME', () => {
+  const known = require(path.join(__dirname, '../../main/assets/known-games.js'));
+  const existing = [{ id: 'gg1', name: 'GeoGrid', url: 'https://www.geogridgame.com/' }];
+  const res = core.findSameGame(
+    { name: 'Geo Grid', url: 'https://geographygrid.com/' },
+    existing,
+    { sameKnownGame: known.sameGame, findKnownGame: known.find }
+  );
+  assert.ok(res);
+  assert.equal(res.sure, false);
+  assert.equal(core.gameNameKey('Sound'), '');
+  assert.equal(core.gameNameKey('Tango'), '');
+});
