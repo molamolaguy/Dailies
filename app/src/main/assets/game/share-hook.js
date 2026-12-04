@@ -944,7 +944,7 @@
     var lines = visibleLines(20000);
     if (isNonDailyModeScreen(lines)) return;
     var list = presses < MAX_PRESSES ? candidates() : [];
-    var finished = storageMarkedFinished || saysFinished(lines);
+    var finished = looksFinished(lines);
     if (list.length) {
       // Explicit result buttons ("Copy result", "Share score", "Copy dive") only exist on end screens,
       // even when the top heading scrolled out of view or the container isn't a modal (e.g. Krillion).
@@ -963,9 +963,10 @@
       }
     }
     // No Share / Copy button on screen. A finished game may keep it behind "See results" / "Stats"
-    // (1.8.3): press that once, then look again. Never during play: only on an end screen.
+    // (1.8.3): press that once, then look again. Never during play (e.g. a persistent footer countdown):
+    // require explicit end-screen wording, storage completion, or a visible end modal.
     if (!finished) return;
-    if (!openedResults && presses < MAX_PRESSES) {
+    if (!openedResults && presses < MAX_PRESSES && (storageMarkedFinished || saysFinished(lines) || hasVisibleEndModal())) {
       var opener = candidates(RESULTS_OPEN_RE);
       if (opener.length) {
         openedResults = true;
