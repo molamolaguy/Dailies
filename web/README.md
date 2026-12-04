@@ -19,8 +19,8 @@ After that, every merge to `main` that touches the hub or `web/` publishes it (w
 
 | | Web app |
 |---|---|
-| Hub, streaks, calendar, stats, recaps, bests, achievements, themes, gold | Same |
-| Playing a game | Opens in a new tab. Coming back to Dailies asks **Finished?** with Solved, Missed or **Paste** (reads the result you copied in the game; iPhone asks to allow Paste) |
+| Hub, streaks, calendar, stats, recaps, bests, achievements, Gold & Ruby | Same |
+| Playing a game | Opens in a new tab. Coming back to Dailies asks **Finished?** with Solved, Failed, Missed or **Paste** (reads the result you copied in the game; iPhone asks to allow Paste) |
 | Automatic result capture, Play all, ad blocking, dark game pages | Android only (they need the app's game player) |
 | Reset notifications and streak reminders | Not yet (web push needs a small server) |
 | Wallpaper colors, app icon choice, weekly automatic backup, update check, screenshot reading | Android only |

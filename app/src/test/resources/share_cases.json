@@ -1646,6 +1646,48 @@
       "name": "Krillion",
       "url": "https://krillion.io/",
       "strict": true
+    },
+    {
+      "text": "Absurdle 5/∞",
+      "name": "Absurdle",
+      "url": "https://qntm.org/absurdle",
+      "strict": true
+    },
+    {
+      "text": "Absurdle 5 / ∞",
+      "name": "Absurdle",
+      "url": "https://qntm.org/absurdle",
+      "strict": true
+    },
+    {
+      "text": "5/∞",
+      "name": "Absurdle",
+      "url": "https://qntm.org/absurdle",
+      "strict": false
+    },
+    {
+      "text": "5️⃣🔟",
+      "strict": true
+    },
+    {
+      "text": "5🔟",
+      "strict": false
+    },
+    {
+      "text": "Quordle #900\n5️⃣🔟",
+      "strict": true
+    },
+    {
+      "text": "example.com/wordle\nSolved 30 pts",
+      "name": "Wordle",
+      "url": "https://example.com/a/../wordle?x=1#y",
+      "strict": true
+    },
+    {
+      "text": "example.com/connections\nSolved 30 pts",
+      "name": "Wordle",
+      "url": "https://example.com/a/../wordle?x=1#y",
+      "strict": false
     }
   ]
 }

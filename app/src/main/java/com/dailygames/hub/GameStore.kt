@@ -140,15 +140,17 @@ class GameRepository(
      * without firing alerts. Used when device clock or time zone changes so suppressed travel resets
      * don't fire later when the hub opens.
      */
-    fun reanchorForward(nowMs: Long = clock()) = synchronized(ScheduleLock) {
+    fun reanchorForward(nowMs: Long = clock(), onlyLocalZones: Boolean = false) = synchronized(ScheduleLock) {
         val games = load()
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
             if (id.isEmpty()) continue
+            val resetZone = g.optString("resetZone", "local")
+            if (onlyLocalZones && resetZone.isNotBlank() && !resetZone.equals("local", ignoreCase = true)) continue
             val currentKey = GameStore.cycleKey(
                 g.optString("resetTime", "00:00"),
-                g.optString("resetZone", "local"),
+                resetZone,
                 nowMs,
                 localTimeZone
             )
@@ -175,7 +177,7 @@ class GameRepository(
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
-            if (id.isEmpty() || g.optBoolean("archived", false)) continue
+            if (id.isEmpty() || g.optBoolean("archived", false) || g.optBoolean("nonDaily", false)) continue
             val eligible = g.optBoolean("notifyEnabled", true) ||
                 (includeMutedPreload && GameStore.hasPreloadableUrl(g))
             if (!eligible) continue
@@ -228,8 +230,8 @@ object GameStore {
         }
     }
 
-    fun reanchorForward(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
-        repository(ctx).reanchorForward(nowMs)
+    fun reanchorForward(ctx: Context, nowMs: Long = System.currentTimeMillis(), onlyLocalZones: Boolean = false) {
+        repository(ctx).reanchorForward(nowMs, onlyLocalZones = onlyLocalZones)
     }
 
     fun lastNotifiedKey(ctx: Context, id: String): String? =
@@ -363,7 +365,7 @@ object GameStore {
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
-            if (id.isEmpty() || g.optBoolean("archived", false)) continue
+            if (id.isEmpty() || g.optBoolean("archived", false) || g.optBoolean("nonDaily", false)) continue
             val eligible = g.optBoolean("notifyEnabled", true) ||
                 (includeMutedPreload && hasPreloadableUrl(g))
             if (!eligible) continue
@@ -388,18 +390,37 @@ object GameStore {
     fun resolveZone(resetZone: String?, localTimeZone: TimeZone = TimeZone.getDefault()): TimeZone {
         val raw = resetZone?.trim().orEmpty()
         if (raw.isEmpty() || raw.equals("local", ignoreCase = true)) return localTimeZone
-        if (raw.lowercase(Locale.US) in UTC_ALIASES) return TimeZone.getTimeZone("UTC")
+        val lower = raw.lowercase(Locale.US)
+        if (lower in UTC_ALIASES) return TimeZone.getTimeZone("UTC")
+        LEGACY_ZONE_ALIASES[lower]?.let { return TimeZone.getTimeZone(it) }
         if (!raw.contains('/')) return localTimeZone
         val tz = TimeZone.getTimeZone(raw)
         // getTimeZone() silently returns GMT for ids it doesn't know.
         if (tz.id == raw) return tz
-        val canonicalId = AVAILABLE_ZONES_BY_LOWER[raw.lowercase(Locale.US)]
+        val canonicalId = AVAILABLE_ZONES_BY_LOWER[lower]
         return if (canonicalId != null) TimeZone.getTimeZone(canonicalId) else localTimeZone
     }
 
     private val AVAILABLE_ZONES_BY_LOWER: Map<String, String> by lazy {
         TimeZone.getAvailableIDs().associateBy { it.lowercase(Locale.US) }
     }
+
+    private val LEGACY_ZONE_ALIASES = mapOf(
+        "us/eastern" to "America/New_York",
+        "us/central" to "America/Chicago",
+        "us/mountain" to "America/Denver",
+        "us/pacific" to "America/Los_Angeles",
+        "us/alaska" to "America/Anchorage",
+        "us/hawaii" to "Pacific/Honolulu",
+        "est5edt" to "America/New_York",
+        "cst6cdt" to "America/Chicago",
+        "mst7mdt" to "America/Denver",
+        "pst8pdt" to "America/Los_Angeles",
+        "asia/calcutta" to "Asia/Kolkata",
+        "europe/kiev" to "Europe/Kyiv",
+        "america/buenos_aires" to "America/Argentina/Buenos_Aires",
+        "pacific/ponape" to "Pacific/Pohnpei"
+    )
 
     private val UTC_ALIASES = setOf("utc", "gmt", "z", "zulu", "etc/utc", "etc/gmt", "etc/uct", "uct", "etc/zulu", "universal", "etc/universal")
 

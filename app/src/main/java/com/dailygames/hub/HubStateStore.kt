@@ -131,19 +131,22 @@ class HubStateStore(
             // then atomically rename `tmp` directly over `file`.
             if (file.exists()) {
                 if (!file.isFile) return false
-                if (bakTmp.exists() && !bakTmp.delete()) return false
-                FileInputStream(file).use { input ->
-                    FileOutputStream(bakTmp).use { out ->
-                        input.copyTo(out)
-                        out.flush()
-                        out.fd.sync()
+                val existing = readFile(file)
+                if (existing != null && looksComplete(existing)) {
+                    if (bakTmp.exists() && !bakTmp.delete()) return false
+                    FileInputStream(file).use { input ->
+                        FileOutputStream(bakTmp).use { out ->
+                            input.copyTo(out)
+                            out.flush()
+                            out.fd.sync()
+                        }
                     }
+                    if (!replaceFile(bakTmp, bak)) {
+                        runCatching { bakTmp.delete() }
+                        return false
+                    }
+                    syncDirectory(dir)
                 }
-                if (!replaceFile(bakTmp, bak)) {
-                    runCatching { bakTmp.delete() }
-                    return false
-                }
-                syncDirectory(dir)
             }
             if (!replaceFile(tmp, file)) {
                 return false

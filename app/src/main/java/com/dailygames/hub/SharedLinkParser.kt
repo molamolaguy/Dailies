@@ -13,7 +13,7 @@ object SharedLinkParser {
     fun extractSharedUrl(action: String?, mimeType: String?, rawText: String?): String? {
         val baseMime = mimeType?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.US)
         if (action != "android.intent.action.SEND" || baseMime != "text/plain") return null
-        val text = rawText?.trim().orEmpty()
+        val text = rawText?.trimStart()?.take(32_768)?.trim().orEmpty()
         if (text.isEmpty()) return null
         val found = URL_REGEX.find(text)?.value ?: return text
         return trimUrlPunctuation(found)

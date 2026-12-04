@@ -270,3 +270,23 @@ test('failed status is preserved in normalizeGameObject, ranked between Complete
   assert.equal(H.streakAsOfDate(hist, '2026-11-27'), 1);
 });
 
+
+test('cleanGameUrl and cleanHttpUrl reject private/loopback/bogon IPs, localhost, and numeric hosts', () => {
+  for (const bad of [
+    'http://localhost:8080/game',
+    'https://sub.localhost/play',
+    'http://127.0.0.1/wordle',
+    'http://10.0.0.5/',
+    'http://172.16.0.1/',
+    'http://192.168.1.1/',
+    'http://169.254.169.254/latest',
+    'http://0.0.3.202/',
+    'http://970/',
+    'http://0x7f000001/',
+    'http://[::1]/'
+  ]) {
+    assert.equal(H.cleanGameUrl(bad), '', `cleanGameUrl should reject ${bad}`);
+    assert.equal(H.cleanHttpUrl(bad), '', `cleanHttpUrl should reject ${bad}`);
+  }
+  assert.equal(H.cleanGameUrl('nytimes.com/games/wordle'), 'https://nytimes.com/games/wordle');
+});

@@ -22,9 +22,10 @@
   var NONCE = '__DAILIES_NONCE__';
   var FIND_RESULTS = '__DAILIES_FIND__' === 'true';
   // Taken now, before the page's own scripts run, so they can't be swapped out to read the key.
+  var str = String;
   var post = Function.prototype.call.bind(channel.postMessage, channel);
   var stringify = JSON.stringify;
-  var quote = function (s) { return stringify(String(s)); };
+  var quote = function (s) { return stringify(str(s)); };
 
   var last = '';
   var sentAny = false;
@@ -70,14 +71,15 @@
   } catch (e) {}
   var ALLOW_NON_DAILY = '__DAILIES_NON_DAILY__' === 'true';
   var BARE_URL_RE = /^https?:\/\/\S+$/i;
-  var GRID_PAIR_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)\uFE0F?[ ]?(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)/u;
-  var PLAUSIBLE_GLYPH_RE = /[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u2B50]|[0-9]\uFE0F?\u20E3/u;
-  var PLAUSIBLE_SCORE_RE = /#[ \t\u00A0]*[0-9]|(^|[^0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}([^0-9/]|$)|(^|[^0-9:/])[0-9]{1,2}:[0-5][0-9]|\b[0-9][0-9,.]*[ \t\u00A0]*(guesses?|tries|attempts?|mistakes?|pts|points?|km|m|meters?|metres?|ft|feet|moves?|swaps?|strokes?|shots?|steps?|words?|clues?|hints?|%|xp|depth)\b|\b(solved|completed|finished|beat|scored|score|combo|rank|i got to|i reached)\b|\(perfect\)/i;
+  var GRID_PAIR_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)\uFE0F?[ ]?(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)/u;
+  var PLAUSIBLE_GLYPH_RE = /[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u2B50]|[0-9]\uFE0F?\u20E3/u;
+  var PLAUSIBLE_SCORE_RE = /#[ \t\u00A0]*[0-9]|(^|[^0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*(?:[0-9]{1,2}|\u221E)([^0-9/]|$)|(^|[^0-9:/])[0-9]{1,2}:[0-5][0-9]|\b[0-9][0-9,.]*[ \t\u00A0]*(guesses?|tries|attempts?|mistakes?|pts|points?|km|m|meters?|metres?|ft|feet|moves?|swaps?|strokes?|shots?|steps?|words?|clues?|hints?|%|xp|depth)\b|\b(solved|completed|finished|beat|scored|score|combo|rank|i got to|i reached)\b|\(perfect\)/i;
   var NON_DAILY_TEXT_RE = /(^|[^a-z0-9_/.-])(unlimited|practice|replay|unranked|free[ \t\u00A0]+play|training[ \t\u00A0]+mode|custom[ \t\u00A0]+(puzzle|game|grid)|archive)([^a-z0-9_/.-]|$)/i;
   var INFINITY_TEXT_RE = /(?:^|[ \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\n|$)/;
+  var INFINITY_FRACTION_RE = /(^|[^0-9/.])(?:[0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*\u221E(?![0-9/])/gi;
   function hasDisallowedNonDailyMarker(t) {
     if (ALLOW_NON_DAILY) return false;
-    return INFINITY_TEXT_RE.test(t) || NON_DAILY_TEXT_RE.test(t);
+    return INFINITY_TEXT_RE.test(String(t || '').replace(INFINITY_FRACTION_RE, '$1')) || NON_DAILY_TEXT_RE.test(t);
   }
   function looksPlausibleShare(t) {
     var trimmed = t.trim();
@@ -87,12 +89,15 @@
   }
   function send(via, text) {
     try {
-      var t = text == null ? '' : String(text);
+      var t = text == null ? '' : str(text);
       if (!t.trim() || t === last) return;
       last = t;
       var wasProbing = probing;
       var plausible = looksPlausibleShare(t);
-      if (plausible) sentAny = true;
+      if (plausible) {
+        sentAny = true;
+        if (typeof clearScanTimers === 'function') clearScanTimers();
+      }
       post('{"via":' + quote(wasProbing ? 'probe' : via) + ',"n":' + quote(NONCE) + ',"text":' + quote(t.slice(0, 8000)) + '}');
       // Keep probing alive briefly so chained microtasks (e.g. writeText().then(() => navigator.share())) stay suppressed.
       if (wasProbing && plausible) {
@@ -152,7 +157,33 @@
     Document.prototype.execCommand = mask(function execCommand(cmd) {
       var isCopy = false;
       var wasProbing = probing;
-      try { isCopy = String(cmd).toLowerCase() === 'copy'; if (isCopy) send('execCommand', selectedText()); } catch (e) {}
+      try {
+        isCopy = str(cmd).toLowerCase() === 'copy';
+        if (isCopy) {
+          var sel = selectedText();
+          if (sel) send('execCommand', sel);
+          if (wasProbing) {
+            try {
+              var captured = '';
+              var fakeClipboard = {
+                setData: function (type, data) {
+                  if (!type || /text/i.test(str(type))) captured = str(data == null ? '' : data);
+                }
+              };
+              var copyEv = null;
+              try { copyEv = new ClipboardEvent('copy', { bubbles: true, cancelable: true }); } catch (e2) {}
+              if (!copyEv) {
+                copyEv = document.createEvent('Event');
+                copyEv.initEvent('copy', true, true);
+              }
+              try { Object.defineProperty(copyEv, 'clipboardData', { value: fakeClipboard, configurable: true }); } catch (e3) {}
+              var target = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : (document.body || document);
+              target.dispatchEvent(copyEv);
+              if (captured) send('copyEvent', captured);
+            } catch (e4) {}
+          }
+        }
+      } catch (e) {}
       if (wasProbing && isCopy) return true;
       return origExec.apply(this, arguments);
     }, origExec);
@@ -322,6 +353,16 @@
   var lastInputAt = 0;
   var timers = [];
   var mutationTimers = [];
+  var storageTimers = [];
+  var mutationReschedules = 0;
+  function clearScanTimers() {
+    timers.forEach(clearTimeout);
+    timers = [];
+    mutationTimers.forEach(clearTimeout);
+    mutationTimers = [];
+    storageTimers.forEach(clearTimeout);
+    storageTimers = [];
+  }
 
   // Observe localStorage / sessionStorage transitions to finished/won/gameOver states after a move,
   // giving a reliable completion signal even on <canvas>/WebGL games or custom-worded end screens.
@@ -346,11 +387,11 @@
         var res = origSetItem.apply(this, arguments);
         if (active) {
           try {
-            var vStr = String(value == null ? '' : value);
-            if (countDoneTokens(vStr) > countDoneTokens(oldVal == null ? '' : String(oldVal))) {
+            var vStr = str(value == null ? '' : value);
+            if (countDoneTokens(vStr) > countDoneTokens(oldVal == null ? '' : str(oldVal))) {
               storageMarkedFinished = true;
-              mutationTimers.forEach(clearTimeout);
-              mutationTimers = [
+              storageTimers.forEach(clearTimeout);
+              storageTimers = [
                 setTimeout(scan, 900),
                 setTimeout(scan, 2600),
                 setTimeout(scan, 6500)
@@ -680,9 +721,14 @@
     }
     try {
       var statCell = document.querySelector('[data-cy="today\'s-guesses"]');
-      if (statCell && TODAY_STAT_VALUE_RE.test(String(statCell.textContent || '').trim())) {
-        var cs = window.getComputedStyle(statCell);
-        if (cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05) return true;
+      if (statCell && TODAY_STAT_VALUE_RE.test(str(statCell.textContent || '').trim())) {
+        var cur = statCell;
+        for (var d = 0; cur && cur.nodeType === 1 && d < 5; d++) {
+          var cs = window.getComputedStyle(cur);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) <= 0.05) return false;
+          cur = cur.parentElement;
+        }
+        return true;
       }
     } catch (e) {}
     return false;
@@ -847,7 +893,13 @@
       send('probe', pre);
     }
   }
+  var lastSynthEl = null;
+  var lastSynthAt = 0;
   function dispatchTouchClick(el) {
+    var synthNow = Date.now();
+    if (el === lastSynthEl && synthNow - lastSynthAt < 500) return;
+    lastSynthEl = el;
+    lastSynthAt = synthNow;
     try {
       var r = el.getBoundingClientRect();
       var cx = r.left + r.width / 2;
@@ -888,10 +940,11 @@
   function scan() {
     // Stop once a result went out (found, or shared by the player) or after a few presses.
     if (sentAny || document.hidden) return;
+    mutationReschedules = 0;
     var lines = visibleLines(20000);
     if (isNonDailyModeScreen(lines)) return;
     var list = presses < MAX_PRESSES ? candidates() : [];
-    var finished = looksFinished(lines);
+    var finished = storageMarkedFinished || saysFinished(lines);
     if (list.length) {
       // Explicit result buttons ("Copy result", "Share score", "Copy dive") only exist on end screens,
       // even when the top heading scrolled out of view or the container isn't a modal (e.g. Krillion).
@@ -1037,6 +1090,8 @@
         }
       }
       if (!relevant) return;
+      if (mutationTimers.length > 0 && mutationReschedules >= 3) return;
+      if (mutationTimers.length > 0) mutationReschedules += 1;
       lastMutationScheduleAt = now;
       mutationTimers.forEach(clearTimeout);
       mutationTimers = [

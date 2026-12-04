@@ -57,5 +57,19 @@ class ShareResultDetectorTest {
         assertFalse(ShareResultDetector.mentionsGameExplicitly(otherGameClip, "Wordle", "https://nytimes.com/games/wordle"))
         assertTrue(ShareResultDetector.mentionsGameExplicitly(otherGameClip, "Connections", "https://nytimes.com/games/connections"))
     }
+
+    @Test
+    fun normalizesDotSegmentsAndQueriesInPaths_andDetectsConfiguredNonDaily() {
+        assertTrue(ShareResultDetector.configuredGameAllowsNonDaily("Absurdle \u221E", "https://qntm.org/absurdle"))
+        assertTrue(ShareResultDetector.configuredGameAllowsNonDaily("Unlimited Wordle", "https://example.com"))
+        assertFalse(ShareResultDetector.configuredGameAllowsNonDaily("Wordle", "https://nytimes.com/games/wordle"))
+        assertTrue(
+            ShareResultDetector.mentionsGameExplicitly(
+                "Solved it on https://example.com/games/puzzle/",
+                "Unknown",
+                "https://example.com/v1/../games/puzzle/?utm_source=test#top"
+            )
+        )
+    }
 }
 

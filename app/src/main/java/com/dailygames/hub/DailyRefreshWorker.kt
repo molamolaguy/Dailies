@@ -35,7 +35,7 @@ class DailyRefreshProcessor(
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
-            if (id.isEmpty()) continue
+            if (id.isEmpty() || g.optBoolean("archived", false) || g.optBoolean("nonDaily", false)) continue
 
             val resetTime = g.optString("resetTime", "00:00")
             val resetZone = g.optString("resetZone", "local")
@@ -165,9 +165,9 @@ class DailyRefreshWorker(
          * Re-anchors forward and re-arms schedules after a device clock or time zone change without
          * firing alerts for the travel/clock shift.
          */
-        fun rescheduleAfterClockOrZoneChange(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
+        fun rescheduleAfterClockOrZoneChange(ctx: Context, nowMs: Long = System.currentTimeMillis(), onlyLocalZones: Boolean = false) {
             synchronized(REFRESH_LOCK) {
-                GameStore.reanchorForward(ctx, nowMs)
+                GameStore.reanchorForward(ctx, nowMs, onlyLocalZones = onlyLocalZones)
                 scheduleNextResetLocked(ctx, nowMs)
             }
         }

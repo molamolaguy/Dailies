@@ -29,8 +29,9 @@
 
   // ---- Playing a game in another tab, then coming back ----
   function returned(p) {
-    writePending(null);
     const away = Date.now() - Number(p.openedAt || 0);
+    if (!p.left && away < MIN_AWAY_MS) return;
+    writePending(null);
     if (!(away >= MIN_AWAY_MS) || away > MAX_AWAY_MS) return;
     const report = () => {
       // Do not report raw wall-clock tab-away time as active playTime (user may leave tab open for hours);
@@ -66,7 +67,7 @@
   document.addEventListener('visibilitychange', handleReturnCheck);
   window.addEventListener('focus', () => {
     const p = readPending();
-    if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= 1500)) returned(p);
+    if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= MIN_AWAY_MS)) returned(p);
   });
   window.addEventListener('pageshow', () => {
     const p = readPending();
@@ -80,6 +81,28 @@
   const atStart = readPending();
   if (atStart && atStart.left) returned(atStart);
   else if (atStart) writePending(null);
+
+  // Keep PWA browser chrome theme-color aligned with the selected theme & light/dark/AMOLED mode.
+  function syncThemeColorMeta() {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) return;
+    const cs = getComputedStyle(document.documentElement);
+    const bg = cs.getPropertyValue('--md-surface').trim() || cs.getPropertyValue('--md-background').trim();
+    if (bg) meta.setAttribute('content', bg);
+  }
+  try {
+    let tcRaf = 0;
+    const scheduleSync = () => {
+      if (tcRaf) return;
+      tcRaf = requestAnimationFrame(() => { tcRaf = 0; syncThemeColorMeta(); });
+    };
+    new MutationObserver(scheduleSync).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme', 'data-amoled', 'data-m4-seed', 'data-gold', 'data-ruby']
+    });
+    window.addEventListener('DOMContentLoaded', scheduleSync, { once: true });
+    window.addEventListener('load', scheduleSync, { once: true });
+  } catch (e) {}
 
   // ---- Offline + keeping the data ----
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {

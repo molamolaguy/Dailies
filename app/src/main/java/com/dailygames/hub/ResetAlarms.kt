@@ -108,8 +108,9 @@ class ScheduleChangeReceiver : BroadcastReceiver() {
                     }
                     Mode.RESCHEDULE_ONLY -> {
                         // Clock / zone changes: don't notify, re-anchor forward to current cycle so
-                        // suppressed travel resets don't fire later, and arm the next reset.
-                        DailyRefreshWorker.rescheduleAfterClockOrZoneChange(app)
+                        // suppressed travel resets don't fire later (only local-zone on timezone changes).
+                        val onlyLocal = intent.action == Intent.ACTION_TIMEZONE_CHANGED
+                        DailyRefreshWorker.rescheduleAfterClockOrZoneChange(app, onlyLocalZones = onlyLocal)
                     }
                 }
             } finally {

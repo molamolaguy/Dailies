@@ -14,7 +14,7 @@ REPO_NAME="${REPO_NAME:-Dailies}"
 DESCRIPTION="One home for every daily web puzzle: reset alerts, streaks, auto-logged results and an ad-blocking game player for Android."
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${VERSION:-$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$ROOT/app/build.gradle.kts" | head -1)}"
-[ -n "$VERSION" ] || VERSION="1.12.0"
+[ -n "$VERSION" ] || VERSION="1.12.1"
 APK="${1:-$ROOT/../Dailies-$VERSION.apk}"
 SIGNING_DIR="${2:-}"
 
@@ -44,7 +44,7 @@ if [ -z "$(git config user.email || true)" ]; then
   git config user.email "$ID+$LOGIN@users.noreply.github.com"
 fi
 for f in local.properties '*.jks' '*.keystore' signing.properties; do
-  if git ls-files --error-unmatch $f >/dev/null 2>&1; then die "$f is tracked by git; remove it before publishing."; fi
+  if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then die "$f is tracked by git; remove it before publishing."; fi
 done
 git add -A
 if ! git diff --cached --quiet; then
@@ -64,7 +64,7 @@ gh repo edit "$LOGIN/$REPO_NAME" --add-topic android --add-topic daily-games --a
 
 say "4/5  Signing secrets for automatic releases (optional)"
 if [ -n "$SIGNING_DIR" ] && [ -f "$SIGNING_DIR/dailies-release.jks" ] && [ -f "$SIGNING_DIR/signing.properties" ]; then
-  prop() { grep "^$1=" "$SIGNING_DIR/signing.properties" | cut -d= -f2-; }
+  prop() { grep "^$1=" "$SIGNING_DIR/signing.properties" | head -1 | cut -d= -f2- | tr -d '\r'; }
   base64 < "$SIGNING_DIR/dailies-release.jks" | tr -d '\n' | gh secret set RELEASE_KEYSTORE_BASE64 -R "$LOGIN/$REPO_NAME"
   prop release.storePassword | gh secret set RELEASE_STORE_PASSWORD -R "$LOGIN/$REPO_NAME"
   prop release.keyAlias      | gh secret set RELEASE_KEY_ALIAS -R "$LOGIN/$REPO_NAME"
@@ -76,11 +76,13 @@ fi
 
 say "5/5  Publishing release v$VERSION with the APK"
 cp "$APK" "${TMPDIR:-/tmp}/Dailies-$VERSION.apk"
+NOTES_FILE="${TMPDIR:-/tmp}/dailies-notes-$VERSION.md"
+if [ -f RELEASE_NOTES.md ]; then awk '/^---$/{exit} {print}' RELEASE_NOTES.md > "$NOTES_FILE"; else : > "$NOTES_FILE"; fi
 if gh release view "v$VERSION" -R "$LOGIN/$REPO_NAME" >/dev/null 2>&1; then
   gh release upload "v$VERSION" "${TMPDIR:-/tmp}/Dailies-$VERSION.apk" --clobber -R "$LOGIN/$REPO_NAME"
 else
   gh release create "v$VERSION" "${TMPDIR:-/tmp}/Dailies-$VERSION.apk" -R "$LOGIN/$REPO_NAME" \
-    --title "Dailies $VERSION" --notes-file RELEASE_NOTES.md --latest
+    --title "Dailies $VERSION" --notes-file "$NOTES_FILE" --latest
 fi
 
 say "Done!"

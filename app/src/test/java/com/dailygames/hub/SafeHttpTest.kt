@@ -85,6 +85,10 @@ class SafeHttpTest {
         assertFalse(SafeHttp.isPublicAddress(addr("192.88.99.1")))
         assertFalse(SafeHttp.isPublicAddress(addr("64:ff9b:1::1")))
         assertFalse(SafeHttp.isPublicAddress(addr("::ffff:127.0.0.1")))
+        // SIIT IPv4-translated ::ffff:0:a.b.c.d
+        assertFalse(SafeHttp.isPublicAddress(InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0, 0, 127, 0, 0, 1))))
+        assertFalse(SafeHttp.isPublicAddress(InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0, 0, -64, -88, 1, 1))))
+        assertTrue(SafeHttp.isPublicAddress(InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0, 0, 8, 8, 8, 8))))
 
         val prevPrivate = SafeHttp.allowPrivateHostsForTests
         SafeHttp.allowPrivateHostsForTests = false
@@ -110,6 +114,8 @@ class SafeHttpTest {
             createContext("/target") { ex ->
                 seenDestHeaders += ex.requestHeaders.getFirst("Cookie")
                 seenDestHeaders += ex.requestHeaders.getFirst("Authorization")
+                ex.responseHeaders.add("Cache-Control", "no-store")
+                ex.responseHeaders.add("Cache-Control", "must-revalidate")
                 val body = "ok".toByteArray()
                 ex.sendResponseHeaders(200, body.size.toLong())
                 ex.responseBody.use { it.write(body) }
@@ -146,6 +152,8 @@ class SafeHttpTest {
             )
             assertNotNull(r)
             assertEquals("ok", String(r!!.body))
+            val cc = r.headers["cache-control"].orEmpty()
+            assertTrue(cc.contains("no-store") && cc.contains("must-revalidate") && cc.contains(", "))
             assertEquals(listOf<String?>(null, null), seenDestHeaders)
 
             val r304 = SafeHttp.get("http://127.0.0.1:${src.address.port}/not-modified", maxBytes = 1000)

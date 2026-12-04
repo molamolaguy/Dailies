@@ -112,7 +112,7 @@ object SafeHttp {
                     }
                 }
                 val hdrs = HashMap<String, String>()
-                conn.headerFields?.forEach { (k, v) -> if (k != null && !v.isNullOrEmpty()) hdrs[k.lowercase(Locale.US)] = v[0] }
+                conn.headerFields?.forEach { (k, v) -> if (k != null && !v.isNullOrEmpty()) hdrs[k.lowercase(Locale.US)] = v.joinToString(", ") }
                 // A body cut off at maxBytes isn't the whole file.
                 if (out.size() >= maxBytes) hdrs["x-dailies-truncated"] = "1"
                 return Response(code, current, conn.contentType, out.toByteArray(), hdrs, allPermanent)
@@ -182,16 +182,20 @@ object SafeHttp {
 
     /** Opens a direct connection to [u]; with [pinned] addresses, only to those checked addresses. */
     private fun open(u: URL, pinned: List<InetAddress>?, timeoutMs: Int): HttpURLConnection {
-        if (pinned == null) return u.openConnection() as HttpURLConnection
+        if (pinned == null) {
+            if (!allowPrivateHostsForTests) throw IOException("Refused unpinned direct connection")
+            return u.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        }
         // Prefer IPv4: some networks advertise IPv6 that doesn't actually route.
-        val addr = pinned.firstOrNull { it is Inet4Address } ?: pinned.first()
+        val candidates = pinned.sortedBy { if (it is Inet4Address) 0 else 1 }
         if (u.protocol.equals("https", ignoreCase = true)) {
             // Connect the TCP socket directly to the validated pinned IP before wrapping with TLS
             // so DNS cannot rebind between resolvePublic() and HttpsURLConnection.connect().
             return (u.openConnection(Proxy.NO_PROXY) as HttpsURLConnection).apply {
-                sslSocketFactory = PublicOnlySocketFactory(sslSocketFactory, addr, u.host, timeoutMs)
+                sslSocketFactory = PublicOnlySocketFactory(sslSocketFactory, candidates, u.host, timeoutMs)
             }
         }
+        val addr = candidates.first()
         val conn = pinnedHttpUrl(u, addr).openConnection(Proxy.NO_PROXY) as HttpURLConnection
         conn.setRequestProperty("Host", if (u.port == -1 || u.port == u.defaultPort) u.host else "${u.host}:${u.port}")
         return conn
@@ -203,16 +207,18 @@ object SafeHttp {
         return URL(u.protocol, literal, u.port, u.file)
     }
 
-    /** Delegating TLS socket factory that pins TCP connections to [pinned] (for [originalHost]) and refuses non-public sockets. */
+    /** Delegating TLS socket factory that pins TCP connections to [candidates] (for [originalHost]) and refuses non-public sockets. */
     private class PublicOnlySocketFactory(
         private val delegate: SSLSocketFactory,
-        private val pinned: InetAddress,
+        private val candidates: List<InetAddress>,
         private val originalHost: String,
         private val timeoutMs: Int
     ) : SSLSocketFactory() {
+        private val allowed = candidates.toSet()
+
         private fun checked(s: Socket): Socket {
             val a = s.inetAddress
-            if (a == null || a != pinned || !isPublicAddress(a)) {
+            if (a == null || a !in allowed || !isPublicAddress(a)) {
                 runCatching { s.close() }
                 throw IOException("Refused connection to an unpinned or non-public address")
             }
@@ -227,25 +233,32 @@ object SafeHttp {
                     val params = sock.sslParameters
                     if (params.serverNames.isNullOrEmpty()) {
                         params.serverNames = listOf(javax.net.ssl.SNIHostName(host))
-                        sock.sslParameters = params
                     }
+                    if (params.endpointIdentificationAlgorithm.isNullOrEmpty()) {
+                        params.endpointIdentificationAlgorithm = "HTTPS"
+                    }
+                    sock.sslParameters = params
                 }
             }
             return sock
         }
 
         private fun connectPinned(port: Int, localAddr: InetAddress? = null, localPort: Int = 0): Socket {
-            if (!isPublicAddress(pinned)) throw IOException("Refused connection to a non-public address")
-            val raw = Socket()
-            try {
-                if (localAddr != null) raw.bind(InetSocketAddress(localAddr, localPort))
-                raw.connect(InetSocketAddress(pinned, port), timeoutMs.coerceAtLeast(1))
-                return withSni(delegate.createSocket(raw, originalHost, port, true), originalHost)
-            } catch (e: Throwable) {
-                runCatching { raw.close() }
-                if (e is IOException) throw e
-                throw IOException(e)
+            var lastErr: Throwable? = null
+            for (cand in candidates) {
+                if (!isPublicAddress(cand)) continue
+                val raw = Socket()
+                try {
+                    if (localAddr != null) raw.bind(InetSocketAddress(localAddr, localPort))
+                    raw.connect(InetSocketAddress(cand, port), timeoutMs.coerceAtLeast(1))
+                    return withSni(delegate.createSocket(raw, originalHost, port, true), originalHost)
+                } catch (e: Throwable) {
+                    runCatching { raw.close() }
+                    lastErr = e
+                }
             }
+            if (lastErr is IOException) throw lastErr
+            throw IOException(lastErr ?: IOException("No reachable public addresses"))
         }
 
         override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
@@ -259,11 +272,11 @@ object SafeHttp {
         override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
             connectPinned(port, localHost, localPort)
         override fun createSocket(host: InetAddress?, port: Int): Socket {
-            if (host == null || host != pinned || !isPublicAddress(host)) throw IOException("Refused connection to an unpinned or non-public address")
+            if (host == null || host !in allowed || !isPublicAddress(host)) throw IOException("Refused connection to an unpinned or non-public address")
             return connectPinned(port)
         }
         override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket {
-            if (address == null || address != pinned || !isPublicAddress(address)) throw IOException("Refused connection to an unpinned or non-public address")
+            if (address == null || address !in allowed || !isPublicAddress(address)) throw IOException("Refused connection to an unpinned or non-public address")
             return connectPinned(port, localAddress, localPort)
         }
     }
@@ -306,8 +319,8 @@ object SafeHttp {
             fun embedded(from: Int) = isPublicAddress(InetAddress.getByAddress(b.copyOfRange(from, from + 4)))
             // IPv4-mapped ::ffff:a.b.c.d and the deprecated IPv4-compatible ::a.b.c.d
             if ((0 until 10).all { u[it] == 0 } && ((u[10] == 0xff && u[11] == 0xff) || (u[10] == 0 && u[11] == 0))) return embedded(12)
-            // Explicit check for IPv4-mapped ::ffff:0:0/96 (bytes 0..9=0, 10..11=ff) in case Inet6Address wrapper wasn't unwrapped
-            if ((0 until 10).all { u[it] == 0 } && u[10] == 0xff && u[11] == 0xff) return embedded(12)
+            // SIIT IPv4-translated ::ffff:0:a.b.c.d (RFC 2765)
+            if ((0 until 8).all { u[it] == 0 } && u[8] == 0xff && u[9] == 0xff && u[10] == 0 && u[11] == 0) return embedded(12)
             // NAT64 well-known prefix 64:ff9b::a.b.c.d
             if (u[0] == 0x00 && u[1] == 0x64 && u[2] == 0xff && u[3] == 0x9b && (4 until 12).all { u[it] == 0 }) return embedded(12)
             // NAT64 local-use prefix 64:ff9b:1::/48

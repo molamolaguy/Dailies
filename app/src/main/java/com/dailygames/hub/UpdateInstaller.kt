@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Downloads the latest release's APK from GitHub and hands it to Android's package installer, which
@@ -23,6 +24,7 @@ object UpdateInstaller {
     const val ACTION_STATUS = "com.dailygames.hub.UPDATE_INSTALL_STATUS"
     private const val MAX_APK_BYTES = 80L * 1024 * 1024
     private val ALLOWED_HOSTS = setOf("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+    private val downloadInFlight = AtomicBoolean(false)
 
     sealed class Result {
         data class Ready(val file: File) : Result()
@@ -48,26 +50,35 @@ object UpdateInstaller {
 
     /** Fetches and checks the latest APK; [progress] gets 0-100 (or -1 when the size is unknown). */
     fun download(ctx: Context, progress: (Int) -> Unit): Result {
-        val release = UpdateCheck.latestRelease() ?: return Result.Failed("Couldn't reach GitHub. Try again later.")
-        val current = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-        if (!UpdateCheck.isNewer(release.optString("tag_name"), current)) return Result.Failed("You're already on the latest version.")
-        val (url, size) = UpdateCheck.apkAsset(release) ?: return Result.Failed("This release has no APK to install.")
-        if (size > MAX_APK_BYTES) return Result.Failed("The update is too large to download.")
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "Dailies-update.apk")
-        val err = fetch(url, file, size, progress)
-        if (err != null) { file.delete(); return Result.Failed(err) }
-        val problem = verify(ctx, file)
-        if (problem != null) { file.delete(); return Result.Failed(problem) }
-        return Result.Ready(file)
+        if (!downloadInFlight.compareAndSet(false, true)) {
+            return Result.Failed("An update download is already in progress.")
+        }
+        try {
+            val release = UpdateCheck.latestRelease() ?: return Result.Failed("Couldn't reach GitHub. Try again later.")
+            val current = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+            if (!UpdateCheck.isNewer(release.optString("tag_name"), current)) return Result.Failed("You're already on the latest version.")
+            val (url, size) = UpdateCheck.apkAsset(release) ?: return Result.Failed("This release has no APK to install.")
+            if (size > MAX_APK_BYTES) return Result.Failed("The update is too large to download.")
+            val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, "Dailies-update.apk")
+            val err = fetch(url, file, size, progress)
+            if (err != null) { file.delete(); return Result.Failed(err) }
+            val problem = verify(ctx, file)
+            if (problem != null) { file.delete(); return Result.Failed(problem) }
+            return Result.Ready(file)
+        } finally {
+            downloadInFlight.set(false)
+        }
     }
 
     private fun fetch(start: String, out: File, expected: Long, progress: (Int) -> Unit): String? {
         var current = start
         repeat(6) {
             val u = runCatching { URL(current) }.getOrNull() ?: return "Bad download link."
-            if (u.protocol != "https" || !isAllowedHost(u.host)) return "The download was redirected somewhere unexpected."
+            if (u.protocol != "https" || !isAllowedHost(u.host) || !SafeHttp.isAllowedForScrape(u.toString())) {
+                return "The download was redirected somewhere unexpected."
+            }
             val conn = (u.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
@@ -244,12 +255,16 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 } else {
                     @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
-                confirm?.let {
-                    if (!HubActivity.launchUpdateConfirm(it)) {
-                        val started = runCatching { context.startActivity(Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-                        if (!started || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            UpdateInstaller.postConfirmNotification(context, it)
-                        }
+                if (confirm == null) {
+                    HubActivity.reportUpdateStatus("error", -1, "The update confirmation couldn't be opened.")
+                    return
+                }
+                if (!HubActivity.launchUpdateConfirm(confirm)) {
+                    val started = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                    } else false
+                    if (!started && !UpdateInstaller.postConfirmNotification(context, confirm)) {
+                        HubActivity.reportUpdateStatus("error", -1, "Allow notifications or keep Dailies open to finish installing the update.")
                     }
                 }
             }
