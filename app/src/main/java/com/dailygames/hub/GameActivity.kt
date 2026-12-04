@@ -1808,8 +1808,8 @@ class GameActivity : ComponentActivity() {
         resumedAt = SystemClock.elapsedRealtime()
         activeFilter = WeakReference(this)
         if (gameId.isNotEmpty()) {
-            val loggedNow = GameStore.isCompletedWithLoggedResult(this, gameId)
-            if (loggedNow != currentGameLoggedResult) {
+            val loggedNow = GameStore.completedWithLoggedResultOrNull(this, gameId)
+            if (loggedNow != null && loggedNow != currentGameLoggedResult) {
                 currentGameLoggedResult = loggedNow
                 logPill?.visibility = if (loggedNow) View.GONE else View.VISIBLE
                 syncShareHookRegistration()
