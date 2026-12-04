@@ -95,18 +95,23 @@ class HubActivity : ComponentActivity() {
         if (!web || !SafeHttp.isAllowedForScrape(url)) return null
         val done = java.util.concurrent.CountDownLatch(1)
         var renderedJson: JSONObject? = null
-        runOnUiThread {
-            if (isFinishing || isDestroyed || !::scaffoldRoot.isInitialized) {
-                done.countDown()
-                return@runOnUiThread
+        var completed = false
+        try {
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !::scaffoldRoot.isInitialized) {
+                    done.countDown()
+                    return@runOnUiThread
+                }
+                val renderer = pageRenderer ?: PageRenderer(scaffoldRoot).also { pageRenderer = it }
+                renderer.render(url, timeoutMs) { json ->
+                    renderedJson = json
+                    done.countDown()
+                }
             }
-            val renderer = pageRenderer ?: PageRenderer(scaffoldRoot).also { pageRenderer = it }
-            renderer.render(url, timeoutMs) { json ->
-                renderedJson = json
-                done.countDown()
-            }
+            completed = runCatching { done.await(timeoutMs + 2_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        } finally {
+            if (!completed) runOnUiThread { pageRenderer?.cancel() }
         }
-        runCatching { done.await(timeoutMs + 2_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
         renderedJson?.let { runCatching { GameHealth.cacheRenderedIcon(it, faviconCache) } }
         renderedJson
     }
@@ -123,6 +128,7 @@ class HubActivity : ComponentActivity() {
         val elapsedMs = data.getLongExtra(GameActivity.EXTRA_ELAPSED_MS, 0L)
         val openedAt = data.getLongExtra(GameActivity.EXTRA_OPENED_AT, 0L)
         val shareText = data.getStringExtra(GameActivity.EXTRA_SHARE_TEXT).orEmpty()
+        val effectiveUrl = data.getStringExtra(GameActivity.EXTRA_EFFECTIVE_URL).orEmpty()
         // Games switched away from inside the player first, then the one it closed on.
         data.getStringExtra(GameActivity.EXTRA_EARLIER)?.let { earlier ->
             val arr = runCatching { JSONArray(earlier) }.getOrNull()
@@ -131,7 +137,7 @@ class HubActivity : ComponentActivity() {
         // A result the player confirmed (read off the end screen) skips the hub's strict check (1.8.3).
         val confirmed = data.getBooleanExtra(GameActivity.EXTRA_SHARE_CONFIRMED, false)
         if (id.isNotBlank()) {
-            runJs("window.onReturnFromGame(${jsQuote(id)}, $openLog, $elapsedMs, ${jsQuote(shareText)}, $openedAt, { confirmed: $confirmed })")
+            runJs("window.onReturnFromGame(${jsQuote(id)}, $openLog, $elapsedMs, ${jsQuote(shareText)}, $openedAt, { confirmed: $confirmed, effectiveUrl: ${jsQuote(effectiveUrl)} })")
         }
     }
 
@@ -367,7 +373,12 @@ class HubActivity : ComponentActivity() {
                  */
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                     val url = request?.url ?: return null
-                    if (url.host != FaviconCache.INTERCEPT_HOST) return null
+                    val scheme = url.scheme?.lowercase(Locale.US)
+                    if (url.host != FaviconCache.INTERCEPT_HOST) {
+                        return if (scheme == "http" || scheme == "https") {
+                            WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        } else null
+                    }
                     val src = url.getQueryParameter("src").orEmpty()
                     val icon = faviconCache.load(src)
                         ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -647,8 +658,11 @@ class HubActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         stateStore.flushAsync()
-        // Swap the launcher icon only once the user has left the app (home, recents, another app).
-        if (!isChangingConfigurations && !coveredByOwnScreen) AppIcon.apply(applicationContext)
+        // Swap the launcher icon off the main thread once the user has left the app.
+        if (!isChangingConfigurations && !coveredByOwnScreen) {
+            val appCtx = applicationContext
+            Thread { runCatching { AppIcon.apply(appCtx) } }.start()
+        }
     }
 
     override fun onPause() {
@@ -669,6 +683,7 @@ class HubActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        coveredByOwnScreen = false
         current = java.lang.ref.WeakReference(this)
         if (::webView.isInitialized) {
             webView.onResume()
@@ -697,7 +712,7 @@ class HubActivity : ComponentActivity() {
         }
         runJs(
             "window.onReturnFromGame(${jsQuote(snap.gameId)}, ${snap.openLog}, ${snap.elapsedMs}, " +
-                "${jsQuote(snap.shareText)}, ${snap.openedAt}, { confirmed: ${snap.shareConfirmed}, interrupted: $interruptedByIntent })"
+                "${jsQuote(snap.shareText)}, ${snap.openedAt}, { confirmed: ${snap.shareConfirmed}, interrupted: $interruptedByIntent, effectiveUrl: ${jsQuote(snap.effectiveUrl)} })"
         )
     }
 
@@ -825,10 +840,13 @@ class HubActivity : ComponentActivity() {
         gamePrewarmer = null
         if (faviconCacheDelegate.isInitialized()) faviconCache.shutdown()
         scrapeExecutor.shutdownNow()
-        stateStore.close()
         if (::webView.isInitialized) {
             (webView.parent as? ViewGroup)?.removeView(webView)
             webView.destroy()
+        }
+        if (::stateStore.isInitialized) {
+            stateStore.flush()
+            stateStore.close()
         }
         super.onDestroy()
     }
@@ -841,7 +859,10 @@ class HubActivity : ComponentActivity() {
 
         // If a notification tap or external intent popped GameActivity via CLEAR_TOP without
         // delivering onActivityResult, recover the interrupted session first.
-        consumeInterruptedGameSession(interruptedByIntent = true)
+        val isInterrupt = !intent.getStringExtra(Notifier.EXTRA_GAME_ID).isNullOrBlank() ||
+            intent.action == Intent.ACTION_SEND ||
+            (intent.action == Intent.ACTION_VIEW && intent.data != null)
+        consumeInterruptedGameSession(interruptedByIntent = isInterrupt)
 
         val gameId = intent.getStringExtra(Notifier.EXTRA_GAME_ID)
         // HubActivity is exported (launcher + share target): only our own notifications, which carry
@@ -1288,8 +1309,9 @@ class HubActivity : ComponentActivity() {
                 val asked = runCatching {
                     if (isFinishing || isDestroyed) return@runCatching false
                     if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(this@HubActivity)) return@runCatching false
+                    val appLabel = getString(R.string.app_name)
                     val shortcut = androidx.core.content.pm.ShortcutInfoCompat.Builder(this@HubActivity, "dailies-custom-icon")
-                        .setShortLabel("Dailies")
+                        .setShortLabel(appLabel)
                         .setIcon(androidx.core.graphics.drawable.IconCompat.createWithAdaptiveBitmap(bmp))
                         .setIntent(Intent(Intent.ACTION_MAIN).setClass(this@HubActivity, HubActivity::class.java))
                         .build()

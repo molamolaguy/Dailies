@@ -231,4 +231,33 @@ class BackgroundFixesTest {
         assertNull(SafeHttp.resolvePublic("router.local"))
         assertEquals(1, SafeHttp.resolvePublic("8.8.8.8")?.size)
     }
+
+    @Test
+    fun processorSkipsArchivedAndNonDaily_andTimezoneReanchorOnlyTouchesLocal() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val storage = InMemoryGameStorage()
+        val repo = GameRepository(storage, { ms("2026-03-14T12:00:00Z") }, utc)
+        repo.sync(
+            """
+            [
+              {"id":"loc","name":"Local Game","resetTime":"00:00","resetZone":"local","notifyEnabled":true},
+              {"id":"utc","name":"UTC Game","resetTime":"00:00","resetZone":"utc","notifyEnabled":true},
+              {"id":"ny","name":"NY Game","resetTime":"00:00","resetZone":"America/New_York","notifyEnabled":true},
+              {"id":"arch","name":"Archived","resetTime":"00:00","resetZone":"utc","notifyEnabled":true,"archived":true},
+              {"id":"nond","name":"Infinite","resetTime":"00:00","resetZone":"utc","notifyEnabled":true,"nonDaily":true}
+            ]
+            """.trimIndent()
+        )
+        repo.reanchorForward(ms("2026-03-15T06:00:00Z"), onlyLocalZones = true)
+        assertEquals("2026-03-15", repo.lastNotifiedKey("loc"))
+        assertEquals("2026-03-14", repo.lastNotifiedKey("utc"))
+        assertEquals("2026-03-14", repo.lastNotifiedKey("ny"))
+
+        val rec = Recorder()
+        DailyRefreshProcessor(repo, rec, utc).processRefresh(ms("2026-03-15T06:00:00Z"))
+        assertEquals(listOf("utc", "ny"), rec.posted)
+
+        assertEquals(TimeZone.getTimeZone("America/New_York").id, GameStore.resolveZone("US/Eastern", utc).id)
+        assertEquals(TimeZone.getTimeZone("America/New_York").id, GameStore.resolveZone("EST5EDT", utc).id)
+    }
 }

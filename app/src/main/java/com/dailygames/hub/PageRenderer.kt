@@ -76,7 +76,22 @@ class PageRenderer(private val host: ViewGroup) {
                 wv.evaluateJavascript(EXTRACT_JS) { raw ->
                     // evaluateJavascript hands back the returned string JSON-encoded.
                     val json = runCatching { JSONObject(JSONArray("[$raw]").getString(0)) }.getOrNull()
-                    finish(json?.takeIf { it.length() > 0 })
+                    val candidateUrl = json?.optString("url")?.takeIf { it.isNotBlank() } ?: wv.url
+                    val uri = runCatching { android.net.Uri.parse(candidateUrl.orEmpty()) }.getOrNull()
+                    val scheme = uri?.scheme?.lowercase(Locale.US)
+                    val hostKey = uri?.host?.trim('[', ']')?.lowercase(Locale.US)?.trimEnd('.').orEmpty()
+                    if (scheme != "http" && scheme != "https") {
+                        finish(null)
+                        return@evaluateJavascript
+                    }
+                    if (hostCache[hostKey] == true) {
+                        finish(json?.takeIf { it.length() > 0 })
+                    } else {
+                        Thread {
+                            val ok = isAllowedUrl(candidateUrl, uri?.host)
+                            main.post { finish(if (ok) json?.takeIf { it.length() > 0 } else null) }
+                        }.start()
+                    }
                 }
             }.onFailure { finish(null) }
         }

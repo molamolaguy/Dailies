@@ -1,6 +1,5 @@
-// Ruby app icon (Crystalline Prism): the Dailies star as a faceted pigeon-blood ruby with 4 broad crystal
-// planes, a central diamond table, a crisp prism rim, crimson under-glow, and luminous white glints for the
-// mark and sparks.
+// Ruby app icon (Cabochon Garnet): smooth 3-stop pigeon-blood ruby gradient with a soft
+// upper-left cabochon luster, clean specular rim, velvet backdrop, and crisp star & sparkles.
 // Run from the repo root: node design/icons/ruby-icon.js (uses Playwright if installed, or system Chromium via CDP).
 // `node design/icons/ruby-icon.js preview <dir>` writes preview-ruby.png only.
 const fs = require('fs');
@@ -25,36 +24,25 @@ const BUILDER = String.raw`function rubyIconSvg(o) {
       const lin = (n, x1, y1, x2, y2, list) => '<linearGradient id="' + id + n + '" gradientUnits="userSpaceOnUse" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '">' + stops(list) + '</linearGradient>';
       const defs = '<defs>'
         + '<radialGradient id="' + id + 'bg" cx="54" cy="54" r="46" gradientUnits="userSpaceOnUse">'
-        + stops([[0, '#400612'], [0.55, '#170307'], [1, '#080305']]) + '</radialGradient>'
-        // Crystalline Prism: 4 broad geometric crystal planes + center diamond table.
-        + lin('p1', 28, 28, 54, 54, [[0, '#FF4766'], [1, '#BD0B2C']])
-        + lin('p2', 80, 28, 54, 54, [[0, '#B00725'], [1, '#6E0215']])
-        + lin('p3', 28, 80, 54, 54, [[0, '#7D0318'], [1, '#C90E2F']])
-        + lin('p4', 80, 80, 54, 54, [[0, '#47010D'], [0.6, '#96051F'], [1, '#EB1C3F']])
-        + lin('rim', 28, 28, 80, 80, [[0, '#FFFFFF', 0.95], [0.5, '#FF5C77', 0.35], [1, '#300009', 0.95]])
-        + '<clipPath id="' + id + 'k"><path d="' + flower + '"/></clipPath>'
-        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="2"/></filter>'
-        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="3.4"/></filter>'
-        + '<filter id="' + id + 'sg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="0.8"/></filter>'
+        + stops([[0, '#21060D'], [0.55, '#100307'], [1, '#070204']]) + '</radialGradient>'
+        + lin('g', 30, 26, 78, 82, [[0, '#FF5E7E'], [0.52, '#D90D34'], [1, '#7D031B']])
+        + '<radialGradient id="' + id + 'lu" cx="40" cy="36" r="28" gradientUnits="userSpaceOnUse">'
+        + stops([[0, '#FFAEC0', 0.26], [1, '#FF5E7E', 0]]) + '</radialGradient>'
+        + lin('rim', 28, 28, 80, 80, [[0, '#FFFFFF', 0.72], [0.5, '#FF758F', 0.2], [1, '#4A0210', 0.55]])
+        + '<filter id="' + id + 'sh" x="-25%" y="-25%" width="150%" height="150%"><feGaussianBlur stdDeviation="1.6"/></filter>'
+        + '<filter id="' + id + 'gl" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur stdDeviation="2.6"/></filter>'
         + (o.clip ? '<clipPath id="' + id + 'c">' + o.clip + '</clipPath>' : '')
         + '</defs>';
       const t = sc(k);
       const bg = o.bg ? '<rect width="108" height="108" fill="url(#' + id + 'bg)"/>' : '';
       const fg = o.star
         ? '<g transform="' + t + '">'
-          + '<path d="' + flower + '" fill="#FF2247" fill-opacity="0.42" transform="translate(0 1.5)" filter="url(#' + id + 'gl)"/>'
-          + '<path d="' + flower + '" fill="#000" fill-opacity="0.75" transform="translate(0.8 2.6)" filter="url(#' + id + 'sh)"/>'
-          + '<g clip-path="url(#' + id + 'k)">'
-          + '<polygon points="0,0 54,0 54,54 0,54" fill="url(#' + id + 'p1)"/>'
-          + '<polygon points="54,0 108,0 108,54 54,54" fill="url(#' + id + 'p2)"/>'
-          + '<polygon points="0,54 54,54 54,108 0,108" fill="url(#' + id + 'p3)"/>'
-          + '<polygon points="54,54 108,54 108,108 54,108" fill="url(#' + id + 'p4)"/>'
-          + '<polygon points="54,34 74,54 54,74 34,54" fill="#B50928" fill-opacity="0.45" stroke="#FFE0E6" stroke-opacity="0.32" stroke-width="0.6"/>'
-          + '<line x1="24" y1="54" x2="84" y2="54" stroke="#FFD6DE" stroke-opacity="0.18" stroke-width="0.5"/>'
-          + '<line x1="54" y1="24" x2="54" y2="84" stroke="#FFD6DE" stroke-opacity="0.18" stroke-width="0.5"/></g>'
-          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.95" stroke-linejoin="round"/>'
-          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFFFF" fill-opacity="0.65" filter="url(#' + id + 'sg)"/>'
-          + '<path d="' + mark + ' ' + sparks + '" fill="#FFFFFF"/></g>'
+          + '<path d="' + flower + '" fill="#FF244D" fill-opacity="0.22" transform="translate(0 1)" filter="url(#' + id + 'gl)"/>'
+          + '<path d="' + flower + '" fill="#000" fill-opacity="0.48" transform="translate(0 1.8)" filter="url(#' + id + 'sh)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'g)"/>'
+          + '<path d="' + flower + '" fill="url(#' + id + 'lu)"/>'
+          + '<path d="' + flower + '" fill="none" stroke="url(#' + id + 'rim)" stroke-width="0.6" stroke-linejoin="round"/>'
+          + '<path d="' + mark + ' ' + sparks + '" fill="#FFF7F9"/></g>'
         : '';
       return '<svg xmlns="http://www.w3.org/2000/svg" width="' + o.size + '" height="' + o.size + '" viewBox="' + (o.viewBox || '0 0 108 108') + '">'
         + defs + (o.clip ? '<g clip-path="url(#' + id + 'c)">' + bg + fg + '</g>' : bg + fg) + '</svg>';

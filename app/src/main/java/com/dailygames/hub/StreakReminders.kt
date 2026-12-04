@@ -315,16 +315,19 @@ object StreakReminders {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val due = planner.due(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
         val stillOpen = planner.openDue(games, nowMs, leadMs)
+        var minAtMs = 0L
         if (due.isNotEmpty()) {
             val inShade = activeReminderItems(ctx).orEmpty()
             val merged = mergeShadeItems(inShade, due, stillOpen).ifEmpty { due }
             if (post(ctx, planner.message(merged, leadMs), merged)) {
                 prefs.edit(commit = true) { due.forEach { putString(REMINDED_PREFIX + it.id, it.cycleKey) } }
+            } else {
+                minAtMs = nowMs + 15 * 60_000L
             }
         } else {
             reconcileActiveReminder(ctx, planner, stillOpen, leadMs)
         }
-        scheduleLocked(ctx, games, nowMs, leadMs)
+        scheduleLocked(ctx, games, nowMs, leadMs, minAtMs)
     }
 
     /** Re-plans after the games list or the setting changes. Updates or clears an active shade reminder. */
@@ -357,15 +360,35 @@ object StreakReminders {
         }
     }
 
-    private fun scheduleLocked(ctx: Context, games: JSONArray, nowMs: Long, leadMs: Long) {
+    private fun canPostNotifications(ctx: Context): Boolean {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return !ReminderChannel.isBlocked(ctx)
+    }
+
+    private fun scheduleLocked(
+        ctx: Context,
+        games: JSONArray,
+        nowMs: Long,
+        leadMs: Long,
+        minAtMs: Long = 0L
+    ) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        if (!canPostNotifications(ctx)) {
+            runCatching { am.cancel(pendingIntent(ctx)) }
+            return
+        }
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val at = StreakReminderPlanner().nextCheck(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
         if (at == null) { runCatching { am.cancel(pendingIntent(ctx)) }; return }
+        val targetAt = if (minAtMs > 0L) maxOf(at, minAtMs) else at
         // A reminder minutes late is fine, so an inexact alarm is enough when exact ones aren't allowed.
         runCatching {
-            if (ResetAlarms.canScheduleExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent(ctx))
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent(ctx))
+            if (ResetAlarms.canScheduleExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
         }
     }
 
@@ -375,12 +398,8 @@ object StreakReminders {
         items: List<StreakReminderPlanner.Candidate>,
         silent: Boolean = false
     ): Boolean {
+        if (!canPostNotifications(ctx)) return false
         val nm = NotificationManagerCompat.from(ctx)
-        if (!nm.areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return false
-        if (ReminderChannel.isBlocked(ctx)) return false
         Notifier.ensureChannel(ctx)
         val launch = Intent(ctx, HubActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
         val pending = PendingIntent.getActivity(ctx, NOTIFICATION_ID, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -397,7 +416,12 @@ object StreakReminders {
             .addExtras(android.os.Bundle().apply { putString(EXTRA_REMINDER_ITEMS, encodeItems(items)) })
             .let { Notifier.withAppIcon(ctx, it) }
             .build()
-        return runCatching { nm.notify(NOTIFICATION_ID, n); true }.getOrDefault(false)
+        return try {
+            nm.notify(NOTIFICATION_ID, n)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     private fun pendingIntent(ctx: Context): PendingIntent = PendingIntent.getBroadcast(

@@ -29,10 +29,13 @@ jobs:
       - name: Builder tests
         run: python3 tools/test_build_adblock.py
       - name: Android ad-block unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest --tests com.dailygames.hub.AdBlockEngineTest --tests com.dailygames.hub.CosmeticFiltersTest
+        run: |
+          for i in 1 2 3 4 5 6; do ./gradlew --no-daemon --version > /dev/null && break; echo "Gradle download failed, retrying in $((i * 20))s"; sleep $((i * 20)); done
+          ./gradlew --no-daemon testDebugUnitTest --tests com.dailygames.hub.AdBlockEngineTest --tests com.dailygames.hub.CosmeticFiltersTest
       - name: Open a pull request
         uses: peter-evans/create-pull-request@v7
         with:
+          token: ${{ secrets.AUTOMATION_PAT || github.token }}
           branch: automation/adblock-lists
           delete-branch: true
           commit-message: Update the bundled ad-block lists

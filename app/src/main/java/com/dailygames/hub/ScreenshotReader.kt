@@ -70,8 +70,22 @@ object ScreenshotReader {
 
     private fun decodeSampledAndOriented(ctx: Context, uri: Uri): Pair<Bitmap?, Int> {
         val cr = ctx.contentResolver
+        val maxBytes = 32 * 1024 * 1024
+        val bytes = cr.openInputStream(uri)?.use { stream ->
+            val buf = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream()
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                if (out.size() + n > maxBytes) return null to 0
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: return null to 0
+        if (bytes.isEmpty()) return null to 0
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null to 0
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null to 0
 
         var inSampleSize = 1
@@ -81,7 +95,7 @@ object ScreenshotReader {
         }
 
         val rotationDegrees = runCatching {
-            cr.openInputStream(uri)?.use { stream ->
+            java.io.ByteArrayInputStream(bytes).use { stream ->
                 val exif = ExifInterface(stream)
                 when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                     ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> 90
@@ -89,14 +103,14 @@ object ScreenshotReader {
                     ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> 270
                     else -> 0
                 }
-            } ?: 0
+            }
         }.getOrDefault(0)
 
         val decodeOpts = BitmapFactory.Options().apply {
             this.inSampleSize = inSampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
         return bitmap to rotationDegrees
     }
 
