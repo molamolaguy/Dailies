@@ -341,6 +341,7 @@
   // Only in the game's own page (or a frame of the same site), never in an ad frame.
   try {
     if (window.top !== window) {
+      if (!location.hostname || location.href === 'about:blank') return;
       var topHost = window.top.location.hostname; // throws for another site's frame
       if (!topHost) return;
     }
@@ -366,7 +367,7 @@
 
   // Observe localStorage / sessionStorage transitions to finished/won/gameOver states after a move,
   // giving a reliable completion signal even on <canvas>/WebGL games or custom-worded end screens.
-  var STORAGE_DONE_RE = /"(gameStatus|status|state|phase)"\s*:\s*"(win|won|lost|lose|fail|failed|complete|completed|solved|finished|done|ended|gameover|game_over)"|"(done|completed|isComplete|isCompleted|isFinished|finished|solved|isSolved|gameOver|isGameOver|hasWon|won)"\s*:\s*true\b/gi;
+  var STORAGE_DONE_RE = /"(gameStatus|status|state|phase)"\s*:\s*"(win|won|lost|lose|fail|failed|complete|completed|solved|finished|done|ended|gameover|game_over)"|"(done|completed|isComplete|isCompleted|isFinished|finished|solved|isSolved|gameOver|isGameOver|hasWon|won)"\s*:\s*true\b|"emojiGuesses"\s*:\s*"[^"\s]|"lastWinPuzzleDate"\s*:\s*"[0-9]{4}-[0-9]{2}-[0-9]{2}"/gi;
   function countDoneTokens(s) {
     if (!s || s.length > 200000) return 0;
     STORAGE_DONE_RE.lastIndex = 0;
@@ -504,7 +505,21 @@
   }
   // Visible UI lines currently on screen (plus scrollable content inside an active end-screen sheet),
   // excluding hidden elements, closed <details>, FAQ/SEO/rules prose, and off-screen below-the-fold text.
-  function visibleLines(limit) {
+  var ACTIVE_TAB_CLASS_RE = /(^|[^a-z0-9_-])(active|selected|current|is-active|on)([^a-z0-9_-]|$)/i;
+  function isUnselectedActionControl(el) {
+    var tag = el.tagName;
+    var role = (el.getAttribute && el.getAttribute('role')) || '';
+    if (tag !== 'BUTTON' && tag !== 'A' && role !== 'button' && role !== 'link' && role !== 'menuitem') return false;
+    if (el.getAttribute) {
+      if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true') return false;
+      var cur = el.getAttribute('aria-current');
+      if (cur && cur !== 'false') return false;
+    }
+    var cls = el.className && typeof el.className === 'string' ? el.className : '';
+    if (cls && ACTIVE_TAB_CLASS_RE.test(cls)) return false;
+    return true;
+  }
+  function visibleLines(limit, skipActionControls) {
     var lines = [];
     var totalChars = 0;
     var viewH = window.innerHeight || 0;
@@ -523,6 +538,7 @@
               if (p.nodeType !== 1) continue;
               var tag = p.tagName;
               if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'TEMPLATE' || tag === 'NOSCRIPT' || tag === 'SVG') return NodeFilter.FILTER_REJECT;
+              if (skipActionControls && isUnselectedActionControl(p)) return NodeFilter.FILTER_REJECT;
               if (tag === 'DETAILS' && (!p.open || !modal)) return NodeFilter.FILTER_REJECT;
               if (p.hasAttribute && (p.hasAttribute('hidden') || p.hasAttribute('inert') || p.getAttribute('aria-hidden') === 'true')) return NodeFilter.FILTER_REJECT;
               if (!modal && PROSE_BLOCK_RE.test(classAndId(p))) return NodeFilter.FILTER_REJECT;
@@ -702,11 +718,25 @@
     }
     return out;
   }
+  var NON_DAILY_PATH_RE = /(?:^|\/)(?:practice|unlimited|free[-_]?play|training[-_]?mode)(?:\/|$)/i;
+  var NON_DAILY_SENTENCE_RE = /\byou are playing (?:a |an )?(?:practice|unlimited|free[- ]?play|training|custom)\b/i;
   function isNonDailyModeScreen(lines) {
     if (ALLOW_NON_DAILY) return false;
+    try {
+      if (NON_DAILY_PATH_RE.test(location.pathname || '')) return true;
+    } catch (e) {}
+    var hasCandidate = false;
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i];
-      if (l.length <= 40 && NON_DAILY_HEADING_RE.test(l)) return true;
+      if (l.length <= 80 && NON_DAILY_SENTENCE_RE.test(l)) return true;
+      if (l.length <= 40 && NON_DAILY_HEADING_RE.test(l)) hasCandidate = true;
+    }
+    if (!hasCandidate) return false;
+    // Re-check without unselected CTA buttons/links (e.g. Globle's `<button>Practice</button>` next to `<button>Share</button>`).
+    var headingLines = visibleLines(8000, true);
+    for (var j = 0; j < headingLines.length; j++) {
+      var hl = headingLines[j];
+      if (hl.length <= 40 && NON_DAILY_HEADING_RE.test(hl)) return true;
     }
     return false;
   }
@@ -999,7 +1029,42 @@
 
   // A game that's already finished shows its end screen soon after loading (Globle lazy-loads its
   // globe + /answer and opens Stats ~4–8s after initial load, then fades in over 500ms).
+  var lastSpaPath = '';
+  try { lastSpaPath = location.pathname + location.search; } catch (e) {}
   function onReady() { loadedAt = Date.now(); schedule([1800, 3500, 5500, 8200, 11500]); }
+  function onSpaRouteCheck() {
+    if (sentAny) return;
+    try {
+      var cur = location.pathname + location.search;
+      if (cur === lastSpaPath) return;
+      lastSpaPath = cur;
+    } catch (e) { return; }
+    openedResults = false;
+    presses = 0;
+    onReady();
+  }
+  try {
+    var hp = window.History && window.History.prototype;
+    if (hp) {
+      if (typeof hp.pushState === 'function') {
+        var origPush = hp.pushState;
+        hp.pushState = mask(function pushState() {
+          var r = origPush.apply(this, arguments);
+          onSpaRouteCheck();
+          return r;
+        }, origPush);
+      }
+      if (typeof hp.replaceState === 'function') {
+        var origReplace = hp.replaceState;
+        hp.replaceState = mask(function replaceState() {
+          var r = origReplace.apply(this, arguments);
+          onSpaRouteCheck();
+          return r;
+        }, origReplace);
+      }
+    }
+    window.addEventListener('popstate', onSpaRouteCheck);
+  } catch (e) {}
   if (document.readyState === 'complete') onReady(); else window.addEventListener('load', onReady);
   // After each move: end screens may animate in quickly or after a 30–45s finish sequence (Farflung).
   function onInput() {

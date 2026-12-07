@@ -97,7 +97,7 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
 - **Completion calendar**:
   - Pick a game, swipe the calendar or use ‹ › to change month, and **Today** to jump back.
   - Tap a day to see its result (outcome, time, play time, streak and the result text) with **Copy** and **Edit**.
-  - The tiles show **Current** and **Plays** (with **Best streak** in Score stats and Recaps).
+  - The tiles show **Current** and **Plays** (combining missed and failed counts under `×`, with **Best streak** in Score stats and Recaps).
   - **Score stats** below them: win rate, the average score, play times and personal bests. Scores are read as guesses ("3/6"), game times ("1:42", "1m 05s"), points ("2,450 pts", "4,250m", or a line that's just a number, like Krillion's "60") or counts ("45 guesses"); each game is compared in the kind it uses most.
 - **Weekly & monthly recaps**: swipe between weeks or months to compare puzzles solved, win rate, best streak, best game and puzzling time.
 - **Score history**:
@@ -105,8 +105,8 @@ new puzzle is out, opens games in a built-in ad-blocking player, and keeps your 
   - Search every result (all words must match the result text, game name or date; matches are highlighted), and filter by game (the dropdown) and by **All / Completed / Failed / Missed**.
   - Tap an entry to expand the text the game shared, and **Copy result** to copy it with its line breaks and emoji.
   - When results span multiple pages, a pager appears: tap ‹ › or swipe on the list (it follows your finger, like the calendar).
-  - Logging the same day again replaces that day's entry. Once today is logged as done, the card's ✓ is hidden; use **Edit entry** in the game's settings (⚙). Stats are recalculated from the history, so they go down as well as up.
-- **Achievements**: always-open section below Score History with 19 two-tier monochrome badges and 5 secret badges, unlocking the Gold and Ruby icons and themes.
+  - Logging the same day again replaces that day's entry. Once today is logged as done, the card's ✓ is hidden (and completed cards with a logged result show a **Today's result** dropdown right on the Daily Hub); use **Edit entry** in the game's settings (⚙). Stats are recalculated from the history, so they go down as well as up.
+- **Achievements**: tap **View achievements** below Score History to open the full-screen Achievements page (with Android predictive back) featuring 19 two-tier monochrome badges and 5 secret badges, unlocking the Gold and Ruby icons and themes.
 
 ### Tab 3: Settings
 Settings is a list of collapsible sections that open in place, one at a time, and close when you leave Settings:
@@ -125,7 +125,7 @@ Settings is a list of collapsible sections that open in place, one at a time, an
 - **Data & Backup**:
   - **Save Backup (.json)**, **Import Backup (.json or .txt)**, **Weekly Automatic Backup** (SAF folder, newest 5 kept), **Export (.csv)**, **Share game list / QR code** (Android), **Recent changes** (undo log up to 300 entries / 60 days), **Trash** (up to 100 items / 30 days), **Check links**, **Refresh icons**, and **Storage** manager
 - **Archived Games**: restore or permanently delete archived games
-- **About**: version, opt-in **Check for Updates** (GitHub releases API + verified in-app APK install), **What's new**, and **Report a problem** (with local error and crash logs)
+- **About**: version, background GitHub update checks on app open plus opt-in hourly background **Check for Updates** phone notifications (GitHub releases API + verified in-app APK install), **What's new**, and **Report a problem** (with local error and crash logs)
 
 ### Undo
 - Auto-logged results, quick actions, manual logs and backup imports show a toast with an **Undo** button (20 seconds; 10 minutes for deleted-game restore toasts).
@@ -210,7 +210,7 @@ Settings is a list of collapsible sections that open in place, one at a time, an
   - the games you open;
   - the page of a link you add, to read its details (`WebsiteScraper` / `PageRenderer`);
   - game icons, fetched through `SafeHttp` / Google's favicon service and cached locally in `FaviconCache`;
-  - optional **Check for Updates** requests to GitHub's releases API (`UpdateCheck`) and APK downloads from GitHub Releases (`UpdateInstaller`), only when enabled or triggered by you;
+  - anonymous **update checks** to GitHub's public releases API (`UpdateCheck`, on app open and optionally every hour when **Check for Updates** is enabled) and APK downloads from GitHub Releases (`UpdateInstaller`, only when triggered by you);
   - optional **weekly game-page rechecks** (`GameRecheck`, off by default, unmetered network) and **new-cycle asset preloading** (`PageCache`, unmetered network) for games you added;
   - **on-device screenshot OCR** (`ScreenshotReader`) uses Google Play services ML Kit Text Recognition; Google Play services may download the Latin OCR model on demand, and screenshots are processed locally on your device.
 - Your games, history and settings stay on your phone.

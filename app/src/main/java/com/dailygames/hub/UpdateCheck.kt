@@ -1,16 +1,45 @@
 package com.dailygames.hub
 
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 /**
- * Opt-in check for a newer release on GitHub (the app isn't in an app store, so nothing else would
- * tell the user). One anonymous request to GitHub's public API; nothing about the user is sent.
+ * Checks GitHub for a newer release (the app isn't in an app store, so nothing else would tell the
+ * user). Runs in the background on app open and, when enabled in Settings → About, every hour via
+ * WorkManager, posting a phone notification when a newer release is available. One anonymous request
+ * to GitHub's public API; nothing about the user is sent.
  */
 object UpdateCheck {
     const val RELEASES_API = "https://api.github.com/repos/molamolaguy/Dailies/releases/latest"
     const val RELEASES_PAGE = "https://github.com/molamolaguy/Dailies/releases/latest"
     /** Only APKs attached to this repository's releases are ever downloaded. */
     const val ASSET_PREFIX = "https://github.com/molamolaguy/Dailies/releases/download/"
+
+    /** Fixed notification id for update alerts (registered in NotificationIdsTest). */
+    const val NOTIFICATION_ID = 0x0DA1EA
+    const val EXTRA_OPEN_UPDATE = "open_update_version"
+
+    internal const val PREFS = "dailies_update_check"
+    internal const val KEY_HOURLY_ENABLED = "hourly_enabled"
+    internal const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
+    private const val WORK_NAME = "dailies_hourly_update_check"
 
     /** "v1.2.0" / "1.2" -> [1, 2, 0]; null if it isn't a plain version. */
     fun parse(version: String?): List<Int>? {
@@ -87,5 +116,139 @@ object UpdateCheck {
             maxBytes = 256 * 1024
         )
         return resultJson(r?.body?.toString(Charsets.UTF_8), r?.code ?: 0, current)
+    }
+
+    /** Pure title/body formatter for the phone notification when a new GitHub release is available. */
+    fun formatUpdateNotification(latestVersion: String): Pair<String, String> {
+        val clean = latestVersion.trim()
+        return "Dailies $clean is available" to "Tap to open Dailies and install the update."
+    }
+
+    /**
+     * Decides whether a background check result should post a phone notification. Hourly checks notify
+     * once per release version so the phone isn't buzzed every hour for the same release; opening the
+     * app ([forceNotify] = true) notifies whenever a newer version is out.
+     */
+    fun shouldNotifyForResult(
+        ok: Boolean,
+        newer: Boolean,
+        latest: String,
+        lastNotifiedVersion: String?,
+        forceNotify: Boolean
+    ): Boolean {
+        val clean = latest.trim()
+        if (!ok || !newer || clean.isEmpty()) return false
+        return forceNotify || clean != (lastNotifiedVersion ?: "").trim()
+    }
+
+    fun hourlyEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HOURLY_ENABLED, false)
+
+    fun setHourlyEnabled(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_HOURLY_ENABLED, on)
+        }
+        if (on) scheduleHourly(ctx) else cancelHourly(ctx)
+    }
+
+    fun scheduleHourlyIfEnabled(ctx: Context) {
+        if (hourlyEnabled(ctx)) scheduleHourly(ctx) else cancelHourly(ctx)
+    }
+
+    private fun scheduleHourly(ctx: Context) {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val req = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.HOURS)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(ctx.applicationContext)
+            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    private fun cancelHourly(ctx: Context) {
+        WorkManager.getInstance(ctx.applicationContext).cancelUniqueWork(WORK_NAME)
+    }
+
+    /** Posts a notification to the phone informing the user that [latestVersion] is out on GitHub. */
+    fun postUpdateNotification(ctx: Context, latestVersion: String): Boolean {
+        val cleanVer = latestVersion.trim()
+        if (cleanVer.isEmpty()) return false
+        val nm = NotificationManagerCompat.from(ctx)
+        if (!nm.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+
+        val (title, body) = formatUpdateNotification(cleanVer)
+        val launch = Intent(ctx, HubActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_UPDATE, cleanVer)
+            putExtra(Notifier.EXTRA_TOKEN, Notifier.intentToken(ctx))
+        }
+        val pending = PendingIntent.getActivity(
+            ctx,
+            NOTIFICATION_ID,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(ctx, Notifier.channelId(ctx))
+            .setSmallIcon(R.drawable.ic_stat_dailes)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        val notification = Notifier.withAppIcon(ctx, builder).build()
+        return try {
+            nm.notify(NOTIFICATION_ID, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * Checks GitHub on a background thread and posts a phone notification if a newer release is out.
+     * Returns the enriched result JSON `{ok, latest, current, newer, canInstall, fromStartup, phoneNotified}`.
+     */
+    fun runBackgroundCheck(ctx: Context, current: String, fromStartup: Boolean): String {
+        val rawJson = check(current)
+        val parsed = runCatching { JSONObject(rawJson) }.getOrNull() ?: return rawJson
+        val ok = parsed.optBoolean("ok")
+        val newer = parsed.optBoolean("newer")
+        val latest = parsed.optString("latest").trim()
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var phoneNotified = false
+        if (ok && newer && latest.isNotEmpty()) {
+            val lastNotified = prefs.getString(KEY_LAST_NOTIFIED_VERSION, "")
+            if (shouldNotifyForResult(ok, newer, latest, lastNotified, forceNotify = fromStartup)) {
+                phoneNotified = postUpdateNotification(ctx, latest)
+                if (phoneNotified) {
+                    prefs.edit { putString(KEY_LAST_NOTIFIED_VERSION, latest) }
+                }
+            }
+        } else if (ok && !newer) {
+            if (!prefs.getString(KEY_LAST_NOTIFIED_VERSION, "").isNullOrEmpty()) {
+                prefs.edit { remove(KEY_LAST_NOTIFIED_VERSION) }
+            }
+            runCatching { NotificationManagerCompat.from(ctx).cancel(NOTIFICATION_ID) }
+        }
+        parsed.put("fromStartup", fromStartup)
+        parsed.put("phoneNotified", phoneNotified)
+        return parsed.toString()
+    }
+}
+
+class UpdateCheckWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (!UpdateCheck.hourlyEnabled(applicationContext)) return@withContext Result.success()
+        val current = runCatching {
+            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        runCatching { UpdateCheck.runBackgroundCheck(applicationContext, current, fromStartup = false) }
+        Result.success()
     }
 }

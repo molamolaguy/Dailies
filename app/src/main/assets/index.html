@@ -335,12 +335,12 @@
           <div class="stat-tile">
             <p class="k">Current</p>
             <p id="calSummaryCurrentStreak" class="v text-indigo-300">0d</p>
-            <p id="calSummaryMonthCounts" class="s">0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span></p>
+            <p id="calSummaryMonthCounts" class="s">0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span></p>
           </div>
           <div class="stat-tile">
             <p class="k">Plays</p>
             <p id="calSummaryTotalPlays" class="v text-emerald-300">0</p>
-            <p id="calSummarySubPlays" class="s">0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span></p>
+            <p id="calSummarySubPlays" class="s">0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span></p>
           </div>
         </div>
 
@@ -383,14 +383,19 @@
         </div>
       </div>
 
-      <!-- Achievements (always open, below Score History) -->
-      <div class="glass-card rounded-2xl p-3.5 border border-slate-800 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="text-base font-bold text-white">Achievements</h3>
-          <span id="achievementsCount" class="text-xs text-slate-400 ml-auto"></span>
-        </div>
-        <div id="achievementsGrid" class="ach-sections"></div>
-      </div>
+      <!-- View Achievements button (opens full-screen Achievements page) -->
+      <button id="btnOpenAchievements" type="button" class="ach-open-btn glass-card rounded-2xl p-3.5 border border-slate-800 w-full text-left flex items-center justify-between gap-3">
+        <span class="ach-open-main flex items-center gap-3 min-w-0">
+          <span class="ach-open-ico" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          </span>
+          <span class="min-w-0">
+            <span class="ach-open-title block text-sm font-bold text-white">View achievements</span>
+            <span id="achievementsSummaryCount" class="ach-open-sub block text-xs text-slate-400 truncate">0 earned</span>
+          </span>
+        </span>
+        <span class="set-chevron shrink-0" aria-hidden="true">›</span>
+      </button>
     </section>
 
     <!-- View 3: SETTINGS & REFRESH ALERTS TAB -->
@@ -719,7 +724,7 @@
           <label class="android-only set-row flex items-center justify-between gap-3 cursor-pointer text-xs">
             <div class="min-w-0 flex-1">
               <p class="font-bold text-white">Check for Updates</p>
-              <p class="text-[11px] text-slate-400">Once a day, ask GitHub if a newer version is out. Nothing about you is sent.</p>
+              <p class="text-[11px] text-slate-400">Every hour in the background, check GitHub and send a notification to your phone if a newer version is out. Nothing about you is sent.</p>
             </div>
             <input id="settingUpdateCheck" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
           </label>
@@ -857,6 +862,25 @@
             <button type="submit" class="px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg">Save Daily Game</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACHIEVEMENTS PAGE (Full-screen page on the same plane as header, with Android predictive back) -->
+  <div id="modalAchievements" class="add-game-page hidden" role="dialog" aria-modal="true" aria-labelledby="modalAchievementsTitle">
+    <div class="add-page-topbar">
+      <div class="add-page-topbar-inner max-w-3xl mx-auto">
+        <button id="btnCloseAchievementsModal" type="button" class="icon-btn shrink-0" aria-label="Back" title="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h3 id="modalAchievementsTitle" class="hub-title-text truncate">Achievements</h3>
+        <span id="achievementsCount" class="text-xs text-slate-400 ml-auto shrink-0"></span>
+      </div>
+    </div>
+
+    <div class="add-page-body max-w-3xl mx-auto">
+      <div tabindex="-1" class="modal-panel add-game-plane">
+        <div id="achievementsGrid" class="ach-sections"></div>
       </div>
     </div>
   </div>
@@ -1422,7 +1446,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.12.1';
+    const APP_VERSION = '1.13.0';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1847,7 +1871,7 @@
       const s0 = state.settings || {};
       const iconForLauncher = typeof launcherIconStyle === 'function' ? launcherIconStyle() : currentAppIcon();
       const sig = JSON.stringify([s0.amoledDark, s0.dynamicWallpaper, s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
-        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults]);
+        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck)]);
       if (sig === lastLaunchPrefs) return;
       lastLaunchPrefs = sig;
       try {
@@ -1884,6 +1908,9 @@
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.setFindResults === 'function') {
           window.AndroidBridge.setFindResults((state.settings || {}).findResults !== false);
+        }
+        if (window.AndroidBridge && typeof window.AndroidBridge.setHourlyUpdateCheck === 'function') {
+          window.AndroidBridge.setHourlyUpdateCheck(Boolean((state.settings || {}).updateCheck));
         }
       } catch (e) {}
     }
@@ -2553,16 +2580,34 @@
     }
 
     const TOAST_DURATION_MS = 4500;
+    const TOAST_MIN_RESUME_MS = 1200;
+
+    function pauseToastExpiry(toast) {
+      if (!toast) return;
+      if (toast._timer) { clearTimeout(toast._timer); toast._timer = null; }
+      if (toast._startedAt > 0) {
+        const elapsed = Math.max(0, Date.now() - toast._startedAt);
+        const base = typeof toast._remainingMs === 'number' ? toast._remainingMs : TOAST_DURATION_MS;
+        toast._remainingMs = Math.max(TOAST_MIN_RESUME_MS, base - elapsed);
+        toast._startedAt = 0;
+      }
+    }
 
     function scheduleToastExpiry(toast) {
-      if (!toast || toast.dataset.leaving === '1' || toast.dataset.dragging === '1') return;
+      if (!toast || toast.dataset.leaving === '1' || toast.dataset.dragging === '1' || toast.dataset.depth !== '0') return;
       if (toast._timer) { clearTimeout(toast._timer); toast._timer = null; }
-      const remaining = (toast._expiresAt || (Date.now() + TOAST_DURATION_MS)) - Date.now();
+      const remaining = typeof toast._remainingMs === 'number' ? toast._remainingMs : TOAST_DURATION_MS;
       if (remaining <= 0) {
         dismissToast(toast);
         return;
       }
-      toast._timer = setTimeout(() => dismissToast(toast), remaining);
+      toast._startedAt = Date.now();
+      toast._timer = setTimeout(() => {
+        toast._timer = null;
+        toast._startedAt = 0;
+        toast._remainingMs = 0;
+        dismissToast(toast);
+      }, remaining);
     }
 
     function dismissToast(toast, exitTransform) {
@@ -2571,6 +2616,7 @@
       toast.dataset.leaving = '1';
       delete toast.dataset.dragging;
       if (toast._timer) { clearTimeout(toast._timer); toast._timer = null; }
+      toast._startedAt = 0;
       if (container) layoutToastStack(container);
       if (REDUCED_MOTION || !container) {
         toast.remove();
@@ -2618,8 +2664,8 @@
         } else {
           if (toast.dataset.dragging === '1') {
             delete toast.dataset.dragging;
-            scheduleToastExpiry(toast);
           }
+          pauseToastExpiry(toast);
           toast.style.height = `${frontH}px`;
           toast.style.pointerEvents = 'none';
           toast.style.transition = '';
@@ -2654,7 +2700,8 @@
       }
       const toast = document.createElement('div');
       toast.dataset.depth = '0';
-      toast._expiresAt = Date.now() + TOAST_DURATION_MS;
+      toast._remainingMs = TOAST_DURATION_MS;
+      toast._startedAt = 0;
       toast._timer = null;
       // Coloured by the app's theme (wallpaper, preset, custom or gold); a success gets the accent stripe.
       toast.className = `app-toast ${tone === 'emerald' ? 'tone-ok' : 'tone-info'} pointer-events-auto rounded-2xl p-3.5 shadow-2xl flex items-start justify-between gap-2.5`;
@@ -2703,8 +2750,8 @@
       }
       container.appendChild(toast);
       enableToastSwipe(toast);
-      // Start every notification's timer immediately so stacked notifications all display for the exact same duration.
-      scheduleToastExpiry(toast);
+      // Only the front notification runs its countdown; stacked notifications behind it pause until promoted.
+      live().forEach((c) => { if (c !== toast) pauseToastExpiry(c); });
       if (REDUCED_MOTION) {
         layoutToastStack(container);
       } else {
@@ -2724,7 +2771,6 @@
       };
       const reset = () => {
         delete toast.dataset.dragging;
-        scheduleToastExpiry(toast);
         layoutToastStack(toast.parentNode);
       };
       const end = () => {
@@ -2768,7 +2814,7 @@
         if (!dragging && (Math.abs(dx) > 8 || dy < -8)) {
           dragging = true;
           toast.dataset.dragging = '1';
-          if (toast._timer) { clearTimeout(toast._timer); toast._timer = null; }
+          pauseToastExpiry(toast);
           toast.style.transition = 'none';
         }
         if (!dragging) return;
@@ -3146,6 +3192,44 @@
       return Boolean(g && findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone)));
     }
 
+    const openCardResults = new Set();
+
+    function summarizeCardResult(g, rawScore) {
+      const parsed = HubCore.parseResultValue(rawScore);
+      if (parsed && parsed.label) {
+        return String(parsed.label).replace(/^1 guesses$/i, '1 guess');
+      }
+      const name = String((g && g.name) || '').trim();
+      const line = historyPreviewLine(rawScore);
+      const trimmed = name && line.toLowerCase().startsWith(name.toLowerCase())
+        ? line.slice(name.length).replace(/^[\s:#·\-–—|]+/, '')
+        : line;
+      return trimmed || line || 'Solved';
+    }
+
+    function toggleCardResult(gameId) {
+      if (!gameId) return;
+      const willOpen = !openCardResults.has(gameId);
+      if (willOpen) openCardResults.add(gameId);
+      else openCardResults.delete(gameId);
+      haptic('tick');
+      const grid = document.getElementById('gamesGrid');
+      const card = grid && [...grid.querySelectorAll('[data-card-game-id]')].find((el) => el.getAttribute('data-card-game-id') === gameId);
+      if (!card) { renderGamesGrid(); return; }
+      const btn = card.querySelector('[data-action="toggle-card-result"]');
+      const panel = card.querySelector('.gc-result-panel');
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (panel) {
+        panel.classList.toggle('hidden', !willOpen);
+        if (willOpen && !REDUCED_MOTION && typeof panel.animate === 'function') {
+          panel.animate(
+            [{ opacity: 0, transform: 'translate3d(0, -6px, 0)' }, { opacity: 1, transform: 'none' }],
+            { duration: 190, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+          );
+        }
+      }
+    }
+
     function buildGameCardHtml(g, idx, totalVisible, isCompact) {
       const status = (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') ? g.status : 'ready';
       const statusLabel = STATUS_LABELS[status];
@@ -3161,16 +3245,35 @@
       // A finished game with today's entry logged hides ✓; the entry is edited from the game's settings.
       const todayRow = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
       const loggedToday = (status === 'completed' || status === 'failed') && Boolean(todayRow);
+      const rawTodayScore = todayRow ? String(todayRow.score || '').trim() : '';
+      const hasCompletedResult = status === 'completed' && rawTodayScore.length > 0 && !/^auto-marked missed\b/i.test(rawTodayScore);
+      if (!hasCompletedResult) openCardResults.delete(g.id);
+      const isResultOpen = hasCompletedResult && openCardResults.has(g.id);
+      const scoreSummary = hasCompletedResult ? summarizeCardResult(g, rawTodayScore) : '';
+      const resultPanelId = `gcResult_${id}`;
+      const resultPanelHtml = hasCompletedResult ? `
+        <div id="${resultPanelId}" class="gc-result-panel${isResultOpen ? '' : ' hidden'}">
+          <div class="gc-result-head">
+            <span class="gc-result-summary"><span class="gc-result-summary-k">Today's score</span><span class="gc-result-summary-v">${escapeHtml(scoreSummary)}</span></span>
+            <button type="button" data-action="copy-card-result" data-id="${id}" class="hist-copy gc-result-copy icon-label"><span class="ico ico-paste" aria-hidden="true"></span>Copy</button>
+          </div>
+          <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
+        </div>` : '';
       const logBtn = loggedToday ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
       const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
 
       if (isCompact) {
+        const compactChip = scoreSummary.length <= 12 ? scoreSummary : 'Result';
+        const compactToggle = hasCompletedResult
+          ? `<button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-compact-btn" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}" aria-label="Today's result: ${escapeHtml(scoreSummary)}" title="Today's result"><span class="gc-result-chip">${escapeHtml(compactChip)}</span><span class="chev" aria-hidden="true"></span></button>`
+          : '';
         return `
-          <article data-card-game-id="${id}" class="glass-card game-card compact">
+          <article data-card-game-id="${id}" class="glass-card game-card compact${hasCompletedResult ? ' has-result' : ''}">
             <div class="m3-shape-avatar-compact m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-4 h-4')}</div>
             <h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>
             <span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>
-            <div class="gc-actions">${reorder}${logBtn}${playBtn}</div>
+            <div class="gc-actions">${reorder}${logBtn}${compactToggle}${playBtn}</div>
+            ${resultPanelHtml}
           </article>`;
       }
 
@@ -3181,6 +3284,17 @@
         ${playBtn}`;
       const timerText = formatDurationHMS(getMsUntilNextReset(g.resetTime, g.resetZone));
       const localResetStr = formatLocalResetTime(g.resetTime, g.resetZone);
+      const resultBlock = hasCompletedResult ? `
+          <div class="gc-result-wrap">
+            <button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-toggle" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}">
+              <span class="gc-result-toggle-main">
+                <span class="gc-result-label">Today's result</span>
+                <span class="gc-result-chip">${escapeHtml(scoreSummary)}</span>
+              </span>
+              <span class="chev" aria-hidden="true"></span>
+            </button>
+            ${resultPanelHtml}
+          </div>` : '';
       return `
         <article data-card-game-id="${id}" class="glass-card game-card">
           <div class="gc-top">
@@ -3198,7 +3312,7 @@
           <div class="gc-bottom">
             <div class="gc-countdown"><svg class="cd-ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span class="label">Next in</span><span class="time game-countdown" data-game-id="${id}">${timerText}</span></div>
             <div class="gc-actions">${reorder}${actions}</div>
-          </div>
+          </div>${resultBlock}
         </article>`;
     }
 
@@ -3735,7 +3849,7 @@
       grid.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) { finish(false); return; }
         const card = e.target.closest('[data-card-game-id]');
-        if (!card || e.target.closest('input, textarea, select')) return;
+        if (!card || e.target.closest('input, textarea, select, .gc-result-panel, [data-action="toggle-card-result"], [data-action="copy-card-result"]')) return;
         const t = e.touches[0];
         lastTouchY = t.clientY;
         clearPress();
@@ -4958,6 +5072,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.13.0': [
+        ['layers', "Today's result dropdown & Achievements page", "Completed cards with a logged result now expand to show today's score and copied result right on the Daily Hub, and Achievements now opens on its own full-screen page with Android predictive back."],
+        ['refresh', 'Background & hourly GitHub update alerts', 'Dailies checks GitHub in the background when opened and, when Check for Updates is enabled in Settings → About, checks every hour and sends a notification to your phone.'],
+        ['palette', 'Crisper AMOLED edges, Globle fix & toast timers', 'Improved border and surface definition across AMOLED mode, fixed Globle auto-logging and SPA navigation, gave stacked notifications individual front-only timers, and combined calendar Missed / Failed counts under ×.']
+      ],
       '1.12.1': [
         ['palette', 'Cleaner Gold & Ruby icons and themes', 'Reworked the Brushed Champagne Gold and Star Ruby launcher icons and Dark / Light / AMOLED surfaces, while keeping emerald Completed calendar cells distinct on Star Ruby.'],
         ['trophy', 'Expanded score & duplicate accuracy', 'Accurate personal bests and failure checks for Quordle/Octordle keycaps, Coffee Golf, Quizle, Bandle, PokéDoku, TimeGuessr, Bracket City, and Squaredle, plus tighter duplicate detection.'],
@@ -6272,7 +6391,7 @@
         const forget = document.getElementById('btnForgetRemovedGame');
         if (forget) forget.classList.add('hidden');
         gridEl.innerHTML = '<div class="col-span-full py-6 text-center text-xs text-slate-400">Add a game on the Daily Hub to view its calendar.</div>';
-        const zeroCountsHtml = '0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-failed" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span>';
+        const zeroCountsHtml = '0 <span class="ico ico-check" aria-hidden="true"></span> 0 <span class="ico ico-close" aria-hidden="true"></span>';
         if (totalPlaysEl) totalPlaysEl.textContent = '0';
         if (subPlaysEl) subPlaysEl.innerHTML = zeroCountsHtml;
         if (currentStreakEl) currentStreakEl.textContent = '0d';
@@ -6376,11 +6495,13 @@
       const histCounts = HubCore.historyCounts(game.dayHistory);
       const totalFailed = histCounts.failed || 0;
       const totalMissed = Math.max(0, totalPlays - totalWon - totalFailed);
+      const totalNotWon = totalFailed + totalMissed;
+      const monthNotWonCount = monthFailedCount + monthMissedCount;
 
       if (totalPlaysEl) totalPlaysEl.textContent = String(totalPlays);
-      if (subPlaysEl) subPlaysEl.innerHTML = `${totalWon} <span class="ico ico-check" aria-hidden="true"></span> ${totalFailed} <span class="ico ico-failed" aria-hidden="true"></span> ${totalMissed} <span class="ico ico-close" aria-hidden="true"></span>`;
+      if (subPlaysEl) subPlaysEl.innerHTML = `${totalWon} <span class="ico ico-check" aria-hidden="true"></span> ${totalNotWon} <span class="ico ico-close" aria-hidden="true"></span>`;
       if (currentStreakEl) currentStreakEl.textContent = `${game.streak || 0}d`;
-      if (monthCountsEl) monthCountsEl.innerHTML = `${escapeHtml(formatCalendarMonthShort(calendarYear, calendarMonth))}: ${monthCompletedCount} <span class="ico ico-check" aria-hidden="true"></span> ${monthFailedCount} <span class="ico ico-failed" aria-hidden="true"></span> ${monthMissedCount} <span class="ico ico-close" aria-hidden="true"></span>`;
+      if (monthCountsEl) monthCountsEl.innerHTML = `${escapeHtml(formatCalendarMonthShort(calendarYear, calendarMonth))}: ${monthCompletedCount} <span class="ico ico-check" aria-hidden="true"></span> ${monthNotWonCount} <span class="ico ico-close" aria-hidden="true"></span>`;
       renderScoreStats(game);
     }
 
@@ -6634,8 +6755,11 @@
       const total = all.reduce((n, a) => n + a.tiers, 0);
       const n = all.reduce((x, a) => x + a.tier, 0);
       const found = secrets.filter((x) => x.earned).length;
+      const countText = `${n} of ${total} earned${found ? ` · ${found} of ${secrets.length} secrets` : ''}`;
       const count = document.getElementById('achievementsCount');
-      if (count) count.textContent = `${n} of ${total} earned${found ? ` · ${found} of ${secrets.length} secrets` : ''}`;
+      if (count) count.textContent = countText;
+      const summaryCount = document.getElementById('achievementsSummaryCount');
+      if (summaryCount) summaryCount.textContent = countText;
       // What the gold unlocks need is an easter egg: the Achievements card doesn't say.
       // Every tile is the same size: icon, name and progress. Tap one for what it takes.
       // Two grids (1.8.3): the secrets' heading used to be a row of one grid whose rows are all as tall
@@ -7225,11 +7349,11 @@
       const res = r && typeof r === 'object' ? r : {};
       if (!state.settings) state.settings = getDefaultSettings();
       const out = document.getElementById('updateCheckResult');
-      const manual = updateCheckManual;
-      updateCheckManual = false;
+      const manual = updateCheckManual && !res.fromStartup;
+      if (!res.fromStartup) updateCheckManual = false;
       if (res.ok) {
         state.settings.lastUpdateCheckAt = Date.now();
-        saveState({ sync: false });
+        saveState({ sync: false, keeps: ['dashboard'] });
       }
       if (out && manual) {
         out.textContent = !res.ok ? "Couldn't reach GitHub. Try again later."
@@ -7246,8 +7370,24 @@
           openConfirmModal(`Update to Dailies ${res.latest}?`,
             'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
             'Download & install', () => startInAppUpdate(), 'primary');
+        } else if (res.fromStartup) {
+          showToast(`Dailies ${res.latest} is available`,
+            'Tap to download and install the update from GitHub.',
+            'emerald', () => startInAppUpdate());
         }
       }
+    };
+
+    window.onOpenUpdateNotification = function (latestVersion) {
+      const ver = String(latestVersion || '').trim();
+      if (!ver) return;
+      const t = document.getElementById('updateBannerTitle');
+      if (t) t.textContent = `Dailies ${ver} is available`;
+      const b = document.getElementById('updateBanner');
+      if (b) { b.classList.remove('hidden'); b.dataset.version = ver; }
+      openConfirmModal(`Update to Dailies ${ver}?`,
+        'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
+        'Download & install', () => startInAppUpdate(), 'primary');
     };
 
     // ---- In-app update: download the release APK, then Android's install confirmation ----
@@ -7921,7 +8061,7 @@
     function syncBackInterceptState() {
       // While a dialog is open the page behind it doesn't scroll (or stretch at its ends).
       document.documentElement.classList.toggle('modal-open', isAnyModalOpen());
-      document.documentElement.classList.toggle('add-page-open', isModalOpen('modalAddGame'));
+      document.documentElement.classList.toggle('add-page-open', isModalOpen('modalAddGame') || isModalOpen('modalAchievements'));
       document.documentElement.classList.toggle('qr-open', isModalOpen('modalShareList'));
       const wantsBack = isAnyModalOpen() || activeTab !== 'dashboard' || Boolean(returnPromptGameId) || Boolean(themedSelectOpen) || isHubSearchOpen();
       if (wantsBack === lastBackInterceptState) return;
@@ -7933,14 +8073,15 @@
       } catch (e) {}
     }
 
-    // ---- Modals & Pages: one open at a time, Back/tap-outside close the top one, focus is moved in and back.
+    // ---- Modals & Pages: one open at a time (except #modalAchievement over #modalAchievements), Back/tap-outside close the top one.
     const CONFIRM_BTN_DANGER = 'px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg';
     const CONFIRM_BTN_PRIMARY = 'px-5 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-lg';
-    const MODAL_IDS = ['modalGameActions', 'modalTrash', 'modalRecheck', 'modalWhatsNew', 'modalErrorLog', 'modalGameHealth', 'modalStorage', 'modalTheme', 'modalAppIcon', 'modalIconEditor', 'modalTodayResults', 'modalChanges', 'modalAddGame', 'modalNextGame', 'modalAchievement', 'modalLogScore', 'modalDayEntry', 'modalDeleteGame', 'modalDuplicateGame', 'modalShareList', 'modalImportList'];
-    let modalReturnFocus = null;
+    const FULLSCREEN_PAGE_IDS = new Set(['modalAddGame', 'modalAchievements']);
+    const MODAL_IDS = ['modalGameActions', 'modalTrash', 'modalRecheck', 'modalWhatsNew', 'modalErrorLog', 'modalGameHealth', 'modalStorage', 'modalTheme', 'modalAppIcon', 'modalIconEditor', 'modalTodayResults', 'modalChanges', 'modalAddGame', 'modalAchievements', 'modalNextGame', 'modalAchievement', 'modalLogScore', 'modalDayEntry', 'modalDeleteGame', 'modalDuplicateGame', 'modalShareList', 'modalImportList'];
+    const modalReturnFocusMap = new Map();
     let pendingDuplicatePrompt = null;
     let activeDuplicatePrompt = null;
-    const backGestureState = { active: false, edge: 0, progress: 0 };
+    const backGestureState = { active: false, pageId: '', edge: 0, progress: 0 };
     let addPageCloseTimer = 0;
     let addPageCancelTimer = 0;
     function clearAddPageTimers() {
@@ -7961,14 +8102,17 @@
     window.onBackGestureStart = function (swipeEdge) {
       clearAddPageTimers();
       const open = MODAL_IDS.filter(isModalOpen);
-      if (themedSelectOpen || !open.length || open[open.length - 1] !== 'modalAddGame') {
+      const topId = open.length ? open[open.length - 1] : '';
+      if (themedSelectOpen || !FULLSCREEN_PAGE_IDS.has(topId)) {
         backGestureState.active = false;
+        backGestureState.pageId = '';
         return;
       }
-      hideTitleSuggestions();
-      const el = document.getElementById('modalAddGame');
+      if (topId === 'modalAddGame') hideTitleSuggestions();
+      const el = document.getElementById(topId);
       if (!el || REDUCED_MOTION) return;
       backGestureState.active = true;
+      backGestureState.pageId = topId;
       backGestureState.edge = Number(swipeEdge) === 1 ? 1 : 0;
       backGestureState.progress = 0;
       el.classList.add('back-scrubbing');
@@ -7977,9 +8121,9 @@
     };
 
     window.onBackGestureProgress = function (progress, swipeEdge) {
-      if (!backGestureState.active) return;
-      const el = document.getElementById('modalAddGame');
-      if (!el || el.classList.contains('hidden')) { backGestureState.active = false; return; }
+      if (!backGestureState.active || !backGestureState.pageId) return;
+      const el = document.getElementById(backGestureState.pageId);
+      if (!el || el.classList.contains('hidden')) { backGestureState.active = false; backGestureState.pageId = ''; return; }
       const p = Math.max(0, Math.min(1, Number(progress) || 0));
       const edge = swipeEdge !== undefined ? (Number(swipeEdge) === 1 ? 1 : 0) : backGestureState.edge;
       backGestureState.progress = p;
@@ -7996,8 +8140,10 @@
 
     window.onBackGestureCancel = function () {
       if (!backGestureState.active) return;
+      const pageId = backGestureState.pageId;
       backGestureState.active = false;
-      const el = document.getElementById('modalAddGame');
+      backGestureState.pageId = '';
+      const el = pageId ? document.getElementById(pageId) : null;
       if (!el || el.classList.contains('hidden')) { resetAddPageTransform(el); return; }
       el.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1), border-radius 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease';
       el.style.transform = 'translate3d(0, 0, 0) scale(1)';
@@ -8013,21 +8159,27 @@
     }
     function openModal(id) {
       if (themedSelectOpen) themedSelectOpen.close();
-      closeAllModals(id);
-      hideReturnPrompt();
       const el = document.getElementById(id);
       if (!el) return;
       const wasOpen = isModalOpen(id);
-      if (!wasOpen) modalReturnFocus = document.activeElement;
-      if (id === 'modalAddGame') {
+      const triggerFocus = !wasOpen ? document.activeElement : null;
+      const keep = (id === 'modalAchievement' && isModalOpen('modalAchievements'))
+        ? new Set(['modalAchievement', 'modalAchievements'])
+        : id;
+      closeAllModals(keep);
+      hideReturnPrompt();
+      if (triggerFocus) modalReturnFocusMap.set(id, triggerFocus);
+      if (FULLSCREEN_PAGE_IDS.has(id)) {
         clearAddPageTimers();
         backGestureState.active = false;
+        backGestureState.pageId = '';
         resetAddPageTransform(el);
         el.scrollTop = 0;
+        el.classList.remove('page-scrolled');
       }
       el.classList.remove('hidden');
       syncBackInterceptState();
-      if (id === 'modalAddGame' && !wasOpen && !REDUCED_MOTION && typeof el.animate === 'function') {
+      if (FULLSCREEN_PAGE_IDS.has(id) && !wasOpen && !REDUCED_MOTION && typeof el.animate === 'function') {
         el.animate(
           [{ transform: 'translate3d(24px, 0, 0)', opacity: 0 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }],
           { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
@@ -8043,13 +8195,15 @@
       const el = document.getElementById(id);
       if (!el || el.classList.contains('hidden')) return;
       let cancelCb = null;
-      if (id === 'modalAddGame') {
+      if (FULLSCREEN_PAGE_IDS.has(id)) {
         clearAddPageTimers();
-        hideTitleSuggestions();
-        latestActiveScrapeId = ++scrapeRequestIdCounter;
-        if (urlInputDebounceTimer) {
-          clearTimeout(urlInputDebounceTimer);
-          urlInputDebounceTimer = null;
+        if (id === 'modalAddGame') {
+          hideTitleSuggestions();
+          latestActiveScrapeId = ++scrapeRequestIdCounter;
+          if (urlInputDebounceTimer) {
+            clearTimeout(urlInputDebounceTimer);
+            urlInputDebounceTimer = null;
+          }
         }
       } else if (id === 'modalDeleteGame') {
         document.getElementById('deleteGameId').value = '';
@@ -8065,24 +8219,32 @@
         logOpenedFromPlayer = false;
       }
       const finishClose = () => {
-        if (id === 'modalAddGame') resetAddPageTransform(el);
+        if (FULLSCREEN_PAGE_IDS.has(id)) resetAddPageTransform(el);
         el.classList.add('hidden');
         syncBackInterceptState();
+        const prevFocus = modalReturnFocusMap.get(id);
+        modalReturnFocusMap.delete(id);
         if (typeof cancelCb === 'function') { cancelCb(); return; }
-        if (!MODAL_IDS.some(isModalOpen)) {
+        const remainingOpen = MODAL_IDS.filter(isModalOpen);
+        if (!remainingOpen.length) {
           if (pendingDuplicatePrompt) {
             setTimeout(presentPendingDuplicatePrompt, 60);
             return;
           }
-          if (modalReturnFocus && modalReturnFocus.isConnected) {
-            try { modalReturnFocus.focus({ preventScroll: true }); } catch (e) {}
-            modalReturnFocus = null;
+          if (prevFocus && prevFocus.isConnected) {
+            try { prevFocus.focus({ preventScroll: true }); } catch (e) {}
+          }
+        } else if (prevFocus && prevFocus.isConnected) {
+          const topOpenEl = document.getElementById(remainingOpen[remainingOpen.length - 1]);
+          if (topOpenEl && topOpenEl.contains(prevFocus)) {
+            try { prevFocus.focus({ preventScroll: true }); } catch (e) {}
           }
         }
       };
-      if (id === 'modalAddGame' && backGestureState.active && !REDUCED_MOTION) {
+      if (FULLSCREEN_PAGE_IDS.has(id) && backGestureState.active && backGestureState.pageId === id && !REDUCED_MOTION) {
         const edge = backGestureState.edge;
         backGestureState.active = false;
+        backGestureState.pageId = '';
         const endTx = (edge === 1 ? -1 : 1) * 72;
         el.style.transition = 'transform 165ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease';
         el.style.transform = `translate3d(${endTx}px, 0, 0) scale(0.88)`;
@@ -8090,13 +8252,17 @@
         addPageCloseTimer = setTimeout(() => { addPageCloseTimer = 0; finishClose(); }, 165);
         return;
       }
-      backGestureState.active = false;
+      if (backGestureState.pageId === id) {
+        backGestureState.active = false;
+        backGestureState.pageId = '';
+      }
       finishClose();
     }
     function closeAllModals(except) {
       if (themedSelectOpen) themedSelectOpen.close();
-      if (except !== 'modalDeleteGame') pendingConfirmCancel = null;
-      MODAL_IDS.forEach((id) => { if (id !== except) closeModal(id); });
+      const keep = except instanceof Set ? except : new Set(except ? [except] : []);
+      if (!keep.has('modalDeleteGame')) pendingConfirmCancel = null;
+      MODAL_IDS.forEach((id) => { if (!keep.has(id)) closeModal(id); });
     }
     function closeAddModal() {
       closeModal('modalAddGame');
@@ -9234,10 +9400,6 @@
       // Draw Streaks & Log and Settings ahead while idle, so the first swipe to them doesn't (1.8.4).
       queueTabPrerender();
       setTimeout(() => whenIdle(checkAllResetSuggestions, 3000), 2500);
-      // Opt-in daily update check (Settings → About).
-      if (state.settings && state.settings.updateCheck && Date.now() - (Number(state.settings.lastUpdateCheckAt) || 0) > 20 * 3600 * 1000) {
-        setTimeout(() => runUpdateCheck(false), 4000);
-      }
 
       // Enable button micro-animations only after first paint so initial load has zero transition lag
       requestAnimationFrame(() => {
@@ -9490,9 +9652,17 @@
             try { window.AndroidBridge && window.AndroidBridge.setStreakReminder && window.AndroidBridge.setStreakReminder(state.settings.streakReminderMinutes); } catch (e) {}
           }
           if (key === 'themeMode' || key === 'darkGamePages' || key === 'dynamicWallpaper' || key === 'preloadGames' || key === 'recheckGames' || key === 'blockAdsInGames'
-            || key === 'hideCookieBanners' || key === 'pullToRefresh') saveLaunchPrefs();
+            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck') saveLaunchPrefs();
           if (key === 'autoFixReset' && el.checked) checkAllResetSuggestions();
-          if (key === 'updateCheck' && el.checked) runUpdateCheck(true);
+          if (key === 'updateCheck' && el.checked) {
+            try {
+              const ns = readNotificationStatus();
+              if ((!ns || !ns.enabled) && window.AndroidBridge && typeof window.AndroidBridge.requestNotificationPermission === 'function') {
+                window.AndroidBridge.requestNotificationPermission();
+              }
+            } catch (e) {}
+            runUpdateCheck(true);
+          }
           if (key === 'compactCards' || key === 'groupDone') {
             renderGamesGrid();
           } else if (key === 'timeFormat' || key === 'showSeconds') {
@@ -10028,6 +10198,12 @@
           openGameInPlayer(game.id);
         } else if (action === 'log') {
           openLogModal(game.id);
+        } else if (action === 'toggle-card-result') {
+          toggleCardResult(game.id);
+        } else if (action === 'copy-card-result') {
+          const row = findLogRow(game, getCycleDateKey(game.resetTime, game.resetZone));
+          const score = row ? String(row.score || '').trim() : '';
+          if (score) copyText(score, `${game.name} result copied.`);
         } else if (action === 'cal-day') {
           // Calendar tile: a snapshot of that day's result; its Edit button opens the editor.
           const date = target.getAttribute('data-date') || '';
@@ -10072,12 +10248,29 @@
         mergeDuplicateGameInto(dupId, targetId);
       });
 
-      // Add/Edit Page handlers (closeAddModal is global so Back closes it the same way)
+      // Add/Edit Page & Achievements Page handlers
       document.getElementById('btnCloseAddModal').addEventListener('click', closeAddModal);
       const addGamePageEl = document.getElementById('modalAddGame');
       if (addGamePageEl) {
         addGamePageEl.addEventListener('scroll', () => {
           addGamePageEl.classList.toggle('page-scrolled', addGamePageEl.scrollTop > 4);
+        }, { passive: true });
+      }
+      const btnOpenAchievementsEl = document.getElementById('btnOpenAchievements');
+      if (btnOpenAchievementsEl) {
+        btnOpenAchievementsEl.addEventListener('click', () => {
+          renderAchievements();
+          openModal('modalAchievements');
+        });
+      }
+      const btnCloseAchievementsEl = document.getElementById('btnCloseAchievementsModal');
+      if (btnCloseAchievementsEl) {
+        btnCloseAchievementsEl.addEventListener('click', () => closeModal('modalAchievements'));
+      }
+      const achievementsPageEl = document.getElementById('modalAchievements');
+      if (achievementsPageEl) {
+        achievementsPageEl.addEventListener('scroll', () => {
+          achievementsPageEl.classList.toggle('page-scrolled', achievementsPageEl.scrollTop > 4);
         }, { passive: true });
       }
       document.getElementById('btnArchiveFromEdit').addEventListener('click', () => {
@@ -10291,16 +10484,17 @@
         if (game) openDeleteConfirmModal(game);
       });
 
-      // Tap outside a dialog (on its dimmed backdrop) closes it; full-screen pages (#modalAddGame) stay open.
+      // Tap outside a dialog (on its dimmed backdrop) closes it; full-screen pages (#modalAddGame, #modalAchievements) stay open.
       MODAL_IDS.forEach((id) => {
         const el = document.getElementById(id);
-        if (el && id !== 'modalAddGame') el.addEventListener('click', (e) => { if (e.target === el) closeModal(id); });
+        if (el && !FULLSCREEN_PAGE_IDS.has(id)) el.addEventListener('click', (e) => { if (e.target === el) closeModal(id); });
       });
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && themedSelectOpen) { themedSelectOpen.close(); e.preventDefault(); return; }
         const tsMenu = document.getElementById('gameTitleSuggestions');
         if (e.key === 'Escape' && isModalOpen('modalAddGame') && tsMenu && !tsMenu.classList.contains('hidden')) { hideTitleSuggestions(); e.preventDefault(); return; }
-        const openId = MODAL_IDS.find(isModalOpen);
+        const openList = MODAL_IDS.filter(isModalOpen);
+        const openId = openList.length ? openList[openList.length - 1] : '';
         if (!openId) return;
         if (e.key === 'Escape') { closeModal(openId); e.preventDefault(); return; }
         if (e.key !== 'Tab') return;
