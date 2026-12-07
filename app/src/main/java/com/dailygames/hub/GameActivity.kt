@@ -628,6 +628,10 @@ class GameActivity : ComponentActivity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (view === webView && !isReload && capturedShare == null) {
+                    probeResultsThisPage = 0
+                    screenOfferedThisPage = false
+                }
                 rememberPageUrl(url)
                 updateBackIntercept()
             }

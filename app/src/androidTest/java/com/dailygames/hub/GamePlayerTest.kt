@@ -499,7 +499,10 @@ class GamePlayerTest {
                 <tr><td>Games won</td><td>5</td></tr>
                 <tr><td>Today's guesses</td><td id="todayGuesses">--</td></tr>
               </table>
-              <button id="shareBtn" data-i18n="Stats9" disabled style="padding:12px 24px;font-size:16px"><span role="status">Share</span></button>
+              <div style="display:flex;gap:12px;margin-top:12px">
+                <button id="practiceBtn" data-i18n="Settings9" style="padding:12px 24px;font-size:16px">Practice</button>
+                <button id="shareBtn" data-i18n="Stats9" disabled style="padding:12px 24px;font-size:16px"><span role="status">Share</span></button>
+              </div>
             </div>
             <script>
               document.getElementById('guess').addEventListener('click', function () {
