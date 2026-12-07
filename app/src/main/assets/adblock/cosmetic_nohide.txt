@@ -134,6 +134,7 @@ fastmail.com	generic
 faucetcrypto.com	generic
 festyy.com	generic
 figma.com	generic
+filecatchers.com	generic
 filecheck.ru	all
 filespace.com	generic
 filmweb.pl	generic
@@ -189,7 +190,6 @@ kingofdown.com	generic
 kingofshrink.com	generic
 komorkomania.pl	generic
 learnmania.org	generic
-leeapk.com	generic
 libero.it	generic
 linkjust.com	generic
 linkneverdie.com	generic
@@ -237,7 +237,6 @@ netflix.com	generic
 nfl.com	generic
 notebooklm.google.com	generic
 nu.nl	generic
-nulledteam.com	generic
 o2.pl	generic
 oisd.nl	generic
 oklivetv.com	generic
@@ -303,6 +302,7 @@ startpage.com	generic
 stereophile.com	all
 stream.googleapiscdn.com	generic
 streamlive.to	generic
+suikora.com	generic
 superpsx.com	generic
 surfguru.com	generic
 swedbank.ee	all

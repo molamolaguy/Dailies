@@ -353,7 +353,6 @@ catb.org	#banner-ad
 cdn.m-78.jp	.ad-panel
 cdromance.com	ins.adsbygoogle[data-ad-client]
 cdromance.com	ins.adsbygoogle[data-ad-slot]
-celebsepna.com	#adSense
 ceneo.pl	.ado-top-billboard
 cercopes-z.com	ins.adsbygoogle[data-ad-client]
 cercopes-z.com	ins.adsbygoogle[data-ad-slot]
@@ -467,6 +466,7 @@ deployhappiness.com	.category-ad:not(html):not(body)
 desirefx.me	#adSense
 desktophut.com	#adSense
 detik.com	.banner_reg
+deve-point.com	.google-ad
 developers.google.com	#google-ads
 dez.ro	#ad-carousel
 di.se	.di_panorama-wrapper, .site-header__panorama, .di_panorama__isAdLabel, .discount-box, .campaign-ad-box, .di_start__teaser-placeholder, .di_teaser-flak-planbokskoll, .di_teaser-flak-container--native, .native-box, .bandit-box__teaser--native, a[href*="/brandstudio"], .service-box, .brand-studio-box, .native-article
@@ -533,6 +533,8 @@ durhamregion.com	.textAd
 durhamregion.com	.text_ad
 durhamregion.com	.text_ads
 dust-sounds.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
+dzapk.com	.ad-unit:not(.textads)
+dzapk.com	.google-ads
 e-jpccs.jp	#advertise
 e-jpccs.jp	#rightad
 earmilk.com	#adSense
@@ -626,6 +628,7 @@ falpus.com	.ad-inner
 falpus.com	.ads-container
 faq.ph	#adSense
 faravirusi.com	.category-ad:not(html):not(body)
+fareeqx.com	.ad-slot
 faskil.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
 fastjobs.sg	.adbox
 fastssh.com	.ad-box:not(#ad-banner):not(:empty)
@@ -634,6 +637,7 @@ fbsub.de	.advertiser
 fcbarcelona.dk	#article_ad
 fenlandcitizen.co.uk	.mpu
 fetchpik.com	.ad-unit:not(.textads)
+fextralife.com	.affiliate:not(body)
 ff14-tools.com	.ad-slot
 fiatclub.eu	.reklama
 filecr.com	.ad-unit:not(.textads)
@@ -1177,7 +1181,6 @@ ianseo.net	.ad-container
 ianseo.net	.ad-left
 icube.ru	.top-banners
 idalponse.blogspot.com	#adcontent
-idilyazar.com	.ads_wrapper
 idownloadblog.com	.custom-ad
 idownloadblog.com	.header-ad
 iedrc.org	.home-ad
