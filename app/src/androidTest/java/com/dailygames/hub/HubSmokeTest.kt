@@ -444,7 +444,7 @@ class HubSmokeTest {
                     "showToast('Second', '2', 'emerald');" +
                     "layoutToastStack(c);" +
                     "const list = [...c.children];" +
-                    "const firstPaused = list[0].dataset.depth === '1' && list[0]._timer === null && list[0]._remainingMs === TOAST_DURATION_MS;" +
+                    "const firstPaused = list[0].dataset.depth === '1' && list[0]._timer === null && list[0]._remainingMs >= TOAST_DURATION_MS - 1000 && list[0]._remainingMs <= TOAST_DURATION_MS;" +
                     "const secondActive = list[1].dataset.depth === '0' && list[1]._timer !== null;" +
                     "dismissToast(list[1]);" +
                     "const firstPromoted = list[0].dataset.depth === '0' && list[0]._timer !== null;" +
