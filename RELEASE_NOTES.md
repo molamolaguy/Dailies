@@ -1,3 +1,17 @@
+# Dailies 1.13.1
+
+Refined **AMOLED** surfaces with theme-tinted card hairlines on pitch-black `#000000` cards, soft theme-tinted inner containers, and flush borderless inner controls that eliminate clustered white rings while letting your chosen color theme shine across every tab and modal. It installs over 1.13.0 and keeps everything, every setting included. If you're on 1.13.0, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Theme-tinted rims on pitch-black AMOLED cards.** Outer cards, the Daily Hub hero summary, floating modals, dropdown sheets, and the floating bottom navigation dock now carry subtle `--md-primary`-tinted hairline rims on `#000000` (with **Bottom Bar See-Through** continuing to fade the dock edge smoothly toward clear glass), so every preset theme — including **Champagne Gold**, **Star Ruby**, and device wallpaper colors — remains clearly recognizable in AMOLED mode.
+- **Borderless inner controls & flush countdowns (zero clustered white rings).** Removed the `1px` white rings around game-card countdowns, reorder arrows, gear buttons, quick-complete buttons, avatars, filter/history chips, top-bar status badges, score stat pills, and completed-result toggles — rendering countdowns and ghost actions flush on the card surface and giving secondary buttons and calendar/stat tiles soft theme-tinted obsidian fills (`--md-container-low` / `--md-container-high`), while preserving crisp outlines when **High Contrast** accessibility mode is enabled.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.13.0
 
 A **Today's result** dropdown on completed Daily Hub cards, a full-screen **Achievements** page with Android Predictive Back, background GitHub update checks on app open plus opt-in hourly phone notifications, crisper **AMOLED** edge and control visibility, sequential front-only timers for stacked notifications, reliable **Globle** auto-detection, and combined `×` counts on the Completion Calendar. It installs over 1.12.1 and keeps everything, every setting included. If you're on 1.12.1, you can install it from **Settings → About → Check now**.
