@@ -431,6 +431,90 @@ class HubSmokeTest {
             serverThread.join(1000)
         }
     }
+
+    @Test
+    fun hubToastTimersResultDropdownCalendarCountsAndAchievementsPage() {
+        ActivityScenario.launch(HubActivity::class.java).use { s ->
+            s.waitForJs("String(typeof showToast === 'function' && typeof renderGamesGrid === 'function')", "\"true\"")
+            // 1) Stacked toasts: only front toast runs an expiry timer; promoting behind toast starts its timer.
+            val toastJson = s.js(
+                "(function(){" +
+                    "const c = document.getElementById('toastContainer'); c.innerHTML = '';" +
+                    "showToast('First', '1', 'indigo');" +
+                    "showToast('Second', '2', 'emerald');" +
+                    "layoutToastStack(c);" +
+                    "const list = [...c.children];" +
+                    "const firstPaused = list[0].dataset.depth === '1' && list[0]._timer === null && list[0]._remainingMs === TOAST_DURATION_MS;" +
+                    "const secondActive = list[1].dataset.depth === '0' && list[1]._timer !== null;" +
+                    "dismissToast(list[1]);" +
+                    "const firstPromoted = list[0].dataset.depth === '0' && list[0]._timer !== null;" +
+                    "dismissToast(list[0]);" +
+                    "return JSON.stringify({ firstPaused, secondActive, firstPromoted });" +
+                "})()"
+            )
+            val toastRes = org.json.JSONObject(org.json.JSONTokener(toastJson).nextValue() as String)
+            assertTrue("stacked back toast pauses timer", toastRes.getBoolean("firstPaused"))
+            assertTrue("front toast runs timer", toastRes.getBoolean("secondActive"))
+            assertTrue("promoted toast starts its own timer", toastRes.getBoolean("firstPromoted"))
+
+            // 2) Daily Hub completed result dropdown + Calendar combined Missed/Failed X count + Achievements page & predictive back.
+            val uiJson = s.js(
+                "(function(){" +
+                    "const today = getCycleDateKey('00:00', 'utc');" +
+                    "const d1 = today.slice(0, 8) + '01';" +
+                    "const d2 = today.slice(0, 8) + '02';" +
+                    "state.games = [{" +
+                    "  id: 'w-res', name: 'Wordle', url: 'https://www.nytimes.com/games/wordle', resetTime: '00:00', resetZone: 'utc'," +
+                    "  status: 'completed', streak: 1, bestStreak: 1, totalPlayed: 3, totalWon: 1, lastCycleKey: today," +
+                    "  dayHistory: { [d1]: 'missed', [d2]: 'failed', [today]: 'completed' }" +
+                    "}];" +
+                    "state.historyLogs = [" +
+                    "  { gameId: 'w-res', gameName: 'Wordle', date: d1, outcome: 'Missed', score: 'Auto-marked missed', streak: 0 }," +
+                    "  { gameId: 'w-res', gameName: 'Wordle', date: d2, outcome: 'Failed', score: 'Wordle 1,001 X/6', streak: 0 }," +
+                    "  { gameId: 'w-res', gameName: 'Wordle', date: today, outcome: 'Completed', score: 'Wordle 1,002 3/6\\n🟩🟩🟩🟩🟩', streak: 1 }" +
+                    "];" +
+                    "state.settings.groupDone = false; state.settings.compactCards = false;" +
+                    "switchNavigation('dashboard', { settled: true }); renderGamesGrid();" +
+                    "const toggle = document.querySelector('[data-action=\"toggle-card-result\"][data-id=\"w-res\"]');" +
+                    "const panelBefore = document.getElementById('gcResult_w-res').classList.contains('hidden');" +
+                    "toggle.click();" +
+                    "const panelAfter = !document.getElementById('gcResult_w-res').classList.contains('hidden');" +
+                    "const chipText = toggle.querySelector('.gc-result-chip').textContent;" +
+                    "const preText = document.querySelector('#gcResult_w-res .gc-result-score').textContent;" +
+                    "selectedCalendarGameId = 'w-res';" +
+                    "const parts = today.split('-').map(Number); calendarYear = parts[0]; calendarMonth = parts[1] - 1;" +
+                    "switchNavigation('stats', { settled: true }); renderStatsAndCharts();" +
+                    "const subPlaysHtml = document.getElementById('calSummarySubPlays').innerHTML;" +
+                    "const subPlaysText = document.getElementById('calSummarySubPlays').textContent.replace(/\\s+/g, ' ').trim();" +
+                    "const monthHtml = document.getElementById('calSummaryMonthCounts').innerHTML;" +
+                    "document.getElementById('btnOpenAchievements').click();" +
+                    "const achOpen = isModalOpen('modalAchievements');" +
+                    "openAchievementDetails(0);" +
+                    "const bothOpen = isModalOpen('modalAchievements') && isModalOpen('modalAchievement');" +
+                    "window.handleBackPress();" +
+                    "const afterFirstBack = isModalOpen('modalAchievements') && !isModalOpen('modalAchievement');" +
+                    "window.onBackGestureStart(0); window.onBackGestureProgress(0.4, 0); window.onBackGestureCancel();" +
+                    "window.handleBackPress();" +
+                    "const afterSecondBack = !isModalOpen('modalAchievements');" +
+                    "state.games = []; state.historyLogs = []; saveState(); flushSyncNativeNow();" +
+                    "return JSON.stringify({ panelBefore, panelAfter, chipText, hasScore: preText.includes('3/6')," +
+                    "  noFailedIco: !subPlaysHtml.includes('ico-failed') && !monthHtml.includes('ico-failed'), subPlaysText," +
+                    "  achOpen, bothOpen, afterFirstBack, afterSecondBack });" +
+                "})()"
+            )
+            val ui = org.json.JSONObject(org.json.JSONTokener(uiJson).nextValue() as String)
+            assertTrue(ui.getBoolean("panelBefore"))
+            assertTrue(ui.getBoolean("panelAfter"))
+            assertEquals("3/6", ui.getString("chipText"))
+            assertTrue(ui.getBoolean("hasScore"))
+            assertTrue("calendar Current & Plays combine missed and failed under X", ui.getBoolean("noFailedIco"))
+            assertEquals("1 2", ui.getString("subPlaysText"))
+            assertTrue(ui.getBoolean("achOpen"))
+            assertTrue(ui.getBoolean("bothOpen"))
+            assertTrue(ui.getBoolean("afterFirstBack"))
+            assertTrue(ui.getBoolean("afterSecondBack"))
+        }
+    }
 }
 
 

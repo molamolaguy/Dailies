@@ -256,11 +256,24 @@ class HubActivity : ComponentActivity() {
         // Off the main thread (1.8.0): catching up on missed resets and scheduling work can read and
         // write files, and the hub doesn't need to wait for it to appear.
         val appCtx = applicationContext
+        val isFreshOpen = savedInstanceState == null
         Thread {
             runCatching { DailyRefreshWorker.refreshAndSchedule(appCtx) }
             runCatching { AutoBackup.schedule(appCtx) }
             runCatching { GameRecheck.schedule(appCtx) }
             runCatching { CatalogLinkChecker.schedule(appCtx) }
+            runCatching { UpdateCheck.scheduleHourlyIfEnabled(appCtx) }
+            if (isFreshOpen) {
+                runCatching {
+                    val current = runCatching {
+                        appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName
+                    }.getOrNull().orEmpty()
+                    val updateJson = UpdateCheck.runBackgroundCheck(appCtx, current, fromStartup = true)
+                    runOnUiThread {
+                        runJs("window.onUpdateCheckResult && window.onUpdateCheckResult(${jsSafeJson(updateJson)})")
+                    }
+                }
+            }
         }.start()
 
         // Edge-to-edge: draw behind the status & navigation bars.
@@ -860,17 +873,24 @@ class HubActivity : ComponentActivity() {
         // If a notification tap or external intent popped GameActivity via CLEAR_TOP without
         // delivering onActivityResult, recover the interrupted session first.
         val isInterrupt = !intent.getStringExtra(Notifier.EXTRA_GAME_ID).isNullOrBlank() ||
+            !intent.getStringExtra(UpdateCheck.EXTRA_OPEN_UPDATE).isNullOrBlank() ||
             intent.action == Intent.ACTION_SEND ||
             (intent.action == Intent.ACTION_VIEW && intent.data != null)
         consumeInterruptedGameSession(interruptedByIntent = isInterrupt)
 
         val gameId = intent.getStringExtra(Notifier.EXTRA_GAME_ID)
+        val openUpdateVer = intent.getStringExtra(UpdateCheck.EXTRA_OPEN_UPDATE)
         // HubActivity is exported (launcher + share target): only our own notifications, which carry
-        // the app-private token, may ask it to open a game.
+        // the app-private token, may ask it to open a game or trigger the update prompt.
         val trusted = intent.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.intentToken(this)
         if (!gameId.isNullOrBlank() && trusted) {
             intent.removeExtra(Notifier.EXTRA_GAME_ID)
             runJs("window.openGameInPlayer(${jsQuote(gameId)})")
+            return
+        }
+        if (!openUpdateVer.isNullOrBlank() && trusted) {
+            intent.removeExtra(UpdateCheck.EXTRA_OPEN_UPDATE)
+            runJs("window.onOpenUpdateNotification && window.onOpenUpdateNotification(${jsQuote(openUpdateVer)})")
             return
         }
 
@@ -1118,13 +1138,21 @@ class HubActivity : ComponentActivity() {
             }.start()
         }
 
-        /** Opt-in update check against the GitHub release; answers window.onUpdateCheckResult. */
+        /** Manual update check against the GitHub release; answers window.onUpdateCheckResult. */
         @JavascriptInterface
         fun checkForUpdate() {
             val current = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
             Thread {
                 val json = UpdateCheck.check(current)
                 runOnUiThread { runJs("window.onUpdateCheckResult && window.onUpdateCheckResult(${jsSafeJson(json)})") }
+            }.start()
+        }
+
+        /** Enables or disables the hourly background GitHub update check + phone notification worker. */
+        @JavascriptInterface
+        fun setHourlyUpdateCheck(on: Boolean) {
+            Thread {
+                runCatching { UpdateCheck.setHourlyEnabled(applicationContext, on) }
             }.start()
         }
 

@@ -1,3 +1,19 @@
+# Dailies 1.13.0
+
+A **Today's result** dropdown on completed Daily Hub cards, a full-screen **Achievements** page with Android Predictive Back, background GitHub update checks on app open plus opt-in hourly phone notifications, crisper **AMOLED** edge and control visibility, sequential front-only timers for stacked notifications, reliable **Globle** auto-detection, and combined `×` counts on the Completion Calendar. It installs over 1.12.1 and keeps everything, every setting included. If you're on 1.12.1, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Daily Hub completed-result dropdown & full-screen Achievements page.** Completed games with a logged result now show a **Today's result** dropdown right on their Daily Hub card (standard and compact) summarizing today's score alongside the formatted share result and a one-tap **Copy** button. Moved **Achievements** into its own full-screen page (with Android 14+ predictive back swipe-to-peek and stacked tier-detail dialogs), opened from a **View achievements** button directly below **Score History**.
+- **Background GitHub update checks & hourly phone notifications.** Dailies now checks GitHub Releases in the background upon opening the app and notifies you when a newer version is out, while **Settings → About → Check for Updates** now runs an hourly background `WorkManager` check (`UpdateCheckWorker`) that sends a notification straight to your phone when a new release is published.
+- **AMOLED edge & UI visibility overhaul.** Consolidated conflicting `[data-amoled="true"]` rules and paired true `#000000` OLED surfaces with stepped obsidian inner containers (`#07070B`–`#232330`) and crisp accent-tinted hairline borders so cards, unplayed calendar cells, modal sheets, dropdown menus, inputs, ghost buttons, chips, sliders, toasts, and floating navigation docks never crush into black.
+- **Sequential stacked notifications, Globle auto-logging & Calendar counts.** Stacked in-app notifications now run individual countdown timers only while at the front of the stack (`depth === 0`) so queued notifications no longer clear all at once; fixed **Globle** auto-logging where the Statistics popup's sibling `Practice` CTA button tripped `isNonDailyModeScreen()` (plus SPA `pushState` route tracking from `/` to `/game` and `about:blank` ad-frame filtering); and combined **Missed** and **Failed** counts under a single `×` marker in the Completion Calendar's **Current** and **Plays** boxes.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.12.1
 
 Cleaner **Brushed Champagne Gold** and **Star Ruby** app icons and Dark / Light / AMOLED surfaces, expanded score & personal-best accuracy across multi-keycap grids, golf, word-hunt, and quiz puzzles, smarter duplicate and catalog maintenance, and reliability fixes across the Hub, Web PWA, in-game hooks, and Android shell. It installs over 1.12.0 and keeps everything, every setting included. If you're on 1.12.0, you can install it from **Settings → About → Check now**.
