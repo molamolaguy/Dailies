@@ -23,7 +23,7 @@ Transparent 96 px PNGs rendered from **Material Symbols Rounded** (Apache-2.0, s
 
 ## Icon previews & generators
 
-- `app-icon-styles.png`, `app-icon-gold.png`: preview sheets for the selectable app icon styles.
+- `app-icon-styles.png`: preview sheet for the selectable app icon styles.
 - `gold-icon.js`: renders the Gold adaptive-icon layers (`mipmap-*/ic_gold_fg.png`, `ic_gold_bg.png`), legacy PNGs, and `goldIconSvg` in `app/src/main/assets/index.html`.
 - `ruby-icon.js`: renders the step-cut Ruby adaptive-icon layers (`mipmap-*/ic_ruby_fg.png`, `ic_ruby_bg.png`), legacy PNGs, and `rubyIconSvg` in `app/src/main/assets/index.html`.
 - `ruby-css.js`: generates the Ruby accent CSS block in `app/src/main/assets/app.css` from the Gold accent rules.

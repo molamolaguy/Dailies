@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.TextView
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,6 +28,20 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class GamePlayerTest {
     private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+
+    /**
+     * When a [ActivityScenario.launchActivityForResult] test manually calls [Activity.finish], wait
+     * briefly for [GameActivity] to reach [Lifecycle.State.DESTROYED] before [ActivityScenario.close]
+     * runs. Otherwise `close()` tries `startEmptyActivitySync()` after `BootstrapActivity` has already
+     * exited, which Android 14+ blocks as a background activity launch for the full 45s latch timeout.
+     */
+    private fun ActivityScenario<*>.awaitDestroyed(timeoutMs: Long = 5_000) {
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < end) {
+            if (runCatching { state == Lifecycle.State.DESTROYED }.getOrDefault(true)) return
+            Thread.sleep(25)
+        }
+    }
 
     private fun findByDescription(v: View, desc: String): View? {
         if (v.contentDescription?.toString() == desc) return v
@@ -71,6 +86,7 @@ class GamePlayerTest {
             assertEquals(1, earlier.length())
             assertEquals("a", earlier.getJSONObject(0).getString("id"))
             assertTrue(earlier.getJSONObject(0).getLong("openedAt") > 0)
+            s.awaitDestroyed()
         }
     }
 
@@ -109,6 +125,7 @@ class GamePlayerTest {
             assertEquals("b", data.getStringExtra(GameActivity.EXTRA_ID))
             val earlier = JSONArray(data.getStringExtra(GameActivity.EXTRA_EARLIER) ?: "[]")
             assertEquals("Game A #12 3/6\n🟩🟩🟩", earlier.getJSONObject(0).getString("share"))
+            s.awaitDestroyed()
         }
     }
 
@@ -148,6 +165,7 @@ class GamePlayerTest {
                 a.finish()
             }
             assertEquals("b", s.result.resultData.getStringExtra(GameActivity.EXTRA_ID))
+            s.awaitDestroyed()
         }
     }
 
@@ -166,6 +184,7 @@ class GamePlayerTest {
                 a.finish()
             }
             assertEquals("a", s.result.resultData.getStringExtra(GameActivity.EXTRA_ID))
+            s.awaitDestroyed()
         }
     }
 
@@ -191,6 +210,7 @@ class GamePlayerTest {
             val data = s.result.resultData
             assertEquals("b", data.getStringExtra(GameActivity.EXTRA_ID))
             assertEquals(null, data.getStringExtra(GameActivity.EXTRA_SHARE_TEXT))
+            s.awaitDestroyed()
         }
     }
 
@@ -268,21 +288,30 @@ class GamePlayerTest {
     private var pageCssWidth = 0f
     private fun js0Width(wv: WebView, density: Float): Float = if (pageCssWidth > 0f) pageCssWidth else wv.width / density
 
+    /**
+     * Cancels [GameActivity]'s initial external URL load and injects [page] at [baseUrl] without
+     * waiting 1.5s per test for live network DNS/TLS.
+     */
+    private fun ActivityScenario<GameActivity>.loadTestPage(baseUrl: String, page: String) {
+        onActivity { a -> findWebView(a.window.decorView)!!.stopLoading() }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL(baseUrl, page, "text/html", "utf-8", null) }
+    }
+
     @Test
     fun aDropDownOnAGamePageOpensTheAppsOwnMenu() {
         val intent = Intent(ctx, GameActivity::class.java)
             .putExtra(GameActivity.EXTRA_ID, "a")
             .putExtra(GameActivity.EXTRA_NAME, "Game A")
             .putExtra(GameActivity.EXTRA_URL, "https://example.com/a")
-        ActivityScenario.launchActivityForResult<GameActivity>(intent).use { s ->
-            Thread.sleep(1_500)
+        ActivityScenario.launch<GameActivity>(intent).use { s ->
             val page = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
                 <body style="margin:0;padding:24px;font:16px sans-serif">
                 <select id="diff" style="font-size:18px;padding:10px;width:240px"><option>Easy</option><option selected>Medium</option><option>Hard</option></select>
                 <p id="log">none</p>
                 <script>document.getElementById('diff').addEventListener('change', function (e) { document.getElementById('log').textContent = e.target.value; });</script>
                 </body></html>"""
-            s.onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL("https://example.com/a", page, "text/html", "utf-8", null) }
+            s.loadTestPage("https://example.com/a", page)
             s.waitForJs("String(window.__dailiesSelectMenu === true && !!document.getElementById('diff'))", "\"true\"")
             pageCssWidth = s.js("String(document.documentElement.clientWidth)").trim('"').toFloat()
             s.tap("#diff")
@@ -291,7 +320,6 @@ class GamePlayerTest {
             // The page itself is left as it was until something is chosen.
             assertEquals("\"none\"", s.js("document.getElementById('log').textContent"))
             assertEquals("\"Medium\"", s.js("document.getElementById('diff').value"))
-            s.onActivity { a -> a.finish() }
         }
     }
 
@@ -307,11 +335,9 @@ class GamePlayerTest {
             .putExtra(GameActivity.EXTRA_ID, "a")
             .putExtra(GameActivity.EXTRA_NAME, "Game A")
             .putExtra(GameActivity.EXTRA_URL, "https://example.com/a")
-        ActivityScenario.launchActivityForResult<GameActivity>(intent).use { s ->
-            Thread.sleep(1_500)
-            s.onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL("https://example.com/a", page, "text/html", "utf-8", null) }
+        ActivityScenario.launch<GameActivity>(intent).use { s ->
+            s.loadTestPage("https://example.com/a", page)
             block(s)
-            s.onActivity { a -> a.finish() }
         }
     }
 
@@ -480,6 +506,7 @@ class GamePlayerTest {
             assertEquals("b", data.getStringExtra(GameActivity.EXTRA_ID))
             val earlier = JSONArray(data.getStringExtra(GameActivity.EXTRA_EARLIER) ?: "[]")
             assertEquals("", earlier.getJSONObject(0).getString("share"))
+            s.awaitDestroyed()
         }
     }
 
@@ -523,9 +550,8 @@ class GamePlayerTest {
             .putExtra(GameActivity.EXTRA_ID, "globle")
             .putExtra(GameActivity.EXTRA_NAME, "Globle")
             .putExtra(GameActivity.EXTRA_URL, "https://globle-game.com/game")
-        ActivityScenario.launchActivityForResult<GameActivity>(intent).use { s ->
-            Thread.sleep(1_500)
-            s.onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL("https://globle-game.com/game", page, "text/html", "utf-8", null) }
+        ActivityScenario.launch<GameActivity>(intent).use { s ->
+            s.loadTestPage("https://globle-game.com/game", page)
             s.waitForJs("String(!!document.getElementById('guess'))", "\"true\"")
             pageCssWidth = s.js("String(document.documentElement.clientWidth)").trim('"').toFloat()
             s.tap("#guess")
@@ -537,7 +563,6 @@ class GamePlayerTest {
                 Thread.sleep(250)
             }
             assertTrue("Globle stats popup Share button is auto-captured; shown: $shown", shown.contains("Globle result saved"))
-            s.onActivity { a -> a.finish() }
         }
     }
 
@@ -565,9 +590,8 @@ class GamePlayerTest {
             .putExtra(GameActivity.EXTRA_ID, "krillion")
             .putExtra(GameActivity.EXTRA_NAME, "Krillion")
             .putExtra(GameActivity.EXTRA_URL, "https://krillion.io/")
-        ActivityScenario.launchActivityForResult<GameActivity>(intent).use { s ->
-            Thread.sleep(1_500)
-            s.onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL("https://krillion.io/", page, "text/html", "utf-8", null) }
+        ActivityScenario.launch<GameActivity>(intent).use { s ->
+            s.loadTestPage("https://krillion.io/", page)
             val end = System.currentTimeMillis() + 10_000
             var shown = ""
             while (System.currentTimeMillis() < end) {
@@ -576,7 +600,6 @@ class GamePlayerTest {
                 Thread.sleep(250)
             }
             assertTrue("Krillion below-the-fold Copy result button is auto-captured; shown: $shown", shown.contains("Krillion result saved"))
-            s.onActivity { a -> a.finish() }
         }
     }
 
@@ -595,9 +618,8 @@ class GamePlayerTest {
             .putExtra(GameActivity.EXTRA_ID, "krillion-scroll")
             .putExtra(GameActivity.EXTRA_NAME, "Krillion")
             .putExtra(GameActivity.EXTRA_URL, "https://krillion.io/")
-        ActivityScenario.launchActivityForResult<GameActivity>(intent).use { s ->
-            Thread.sleep(1_500)
-            s.onActivity { a -> findWebView(a.window.decorView)!!.loadDataWithBaseURL("https://krillion.io/", page, "text/html", "utf-8", null) }
+        ActivityScenario.launch<GameActivity>(intent).use { s ->
+            s.loadTestPage("https://krillion.io/", page)
             s.waitForJs("String(!!document.getElementById('copyFar'))", "\"true\"")
             s.js("window.scrollTo(0, 5800); window.dispatchEvent(new Event('scroll')); 'ok'")
             val end = System.currentTimeMillis() + 10_000
@@ -608,7 +630,6 @@ class GamePlayerTest {
                 Thread.sleep(250)
             }
             assertTrue("scrolling Copy result into view captures the result; shown: $shown", shown.contains("Krillion result saved"))
-            s.onActivity { a -> a.finish() }
         }
     }
 }

@@ -83,18 +83,19 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "platforms;android-37.0" "build-tools;37.0.0"
       - name: Build the app and test APKs
-        run: $GRADLE --no-daemon assembleDebug assembleDebugAndroidTest
+        run: $GRADLE assembleDebug assembleDebugAndroidTest
       - name: Run on an Android 14 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
+          cores: 4
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           # On failure, print the crash buffer and any fatal exception before the emulator shuts down.
           script: >-
-            $GRADLE --no-daemon connectedDebugAndroidTest && { adb logcat -d -s SwipeTiming:I | tail -n 200; true; } || { adb logcat -d -b crash | tail -n 120; adb logcat -d | grep -E -A40 "FATAL EXCEPTION|Process. com.dailygames" | head -n 200; adb logcat -d | grep -iE "com.dailygames.hub" | grep -iE "kill|died|force.stop|crash|changed" | tail -n 60; exit 1; }
+            $GRADLE connectedDebugAndroidTest && { adb logcat -d -s SwipeTiming:I | tail -n 200; true; } || { adb logcat -d -b crash | tail -n 120; adb logcat -d | grep -E -A40 "FATAL EXCEPTION|Process. com.dailygames" | head -n 200; adb logcat -d | grep -iE "com.dailygames.hub" | grep -iE "kill|died|force.stop|crash|changed" | tail -n 60; exit 1; }
       - name: Show failing device tests
         if: failure()
         run: |
