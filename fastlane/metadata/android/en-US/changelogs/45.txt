@@ -1,0 +1,2 @@
+- Refined AMOLED mode with subtle theme-tinted card hairlines on true #000000 cards, modals, and the floating navigation dock so your chosen color theme shines through cleanly.
+- Removed clustered white rings around inner buttons, chips, avatars, and countdowns in AMOLED mode in favor of flush countdowns and soft borderless theme-tinted controls.

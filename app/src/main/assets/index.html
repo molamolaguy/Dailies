@@ -1446,7 +1446,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.13.0';
+    const APP_VERSION = '1.13.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5072,6 +5072,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.13.1': [
+        ['palette', 'Theme-tinted AMOLED rims & cleaner controls', 'AMOLED mode now pairs true #000000 cards with subtle theme-colored card hairlines, soft theme-tinted surfaces, and flush borderless inner buttons and countdowns — eliminating clustered white rings while letting your chosen theme shine.']
+      ],
       '1.13.0': [
         ['layers', "Today's result dropdown & Achievements page", "Completed cards with a logged result now expand to show today's score and copied result right on the Daily Hub, and Achievements now opens on its own full-screen page with Android predictive back."],
         ['refresh', 'Background & hourly GitHub update alerts', 'Dailies checks GitHub in the background when opened and, when Check for Updates is enabled in Settings → About, checks every hour and sends a notification to your phone.'],

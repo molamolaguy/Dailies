@@ -950,17 +950,25 @@ html[data-ruby="true"][data-theme="light"] .toast-stack-badge { color: #5C0518; 
 
 /* ==========================================================================
    AMOLED: true #000000 canvas and primary cards for OLED power savings, paired
-   with stepped obsidian inner surfaces and crisp accent-tinted hairline borders
-   so edges, controls, calendar cells, and modals never crush into black.
+   with theme-tinted card hairlines and soft borderless inner controls so edges
+   stay distinct without clustering white rings around adjacent buttons.
    ========================================================================== */
 [data-amoled="true"] {
   --md-surface: #000000 !important;
-  --md-container: #07070B !important;
-  --md-container-low: #0C0C12 !important;
-  --md-container-high: #15151E !important;
-  --md-container-highest: #232330 !important;
-  --md-outline: rgba(255, 255, 255, 0.22) !important;
+  --md-container: #000000 !important;
+  --md-container-low: #09090D !important;
+  --md-container-high: #111117 !important;
+  --md-container-highest: #1A1A22 !important;
+  --md-outline: rgba(255, 255, 255, 0.18) !important;
   --md-glow: rgba(0, 0, 0, 0) !important;
+}
+@supports (color: color-mix(in srgb, #fff 50%, #000)) {
+  [data-amoled="true"] {
+    --md-container-low: color-mix(in srgb, var(--md-primary-container) 26%, #09090D) !important;
+    --md-container-high: color-mix(in srgb, var(--md-primary-container) 36%, #111117) !important;
+    --md-container-highest: color-mix(in srgb, var(--md-primary-container) 46%, #1A1A22) !important;
+    --md-outline: color-mix(in srgb, var(--md-primary) 28%, transparent) !important;
+  }
 }
 html[data-amoled="true"][data-contrast="high"] {
   --md-outline: rgba(255, 255, 255, 0.46) !important;
@@ -968,28 +976,39 @@ html[data-amoled="true"][data-contrast="high"] {
 [data-amoled="true"] body { background: #000000 !important; background-image: none !important; }
 [data-amoled="true"] .glass-card {
   background: #000000;
-  border-color: rgba(255, 255, 255, 0.22) !important;
-  border-color: color-mix(in srgb, color-mix(in srgb, var(--md-primary) 35%, #ffffff) 24%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 30%, transparent) !important;
   box-shadow: none;
 }
 html[data-amoled="true"][data-contrast="high"] .glass-card { border-color: rgba(255, 255, 255, 0.46) !important; }
-[data-amoled="true"] .m4-floating-dock { background: rgba(0, 0, 0, 0.96); border-color: rgba(255, 255, 255, 0.24); box-shadow: none; }
+[data-amoled="true"] .m4-floating-dock { background: rgba(0, 0, 0, 0.96); border-color: rgba(255, 255, 255, 0.20); box-shadow: none; }
 [data-amoled="true"] .bg-slate-800,
 [data-amoled="true"] .hover\:bg-slate-800:hover,
-[data-amoled="true"] .hover\:bg-slate-700:hover { background-color: #16161F !important; }
+[data-amoled="true"] .hover\:bg-slate-700:hover {
+  background-color: #111117 !important;
+  background-color: color-mix(in srgb, var(--md-primary-container) 30%, #101016) !important;
+}
 [data-amoled="true"] .bg-slate-900,
 [data-amoled="true"] .bg-slate-900\/70,
 [data-amoled="true"] .bg-slate-900\/80,
 [data-amoled="true"] .bg-slate-900\/85,
 [data-amoled="true"] .bg-slate-900\/90,
-[data-amoled="true"] .bg-slate-900\/95 { background-color: #07070B !important; }
+[data-amoled="true"] .bg-slate-900\/95 {
+  background-color: #07070B !important;
+  background-color: color-mix(in srgb, var(--md-primary-container) 18%, #060609) !important;
+}
 [data-amoled="true"] .bg-slate-950,
-[data-amoled="true"] .bg-slate-950\/30 { background-color: #0B0B11 !important; }
+[data-amoled="true"] .bg-slate-950\/30 {
+  background-color: #09090D !important;
+  background-color: color-mix(in srgb, var(--md-primary-container) 22%, #08080C) !important;
+}
 [data-amoled="true"] input:not([type="checkbox"]):not([type="range"]),
 [data-amoled="true"] select,
 [data-amoled="true"] textarea {
-  background-color: #0C0C12 !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
+  background-color: #09090D !important;
+  background-color: color-mix(in srgb, var(--md-primary-container) 20%, #08080C) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 24%, transparent) !important;
 }
 [data-amoled="true"] input:not([type="checkbox"]):not([type="range"]):focus,
 [data-amoled="true"] select:focus,
@@ -997,21 +1016,34 @@ html[data-amoled="true"][data-contrast="high"] .glass-card { border-color: rgba(
   border-color: var(--md-primary) !important;
 }
 [data-amoled="true"] .border-slate-800,
-[data-amoled="true"] .border-slate-900\/40 { border-color: rgba(255, 255, 255, 0.17) !important; }
-[data-amoled="true"] .border-slate-700 { border-color: rgba(255, 255, 255, 0.25) !important; }
+[data-amoled="true"] .border-slate-900\/40 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 18%, transparent) !important;
+}
+[data-amoled="true"] .border-slate-700 {
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 26%, transparent) !important;
+}
 [data-amoled="true"] .bg-black\/80 { background-color: rgba(0, 0, 0, 0.88); }
-[data-amoled="true"] .return-card { background: #0C0C12; border-color: rgba(255, 255, 255, 0.25); }
+[data-amoled="true"] .return-card { background: #08080C; border-color: rgba(255, 255, 255, 0.22); }
 html[data-amoled="true"][data-contrast="high"] .return-card { border-color: rgba(255, 255, 255, 0.46); }
 [data-amoled="true"] .cal-cell:not(.done):not(.failed):not(.missed):not(.empty) {
-  background: #0B0B11;
-  border-color: rgba(255, 255, 255, 0.19);
+  background: #08080C;
+  background: color-mix(in srgb, var(--md-primary-container) 22%, #08080C);
+  border-color: rgba(255, 255, 255, 0.12);
+  border-color: color-mix(in srgb, var(--md-primary) 16%, transparent);
 }
 [data-amoled="true"] .cal-cell.today { border-color: var(--today-c, var(--md-primary)); }
 [data-amoled="true"] .m3-shape-avatar,
 [data-amoled="true"] .m3-shape-avatar-compact {
-  background-color: #15151E;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: #0E0E14;
+  background-color: color-mix(in srgb, var(--md-primary-container) 30%, #0E0E14);
+  border: 0;
   box-shadow: none;
+}
+html[data-amoled="true"][data-contrast="high"] .m3-shape-avatar,
+html[data-amoled="true"][data-contrast="high"] .m3-shape-avatar-compact {
+  border: 1px solid rgba(255, 255, 255, 0.34);
 }
 
 /* ==========================================================================
@@ -2315,8 +2347,10 @@ html[data-theme="light"] input[type="checkbox"]:not(:checked) {
 }
 html[data-theme="light"] input[type="checkbox"]:not(:checked)::before { background-color: var(--lt-faint); }
 [data-amoled="true"] input[type="checkbox"]:not(:checked) {
-  background-color: #0d0d0f;
-  border-color: rgba(255, 255, 255, 0.30);
+  background-color: #0A0A0F;
+  background-color: color-mix(in srgb, var(--md-primary-container) 22%, #0A0A0F);
+  border-color: rgba(255, 255, 255, 0.24);
+  border-color: color-mix(in srgb, var(--md-primary) 34%, rgba(255, 255, 255, 0.16));
 }
 html[data-contrast="high"] input[type="checkbox"]:not(:checked) { border-color: rgba(255, 255, 255, 0.65); }
 html[data-theme="light"][data-contrast="high"] input[type="checkbox"]:not(:checked) { border-color: rgba(0, 0, 0, 0.65); }
@@ -2983,35 +3017,85 @@ html[data-theme="light"] .gc-result-compact-btn > .chev {
 }
 html[data-theme="light"] .gc-result-summary-v { color: var(--lt-on-surface); }
 
-/* ==== Comprehensive AMOLED Edge & Element Visibility Overrides ==== */
-[data-amoled="true"] .app-topbar-shell {
+/* ==== Comprehensive AMOLED Theme-Tinted Rims & Borderless Inner Controls ==== */
+[data-amoled="true"] .app-topbar-shell,
+[data-amoled="true"] .add-page-topbar {
   background: #000000;
-  border-bottom-color: rgba(255, 255, 255, 0.16);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: color-mix(in srgb, var(--md-primary) 22%, transparent);
 }
 html[data-amoled="true"].app-scrolled .app-topbar-shell,
 [data-amoled="true"] .add-game-page.page-scrolled .add-page-topbar {
-  border-bottom-color: rgba(255, 255, 255, 0.24);
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+  border-bottom-color: color-mix(in srgb, var(--md-primary) 34%, transparent);
   box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.85);
 }
-html[data-amoled="true"]:not([data-gold="true"]):not([data-ruby="true"]) .hub-hero,
-html[data-amoled="true"]:not([data-gold="true"]):not([data-ruby="true"]) .hub-hero.glass-card {
-  background: #08080D;
-  border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--md-primary) 40%, #ffffff) 26%, transparent) !important;
+html[data-amoled="true"] .hub-hero,
+html[data-amoled="true"] .hub-hero.glass-card {
+  background: #07070A !important;
+  background: color-mix(in srgb, var(--md-primary-container) 20%, #040406) !important;
+  border: 1px solid rgba(255, 255, 255, 0.20) !important;
+  border: 1px solid color-mix(in srgb, var(--md-primary) 34%, transparent) !important;
+  box-shadow: none !important;
 }
-[data-amoled="true"] .gc-countdown,
-[data-amoled="true"] .gc-actions > .icon-btn:not(.play-btn),
-[data-amoled="true"] .reorder,
-[data-amoled="true"] .done-section-head,
-[data-amoled="true"] .filter-tab:not(.on),
-[data-amoled="true"] .hist-chip:not(.on),
-[data-amoled="true"] .cal-nav .icon-btn,
-[data-amoled="true"] .add-page-topbar .icon-btn {
-  background-color: #0C0C12;
-  border: 1px solid rgba(255, 255, 255, 0.20);
+html[data-amoled="true"][data-contrast="high"] .hub-hero,
+html[data-amoled="true"][data-contrast="high"] .hub-hero.glass-card {
+  border: 1.5px solid rgba(255, 255, 255, 0.46) !important;
+}
+/* Flush countdown & ghost actions + soft borderless inner pills (no clustered white rings) */
+html[data-amoled="true"]:not([data-contrast="high"]) .gc-countdown {
+  background: transparent;
+  border-color: transparent;
+  padding-left: 2px;
+}
+html[data-amoled="true"]:not([data-contrast="high"]) .gc-actions > .icon-btn.ghost,
+html[data-amoled="true"]:not([data-contrast="high"]) .reorder {
+  background: transparent;
+  border-color: transparent;
+}
+html[data-amoled="true"]:not([data-contrast="high"]) .gc-actions > .icon-btn:not(.play-btn):not(.ghost),
+html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-compact-btn,
+html[data-amoled="true"]:not([data-contrast="high"]) .done-section-head,
+html[data-amoled="true"]:not([data-contrast="high"]) .filter-tab:not(.on),
+html[data-amoled="true"]:not([data-contrast="high"]) .hist-chip:not(.on),
+html[data-amoled="true"]:not([data-contrast="high"]) .cal-nav .icon-btn,
+html[data-amoled="true"]:not([data-contrast="high"]) .recap-nav .icon-btn,
+html[data-amoled="true"]:not([data-contrast="high"]) .add-page-topbar .icon-btn,
+html[data-amoled="true"]:not([data-contrast="high"]) #appHeader .icon-btn,
+html[data-amoled="true"]:not([data-contrast="high"]) .copy-today,
+html[data-amoled="true"]:not([data-contrast="high"]) .hub-sort.tsel-btn:not(.sorted),
+html[data-amoled="true"]:not([data-contrast="high"]) #btnHubSearch,
+html[data-amoled="true"]:not([data-contrast="high"]) .fold-chev {
+  background: #0B0B10;
+  background: color-mix(in srgb, var(--md-primary-container) 26%, #0B0B10);
+  border-color: transparent !important;
+  box-shadow: none;
+}
+html[data-amoled="true"]:not([data-contrast="high"]) #appHeader .hero-pill,
+html[data-amoled="true"]:not([data-contrast="high"]) .hero-pill,
+html[data-amoled="true"]:not([data-contrast="high"]) .status-pill,
+html[data-amoled="true"]:not([data-contrast="high"]) .score-pill,
+html[data-amoled="true"]:not([data-contrast="high"]) .pb-chip,
+html[data-amoled="true"]:not([data-contrast="high"]) .recap-segs {
+  border-color: transparent !important;
+}
+html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-toggle {
+  background: #09090D;
+  background: color-mix(in srgb, var(--md-primary-container) 22%, #09090D);
+  border-color: transparent;
+}
+[data-amoled="true"] .stat-tile,
+[data-amoled="true"] .tsel-btn:not(.hub-sort) {
+  background: #08080C;
+  background: color-mix(in srgb, var(--md-primary-container) 22%, #08080C);
+  border-color: rgba(255, 255, 255, 0.14);
+  border-color: color-mix(in srgb, var(--md-primary) 20%, transparent);
 }
 [data-amoled="true"] .hist-day {
-  background: #08080D;
-  border-color: rgba(255, 255, 255, 0.19);
+  background: #050508;
+  background: color-mix(in srgb, var(--md-primary-container) 16%, #050508);
+  border-color: rgba(255, 255, 255, 0.14);
+  border-color: color-mix(in srgb, var(--md-primary) 20%, transparent);
 }
 [data-amoled="true"] .hist-row,
 [data-amoled="true"] .gc-result-wrap,
@@ -3020,35 +3104,48 @@ html[data-amoled="true"]:not([data-gold="true"]):not([data-ruby="true"]) .hub-he
 [data-amoled="true"] #viewSettings .set-row:not(.hidden):not(.android-only) ~ .set-row,
 html[data-amoled="true"]:not(.web) #viewSettings .set-row.android-only:not(.hidden) ~ .set-row,
 [data-amoled="true"] #viewSettings .set-row + .grid > .set-row:first-child {
-  border-top-color: rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.12);
+  border-top-color: color-mix(in srgb, var(--md-primary) 18%, transparent);
 }
 [data-amoled="true"] .hist-score {
-  background: #050508;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #030305;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 16%, transparent);
 }
 [data-amoled="true"] [role="dialog"].fixed .modal-panel:not(.add-game-plane),
 [data-amoled="true"] .return-card,
 [data-amoled="true"] .tsel-menu,
 [data-amoled="true"] .bulk-bar {
-  background: #0C0C12 !important;
-  border: 1px solid rgba(255, 255, 255, 0.25) !important;
-  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.90), 0 0 0 1px rgba(255, 255, 255, 0.06) !important;
+  background: #08080C !important;
+  background: color-mix(in srgb, var(--md-primary-container) 22%, #07070B) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border: 1px solid color-mix(in srgb, var(--md-primary) 34%, transparent) !important;
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.92) !important;
 }
 [data-amoled="true"] .app-toast {
   background: color-mix(in srgb, var(--md-primary-container) 34%, #08080D);
-  border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--md-primary) 45%, #ffffff) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 38%, transparent);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.85);
 }
 [data-amoled="true"] .set-range::-webkit-slider-thumb {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.30), 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 45%, rgba(255, 255, 255, 0.2)), 0 1px 4px rgba(0, 0, 0, 0.65);
 }
 [data-amoled="true"] .set-range::-moz-range-thumb {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.30), 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 45%, rgba(255, 255, 255, 0.2)), 0 1px 4px rgba(0, 0, 0, 0.65);
 }
+html[data-amoled="true"] .m4-floating-dock,
 html[data-amoled="true"][data-gold="true"] .m4-floating-dock,
 html[data-amoled="true"][data-ruby="true"] .m4-floating-dock {
   background: rgba(0, 0, 0, 0.82) !important;
   background: linear-gradient(rgba(255, 255, 255, var(--nav-sheen)), rgba(255, 255, 255, calc(var(--nav-sheen) * 0.35))),
               color-mix(in srgb, #000000 var(--nav-alpha), transparent) !important;
-  border-color: rgba(255, 255, 255, max(0.24, var(--nav-edge))) !important;
+  border-color: rgba(255, 255, 255, var(--nav-edge)) !important;
+  border-color: color-mix(in srgb, var(--md-primary) min(44%, calc(var(--nav-accent) * 120%)), rgba(255, 255, 255, calc(var(--nav-edge) * (1 - var(--nav-accent)) * 0.45))) !important;
+}
+html[data-amoled="true"][data-gold="true"] .m4-floating-dock::before,
+html[data-amoled="true"][data-ruby="true"] .m4-floating-dock::before {
+  display: none;
+}
+html[data-amoled="true"][data-contrast="high"] .m4-floating-dock {
+  border-color: rgba(255, 255, 255, 0.46) !important;
 }
