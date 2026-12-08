@@ -100,6 +100,7 @@ class ScheduleChangeReceiver : BroadcastReceiver() {
                         // post any reset that happened meanwhile, then arm the next one. (Arming alone
                         // would also REPLACE the overdue WorkManager backup, so the alert would be lost.)
                         DailyRefreshWorker.runRefresh(app)
+                        runCatching { UpdateCheck.scheduleHourlyIfEnabled(app) }
                     }
                     Mode.CATCH_UP_AND_SCHEDULE -> {
                         // Exact-alarm permission changed: catch up any unannounced reset without

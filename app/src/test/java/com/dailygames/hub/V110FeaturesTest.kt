@@ -225,6 +225,18 @@ class V110FeaturesTest {
         assertTrue(UpdateInstaller.isAllowedHost("release-assets.githubusercontent.com"))
         assertFalse(UpdateInstaller.isAllowedHost("evil.githubusercontent.com"))
         assertFalse(UpdateInstaller.isAllowedHost("attacker.example"))
+
+        val (title, body) = UpdateCheck.formatUpdateNotification("1.13.0")
+        assertEquals("Dailies 1.13.0 is available", title)
+        assertTrue(body.contains("install", ignoreCase = true))
+
+        // Hourly background pass notifies once per new release version, while app open (forceNotify = true) notifies again.
+        assertFalse(UpdateCheck.shouldNotifyForResult(ok = false, newer = true, latest = "1.13.0", lastNotifiedVersion = null, forceNotify = true))
+        assertFalse(UpdateCheck.shouldNotifyForResult(ok = true, newer = false, latest = "1.12.1", lastNotifiedVersion = null, forceNotify = true))
+        assertTrue(UpdateCheck.shouldNotifyForResult(ok = true, newer = true, latest = "1.13.0", lastNotifiedVersion = "", forceNotify = false))
+        assertFalse(UpdateCheck.shouldNotifyForResult(ok = true, newer = true, latest = "1.13.0", lastNotifiedVersion = "1.13.0", forceNotify = false))
+        assertTrue(UpdateCheck.shouldNotifyForResult(ok = true, newer = true, latest = "1.13.1", lastNotifiedVersion = "1.13.0", forceNotify = false))
+        assertTrue(UpdateCheck.shouldNotifyForResult(ok = true, newer = true, latest = "1.13.0", lastNotifiedVersion = "1.13.0", forceNotify = true))
     }
 
     @Test

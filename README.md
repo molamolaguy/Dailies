@@ -47,7 +47,7 @@ Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`),
 2. Open the downloaded APK and allow installation when Android prompts.
 
 Every public release is signed with the same key, so updates install cleanly over your existing copy and keep all games, streaks, history, and settings.
-- **In-app updates**: Turn on **Settings → About → Check for Updates** (or tap **Check now**) to download and install new releases directly inside Dailies.
+- **In-app updates**: Dailies checks GitHub in the background when opened (and every hour with phone notifications if **Settings → About → Check for Updates** is turned on), letting you download and install new releases directly inside the app.
 - **Obtainium**: Point [Obtainium](https://obtainium.imranr.dev/) at `https://github.com/molamolaguy/Dailies` for automatic background update checks.
 
 <details>
