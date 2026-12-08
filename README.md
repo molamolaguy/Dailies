@@ -11,32 +11,32 @@
 </div>
 
 <p align="center">
-  <img src="design/screens-readme/1-hub.png" width="200" alt="Daily Hub: Today's Progress hero card, Play all, live reset countdowns, and floating navigation dock" />
-  <img src="design/screens-readme/2-calendar.png" width="200" alt="My Results: monthly completion calendar, streaks, win rate, and personal bests" />
-  <img src="design/screens-readme/3-recap.png" width="200" alt="My Results: weekly recap card and day-grouped Score History with expanded result grid" />
-  <img src="design/screens-readme/4-themes.png" width="200" alt="Settings: 14 Material 3 Expressive color themes including Brushed Champagne Gold and Star Ruby" />
+  <img src="design/screens-readme/1-hub.png" width="200" alt="Daily Hub: Today's Progress hero card, Play all, expandable Today's result dropdown on completed cards, and floating navigation dock" />
+  <img src="design/screens-readme/2-calendar.png" width="200" alt="My Results: monthly completion calendar with Solved, Failed, and Missed days, Current and Plays streak summaries, and Score stats" />
+  <img src="design/screens-readme/3-recap.png" width="200" alt="My Results: weekly recap card, Score History with Solved/Failed/Missed filters and expanded result grid, and View achievements button" />
+  <img src="design/screens-readme/4-themes.png" width="200" alt="Settings: 14 Material 3 Expressive preset themes including Brushed Champagne Gold and Star Ruby on pitch-black AMOLED with theme-tinted rims" />
 </p>
 
 ---
 
 ## Highlights
 
-- **Add any daily game by link or title** — Type a title to search **947+ built-in daily games** on the full-screen Add / Edit Game page, or paste / share any URL (including Wordle, Connections, Strands, Nerdle, Globle, Farflung, Nintendoku, Pokedoku, TimeGuessr, Bandle, and LinkedIn games). Dailies scrapes the live and rendered page to fill in the game's title, icon, category, target format / par, concise how-to-play description, daily reset time, and published time zone, while catching duplicate or redirected game links.
+- **Add any daily game by link or title** — Type a title to search **947 built-in daily games** on the full-screen Add / Edit Game page (with Android Predictive Back), or paste / share any URL (including Wordle, Connections, Strands, Nerdle, Globle, Farflung, Nintendoku, Pokedoku, TimeGuessr, Bandle, and LinkedIn games). Dailies scrapes the live and rendered page to fill in the game's title, icon, category, target format / par, concise how-to-play description, daily reset time, and published time zone, while catching duplicate or redirected game links and running biweekly Wi-Fi link checks to adopt moved URLs automatically.
 - **Exact time-zone reset clocks & alerts** — Stores each puzzle's reset in the zone the game publishes it in (`local`, `UTC`, fixed `UTC±offset`, or any IANA zone like `America/New_York` or `Europe/Berlin`) and converts it to your phone's local clock across DST changes. Optionally checks weekly for game page updates and suggests schedule fixes if puzzle numbers drift.
-- **Play all & ad-free built-in player** — Tap **Play all** to run through every unplayed game in sequence, or switch games from the player's top bar. Includes a built-in blocker (~316,000 ad/tracker domains, 21,500 URL rules, and 42,900 cosmetic rules) with a per-site shield toggle, cookie-banner hiding, dark mode for bright game sites, per-site page zoom, pull-to-refresh, and Wi-Fi asset preloading after reset.
-- **Automatic result logging & screenshot OCR** — Quietly captures results when you tap a game's **Share** or **Copy** button or when a game reaches its end screen (including delayed finish animations, word countdowns, `aria-label` buttons, and two-step share menus), while ignoring live in-game progress counters and Unlimited / Practice rounds. For games without a Share button, on-device OCR reads results straight from a screenshot.
-- **My Results: calendar, recaps, history & achievements** — Browse a monthly completion calendar per game with current/best streaks, win rate, average score, play time, and personal bests; swipe through weekly and monthly recaps; search and filter day-grouped **Score History**; share all of today's solved results in one formatted digest; and earn **19 two-tier achievements + 5 secret achievements**.
-- **Reset notifications & streak reminders** — Get notified right when a game's new puzzle drops (bundled cleanly when multiple games reset together), plus optional global or per-game streak reminders before reset when a streak is on the line.
+- **Play all & ad-free built-in player** — Tap **Play all** to run through every unplayed game in sequence, or switch games from the player's top bar. Includes a built-in blocker (~310,000 ad/tracker domains, 21,900 URL rules, and 47,000 cosmetic rules) with a per-site shield toggle, cookie-banner hiding, dark mode for bright game sites, per-site page zoom, pull-to-refresh, and Wi-Fi asset preloading after reset.
+- **Automatic result logging, card summaries & screenshot OCR** — Quietly captures results when you tap a game's **Share** or **Copy** button or when a game reaches its end screen (including delayed finish animations, CSS opacity-revealed stats modals, below-the-fold result buttons, `aria-label` buttons, and two-step share menus), while ignoring live in-game progress counters, Unlimited / Practice rounds, and reopening already-logged games without re-prompting. Completed Daily Hub cards include an expandable **Today's result** dropdown with your score summary, share grid, and one-tap **Copy**, and on-device OCR reads results straight from screenshots for games without a Share button.
+- **My Results: calendar, recaps, history & achievements** — Track **Solved**, **Failed**, and **Missed** days separately across a monthly completion calendar per game with **Current** & **Plays** summaries, win rate, average score, play time, and personal bests; swipe through weekly and monthly recaps; search and filter day-grouped **Score History** (`All`, `Solved`, `Failed`, `Missed`); share all of today's solved results in one formatted digest; and open the full-screen **Achievements** page below Score History to track **19 two-tier achievements + 5 secret achievements**.
+- **Reset notifications & streak reminders** — Get notified right when a game's new puzzle drops (bundled cleanly when multiple games reset together), plus optional global or per-game streak reminders before reset when a streak is on the line and independent front-toast timers when in-app banners stack.
 - **100% local & private** — Everything stays on your device with atomic backups, 60-day **Recent changes** undo, 30-day **Trash**, manual or scheduled weekly `.json` backups, `.csv` history export, and `dailies://add` link / QR code game-list sharing.
 
 ---
 
 ## Themes, App Icons & Unlockables
 
-Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`), Dark / Light / Match-phone modes, Android 12+ **Material You** wallpaper colors, pitch-black **AMOLED** surfaces, **12 preset color themes** (Iris, Ocean, Forest, Sunset, Rose, Teal, Amber, Crimson, Cobalt, Sage, Plum, Slate), custom color seeds, and **Daily Random Theme** rotation with matching launcher icons. Earning achievements unlocks the **Brushed Champagne Gold** and **Star Ruby** themes and launcher icons.
+Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`), Dark / Light / Match-phone modes, Android 12+ **Material You** wallpaper colors, pitch-black **AMOLED** surfaces with subtle theme-tinted card hairlines and soft inner controls, **14 preset color themes** (12 built-in palettes — Iris, Ocean, Forest, Sunset, Rose, Teal, Amber, Crimson, Cobalt, Sage, Plum, Slate — plus unlockable **Brushed Champagne Gold** and **Star Ruby**), custom color seeds, and **Daily Random Theme** rotation. Choose from **19 launcher icon options**: an automatic **Theme**-matching follower plus 18 distinct visual icon styles (including customizable 3-color **Custom** icons).
 
 <p align="center">
-  <img src="design/icons/app-icon-styles.png" width="820" alt="18 Dailies launcher icon styles including Default, Midnight, 12 color themes, Mono, Brushed Champagne Gold, Star Ruby, and Custom" />
+  <img src="design/icons/app-icon-styles.png" width="820" alt="18 Dailies launcher icon styles: Default, Midnight, 12 color palettes, Mono, Brushed Champagne Gold, Star Ruby, and Custom" />
 </p>
 
 ---
@@ -47,8 +47,8 @@ Dailies is built with **Material 3 Expressive** typography (`Google Sans Flex`),
 2. Open the downloaded APK and allow installation when Android prompts.
 
 Every public release is signed with the same key, so updates install cleanly over your existing copy and keep all games, streaks, history, and settings.
-- **In-app updates**: Dailies checks GitHub in the background when opened (and every hour with phone notifications if **Settings → About → Check for Updates** is turned on), letting you download and install new releases directly inside the app.
-- **Obtainium**: Point [Obtainium](https://obtainium.imranr.dev/) at `https://github.com/molamolaguy/Dailies` for automatic background update checks.
+- **In-app & hourly background updates**: Dailies checks GitHub silently in the background whenever opened (and every hour with system notifications when **Settings → About → Check for Updates** is enabled), letting you download and install new releases directly inside the app.
+- **Obtainium**: Point [Obtainium](https://obtainium.imranr.dev/) at `https://github.com/molamolaguy/Dailies` for external background update checks.
 
 <details>
 <summary>Signing certificate SHA-256</summary>
