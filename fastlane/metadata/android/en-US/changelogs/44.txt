@@ -1,0 +1,3 @@
+- Today's result dropdown on completed Daily Hub cards and a full-screen Achievements page with Android Predictive Back.
+- Background GitHub update checks on app open plus opt-in hourly phone notifications in Settings → About.
+- Crisper AMOLED edges and controls, sequential front-only stacked notification timers, reliable Globle auto-logging, and combined × calendar counts.
