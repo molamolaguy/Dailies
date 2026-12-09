@@ -1446,7 +1446,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.13.1';
+    const APP_VERSION = '1.13.2';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1758,6 +1758,16 @@
         if (isLegacySchema) {
           migrateLegacyFlattenedUtc(norm, logs);
           recomputeGameStatsFromHistory(norm);
+        }
+        if (typeof KnownGames !== 'undefined' && typeof KnownGames.find === 'function') {
+          const known = KnownGames.find(norm.url);
+          const knownFmt = known && typeof known.maxTries === 'string' ? known.maxTries.trim() : '';
+          const curFmt = String(norm.maxTries || '').trim();
+          if (knownFmt && !/^daily puzzle$/i.test(knownFmt) && norm.scoreFormatDeclined !== knownFmt
+            && (!curFmt || /^daily puzzle$/i.test(curFmt)
+              || (known.url === 'https://www.minutecryptic.com' && /^fastest time$/i.test(curFmt)))) {
+            norm.maxTries = knownFmt;
+          }
         }
         seenIds.add(norm.id);
         validGames.push(norm);
@@ -3194,10 +3204,21 @@
 
     const openCardResults = new Set();
 
+    const SINGULAR_COUNT_UNITS = {
+      guesses: 'guess', tries: 'try', attempts: 'attempt', hints: 'hint',
+      mistakes: 'mistake', misses: 'miss', strikes: 'strike', moves: 'move',
+      steps: 'step', swaps: 'swap', flips: 'flip', strokes: 'stroke',
+      shots: 'shot', clues: 'clue', words: 'word', hops: 'hop',
+      jumps: 'jump', clicks: 'click'
+    };
+
     function summarizeCardResult(g, rawScore) {
       const parsed = HubCore.parseResultValue(rawScore);
       if (parsed && parsed.label) {
-        return String(parsed.label).replace(/^1 guesses$/i, '1 guess');
+        return String(parsed.label).replace(/^1 ([a-z]+)$/i, (full, u) => {
+          const sing = SINGULAR_COUNT_UNITS[u.toLowerCase()];
+          return sing ? `1 ${sing}` : full;
+        });
       }
       const name = String((g && g.name) || '').trim();
       const line = historyPreviewLine(rawScore);
@@ -4046,7 +4067,8 @@
      */
     function checkScoreFormat(game) {
       if (!game || game.archived || !HubCore.isGenericScoreFormat(game.maxTries)) return;
-      if (typeof KnownGames !== 'undefined' && KnownGames.find(game.url)) return;
+      const known = (typeof KnownGames !== 'undefined' && typeof KnownGames.find === 'function') ? KnownGames.find(game.url) : null;
+      if (known && known.maxTries && !/^daily puzzle$/i.test(String(known.maxTries).trim())) return;
       const learned = HubCore.learnScoreFormat(gameLogRows(game));
       if (!learned || learned.label === game.maxTries || game.scoreFormatDeclined === learned.label) return;
       const before = game.maxTries;
@@ -5072,6 +5094,10 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.13.2': [
+        ['palette', 'Brighter, crisper AMOLED outlines', 'Thickened and brightened theme-tinted card, header, modal, and navigation outlines across Pure Black (AMOLED) mode and the in-game bar while keeping inner controls flush and ring-free.'],
+        ['trophy', 'Minute Cryptic & multi-metric score accuracy', 'Minute Cryptic now tracks hints used (lower is better) instead of solve time — including past logged results — and multi-metric games (guesses, points, strokes, moves, or par alongside a timer) now record their primary score accurately.']
+      ],
       '1.13.1': [
         ['palette', 'Theme-tinted AMOLED rims & cleaner controls', 'AMOLED mode now pairs true #000000 cards with subtle theme-colored card hairlines, soft theme-tinted surfaces, and flush borderless inner buttons and countdowns — eliminating clustered white rings while letting your chosen theme shine.']
       ],

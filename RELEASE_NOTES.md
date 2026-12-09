@@ -1,3 +1,17 @@
+# Dailies 1.13.2
+
+Brighter, crisper `1.5px` theme-tinted **AMOLED** outlines across every card, header, modal, bottom navigation dock, and in-game player bar, plus accurate **Minute Cryptic** hint scoring (fewer hints = better score, including already-logged results) and primary-metric precedence across multi-metric daily games. It installs over 1.13.1 and keeps everything, every setting included. If you're on 1.13.1, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Brighter, crisper AMOLED outlines.** Upgraded Pure Black (**AMOLED**) borders from faint `1px` `28–30%` hairlines to crisp `1.5px` high-luminance theme-tinted rims (`56–68%` `--md-primary` blended with `0.24–0.30` white highlight, plus matching `1.5dp` theme-tinted edges on the native in-game player bar and result sheets) across outer cards, the Daily Hub hero card, top headers, modals, dropdown menus, inputs, checkboxes, notifications, and the floating navigation dock — while keeping inner card buttons, chips, and countdowns borderless and ring-free.
+- **Minute Cryptic hint scoring & multi-metric game accuracy.** Fixed **Minute Cryptic** (`minutecryptic.com`) recording elapsed timer duration instead of hints used: Minute Cryptic now sets its format to **Fewest hints**, records `0 hints`, `1 hint`, `2 hints`, … (covering standard shares with or without timer, early-solver shares, member clues with `Hints` + `Letters revealed`, and circle-row par summaries) with lower hint counts ranking strictly better, and automatically re-evaluates previously logged Minute Cryptic shares. Audited multi-metric games across the catalog so primary scores (guesses, points, `Score:`, strokes, relative golf par, steps, words found, and off-by distances) always take precedence over secondary elapsed solve clocks (while preserving time-first puzzles like **Squaredle** and **Sudoku**), stripped quoted clue/theme lines so embedded fractions/times/phrases never hijack score or failure parsing, fixed `N/M points` numerator parsing (**Thrice**), and guarded decade tokens (`80s`, `1990s`), `$12m` currency values, and `Avg.` / `Par:` reference stats.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.13.1
 
 Refined **AMOLED** surfaces with theme-tinted card hairlines on pitch-black `#000000` cards, soft theme-tinted inner containers, and flush borderless inner controls that eliminate clustered white rings while letting your chosen color theme shine across every tab and modal. It installs over 1.13.0 and keeps everything, every setting included. If you're on 1.13.0, you can install it from **Settings → About → Check now**.

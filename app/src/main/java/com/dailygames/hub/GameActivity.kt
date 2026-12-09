@@ -2587,25 +2587,41 @@ class GameActivity : ComponentActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /** Top bar fill with a crisp 1dp bottom tonal hairline so AMOLED (#000000) and light mode have a clean edge. */
+    /** Top bar fill with a crisp bottom tonal hairline so AMOLED (#000000) and light mode have a clean edge. */
     private fun barBackground(containerColor: Int, light: Boolean): LayerDrawable {
         val fill = containerColor.toDrawable()
-        val hairline = Color.argb(
+        val amoled = !light && ThemePrefs.isAmoled(this)
+        val lineColor = if (amoled) amoledOutlineColor(primaryWeight = 0.48f, whiteAlpha = 0.20f) else Color.argb(
             if (light) 26 else 32,
             Color.red(titleColor),
             Color.green(titleColor),
             Color.blue(titleColor)
-        ).toDrawable()
-        return LayerDrawable(arrayOf(fill, hairline)).apply {
+        )
+        val linePx = if (amoled) maxOf(2, (1.5f * resources.displayMetrics.density).toInt()) else maxOf(1, dp(1))
+        return LayerDrawable(arrayOf(fill, lineColor.toDrawable())).apply {
             setLayerGravity(1, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
-            setLayerHeight(1, maxOf(1, dp(1)))
+            setLayerHeight(1, linePx)
         }
     }
 
-    /** Subtle 1dp tonal border stroke for floating 28dp sheets, banners, and dialogs. */
+    /** Tonal border stroke for floating 28dp sheets, banners, menus, and dialogs. */
     private fun sheetStrokeColor(lightAlpha: Int = 28, darkAlpha: Int = 38): Int {
-        val alpha = if (ThemePrefs.isLight(this)) lightAlpha else darkAlpha
+        val light = ThemePrefs.isLight(this)
+        if (!light && ThemePrefs.isAmoled(this)) {
+            return amoledOutlineColor(primaryWeight = 0.60f, whiteAlpha = 0.26f)
+        }
+        val alpha = if (light) lightAlpha else darkAlpha
         return Color.argb(alpha, Color.red(titleColor), Color.green(titleColor), Color.blue(titleColor))
+    }
+
+    /** Bright theme-tinted outline composited over pitch black for AMOLED player bars and sheets. */
+    private fun amoledOutlineColor(primaryWeight: Float, whiteAlpha: Float): Int {
+        val p = accentColors[0]
+        val wWeight = (1f - primaryWeight) * whiteAlpha
+        val r = (Color.red(p) * primaryWeight + 255f * wWeight).toInt().coerceIn(0, 255)
+        val g = (Color.green(p) * primaryWeight + 255f * wWeight).toInt().coerceIn(0, 255)
+        val b = (Color.blue(p) * primaryWeight + 255f * wWeight).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 
     @SuppressLint("ClickableViewAccessibility")

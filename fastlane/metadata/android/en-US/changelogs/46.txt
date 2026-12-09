@@ -1,0 +1,2 @@
+- Brighter, crisper 1.5px theme-tinted outlines across Pure Black (AMOLED) cards, headers, modals, the floating navigation dock, and the in-game player bar while keeping inner controls flush and ring-free.
+- Minute Cryptic now tracks hints used (lower is better) instead of solve time — including past logged results — and multi-metric daily games (guesses, points, strokes, moves, or par alongside a timer) record their primary score accurately.
