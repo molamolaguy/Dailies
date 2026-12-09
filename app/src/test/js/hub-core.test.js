@@ -1552,3 +1552,141 @@ test('audit Step 4b: findSameGame avoids hard-blocking distinct catalog entries 
   assert.equal(core.gameNameKey('Sound'), '');
   assert.equal(core.gameNameKey('Tango'), '');
 });
+
+test('Minute Cryptic & multi-metric games: hints/guesses/points/strokes beat secondary timers, lower hints rank better, and quoted clues do not hijack parsing', () => {
+  const known = require(path.join(__dirname, '../../main/assets/known-games.js'));
+  const mcKnown = known.find('https://www.minutecryptic.com/');
+  assert.ok(mcKnown);
+  assert.equal(mcKnown.maxTries, 'Fewest hints');
+
+  // 1. Standard Minute Cryptic shares (with and without timer enabled)
+  const mcZeroWithTimer = [
+    'Minute Cryptic - 8 December, 2026',
+    '"Quickly wait 10 seconds in 3/4 time — game over!" (7)',
+    '🟣🟣🟣🟣🟣🟣🟣',
+    '🏆 0 hints – 2 under the community par (184,210 solvers so far). Time: 26s.',
+    'https://www.minutecryptic.com/archive/2026-12-08?utm_source=share'
+  ].join('\n');
+  const mcOneWithTimer = [
+    'Minute Cryptic - 7 December, 2026',
+    '"Setter at 5:15 makes 20 points" (6)',
+    '⚪️🟣🟣🟣🟣🟣',
+    '🏆 1 hints – 1 under the community par (189,873 solvers so far). Time: 5m 10s.',
+    'https://www.minutecryptic.com/archive/2026-12-07?utm_source=share'
+  ].join('\n');
+  const mcThreeEarlySolver = [
+    'Minute Cryptic - 6 December, 2026',
+    '"Early bird catches clue" (4, 4)',
+    '🟡⚪️⚪️🟣🟣🟣🟣🟣',
+    '🏆 3 hints – you’re an early solver! Community par unlocks soon. Time: 4m 02s.',
+    'https://www.minutecryptic.com/?utm_source=share'
+  ].join('\n');
+  const mcMemberClue = [
+    'Minute Cryptic (Member Clue) - 5 December, 2026',
+    '" Cryptic member clue " (8)',
+    '🟡⚪️⚪️🟣🟣🟣🟣🟣',
+    'Hints: 1, Letters revealed: 2. Time: 3m 40s.',
+    'https://www.minutecryptic.com/?utm_source=share'
+  ].join('\n');
+  const mcOfflineFallback = [
+    'Minute Cryptic - 4 December, 2026',
+    '"Offline solve with par summary" (5)',
+    '⚪️🟡🟣🟣🟣',
+    'I scored: 1 under par. Time: 2m 10s.',
+    'https://www.minutecryptic.com/?utm_source=share'
+  ].join('\n');
+
+  // Quoted clue containing "game over!" / "3/4 time" / "10 seconds" must NOT trigger failure or fraction/time hijack.
+  assert.equal(core.isFailedShareResult(mcZeroWithTimer), false);
+  assert.equal(core.parseScore(mcZeroWithTimer), null);
+
+  const v0 = core.parseResultValue(mcZeroWithTimer);
+  const v1 = core.parseResultValue(mcOneWithTimer);
+  const v3 = core.parseResultValue(mcThreeEarlySolver);
+  const vMember = core.parseResultValue(mcMemberClue);
+  const vOffline = core.parseResultValue(mcOfflineFallback);
+
+  assert.deepEqual({ kind: v0.kind, n: v0.n, unit: v0.unit, label: v0.label }, { kind: 'count', n: 0, unit: 'hints', label: '0 hints' });
+  assert.deepEqual({ kind: v1.kind, n: v1.n, unit: v1.unit, label: v1.label }, { kind: 'count', n: 1, unit: 'hints', label: '1 hints' });
+  assert.deepEqual({ kind: v3.kind, n: v3.n, unit: v3.unit, label: v3.label }, { kind: 'count', n: 3, unit: 'hints', label: '3 hints' });
+  assert.deepEqual({ kind: vMember.kind, n: vMember.n, unit: vMember.unit, label: vMember.label }, { kind: 'count', n: 3, unit: 'hints', label: '3 hints' });
+  assert.deepEqual({ kind: vOffline.kind, n: vOffline.n, unit: vOffline.unit, label: vOffline.label }, { kind: 'count', n: 2, unit: 'hints', label: '2 hints' });
+  assert.ok(v0.rank < v1.rank && v1.rank < vOffline.rank && vOffline.rank < v3.rank, 'fewer hints must rank strictly better');
+
+  // Verify personalBests, scoreStats, learnScoreFormat, newRecords, and toughDays (including median = 0 hints)
+  const mcGame = [{ id: 'mc', name: 'Minute Cryptic', url: 'https://www.minutecryptic.com' }];
+  const mcRows = [
+    { gameId: 'mc', gameName: 'Minute Cryptic', date: '2026-12-01', outcome: 'Completed', score: mcOneWithTimer, loggedAt: 1 },
+    { gameId: 'mc', gameName: 'Minute Cryptic', date: '2026-12-02', outcome: 'Completed', score: mcZeroWithTimer, loggedAt: 2 },
+    { gameId: 'mc', gameName: 'Minute Cryptic', date: '2026-12-03', outcome: 'Completed', score: mcZeroWithTimer, loggedAt: 3 },
+    { gameId: 'mc', gameName: 'Minute Cryptic', date: '2026-12-04', outcome: 'Completed', score: mcZeroWithTimer, loggedAt: 4 },
+    { gameId: 'mc', gameName: 'Minute Cryptic', date: '2026-12-05', outcome: 'Completed', score: mcThreeEarlySolver, loggedAt: 5 }
+  ];
+  const pbs = core.personalBests(mcRows, 5);
+  assert.equal(pbs.bestScore, '0 hints');
+  assert.equal(pbs.bestKind, 'count');
+  const stats = core.scoreStats(mcRows);
+  assert.equal(stats.scoreKind, 'count');
+  assert.equal(stats.avgText, '0.8 hints');
+  assert.deepEqual(core.newRecords([mcRows[0]], mcRows[1], 1), [{ kind: 'score', value: '0 hints' }]);
+  assert.deepEqual(core.newRecords([mcRows[1]], mcRows[0], 1), []);
+  assert.deepEqual(core.learnScoreFormat(mcRows), { kind: 'count', label: 'Fewest hints' });
+  const tough = core.toughDays(mcRows);
+  assert.equal(tough.has('2026-12-05'), true, '3 hints on a median-0 hints game should flag as a tough day');
+  assert.equal(tough.get('2026-12-05').label, '3 hints');
+
+  // 2. Other multi-metric games across the catalog
+  // Redactle: guesses beat elapsed solve clock regardless of order
+  assert.equal(core.parseResultValue('I solved Redactle #1045 in 62 guesses with an accuracy of 74.2% and a time of 00:14:23.').label, '62 guesses');
+  assert.equal(core.parseResultValue('Redactle #1046\n⏱️ 2m 52s · Solved in 40 guesses').label, '40 guesses');
+
+  // Time-primary games that mention optional hints AFTER the solve clock keep their time score
+  const sq = core.parseResultValue("Solved today's Squaredle in 12:34 with 0 hints!");
+  assert.equal(sq.kind, 'time');
+  assert.equal(sq.label, '12:34');
+  const sudoku = core.parseResultValue('Sudoku #42\n⏱️ 3:14\nHints: 0/3');
+  assert.equal(sudoku.kind, 'time');
+  assert.equal(sudoku.label, '3:14');
+
+  // Points/Score + Time -> Points win (higher is better)
+  const geo = core.parseResultValue('GeoGuessr Daily\n22,410 points · Time: 3:45');
+  assert.equal(geo.kind, 'points');
+  assert.equal(geo.value, 22410);
+  const quiz = core.parseResultValue('Daily Quiz #88\nScore: 850\nTime: 1:12');
+  assert.equal(quiz.kind, 'points');
+  assert.equal(quiz.value, 850);
+
+  // Hexcodle "Score: 87%" still parses as 87% (percentage), not raw 87 pts
+  const hex = core.parseResultValue('Hexcodle #200\nScore: 87%');
+  assert.equal(hex.kind, 'points');
+  assert.equal(hex.unit, '%');
+  assert.equal(hex.label, '87%');
+
+  // Golf strokes / relative par + Time
+  assert.equal(core.parseResultValue('Putt Day #19\n3 strokes · Time: 0:28').label, '3 strokes');
+  assert.equal(core.parseResultValue('Daily Golf #12\n2 under par · Time: 1:05').label, '-2 par');
+
+  // Steps / Words found / Off-by + Time
+  assert.equal(core.parseResultValue('Weaver #410\n4 steps (0:38)').label, '4 steps');
+  assert.equal(core.parseResultValue('Spellcheck #77\n15 words found in 2:00').label, '15 words');
+  assert.equal(core.parseResultValue('Estimatle #33\noff by 4 (0:32)').label, 'off by 4');
+
+  // N/M points parses numerator N (not denominator M), while "2/15 -> 15 pts" still parses 15 pts
+  const thrice = core.parseResultValue('Thrice Game #510 → 12/15 points!');
+  assert.equal(thrice.kind, 'points');
+  assert.equal(thrice.value, 12);
+  assert.equal(thrice.label, '12 pts');
+  const separatePts = core.parseResultValue('Round #9\n2/15 -> 120 pts');
+  assert.equal(separatePts.kind, 'points');
+  assert.equal(separatePts.value, 120);
+
+  // Decade tokens ("80s", "1990s") and currency millions ("$12m") must NOT be misread as elapsed time
+  assert.equal(core.parseResultValue('Heardle 80s #120\n🔊🟩⬜⬜⬜⬜'), null);
+  assert.equal(core.parseResultValue('Movie Trivia (1990s Edition)\nSolved!'), null);
+  assert.equal(core.parseResultValue('Box Office Game\nGuessed with $12m budget clue!'), null);
+
+  // Reference stats ("Avg. Guesses", "Par: 3 hints") do not shadow the player's actual score
+  assert.equal(core.parseResultValue('Puzzle #12\nAvg. Guesses: 8.5'), null);
+  assert.equal(core.parseResultValue('Cryptic #12\nPar: 3 hints · Solved with 1 hints').label, '1 hints');
+});
+
