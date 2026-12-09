@@ -770,8 +770,19 @@
     return false;
   }
 
+  // Standalone quoted clue / theme / lyric lines (e.g. Minute Cryptic's `"Wait 10 seconds..." (6)` or Strands' `“3/4 time”`)
+  // must not trigger false score fractions, clock durations, or failure phrases from inside the puzzle's prompt text.
+  const QUOTED_PROMPT_LINE_RE = /^[ \t\u00A0]*["“](?:[^"\n”]|""){2,220}["”](?:[ \t\u00A0]*\([0-9,\- ]+\))?[ \t\u00A0]*$/;
+  function stripQuotedPromptLines(text) {
+    const raw = String(text || '');
+    if (!/["“]/.test(raw) || raw.indexOf('\n') < 0) return raw;
+    const lines = raw.split(/\r?\n/);
+    const kept = lines.filter((l) => !QUOTED_PROMPT_LINE_RE.test(l));
+    return kept.some((l) => l.trim()) ? kept.join('\n') : raw;
+  }
+
   function isFailedShareResult(text) {
-    const t = String(text || '').trim();
+    const t = stripQuotedPromptLines(String(text || '')).trim();
     if (!t) return false;
     if (FAILED_FRACTION_RE.test(t) || FAILED_PHRASE_RE.test(t)) return true;
     const cleaned = stripNonScoreDates(t);
@@ -809,7 +820,7 @@
 
   /** "3/6" -> { n: 3, max: 6 }; "X/6" -> { n: null, max: 6, fail: true }; null when there's no N/M score. */
   function parseScore(text) {
-    const raw = normalizeKeycapDigits(String(text || ''));
+    const raw = normalizeKeycapDigits(stripQuotedPromptLines(String(text || '')));
     const cleaned = stripNonScoreDates(raw);
     SCORE_GLOBAL_RE.lastIndex = 0;
     let m;
@@ -839,29 +850,35 @@
 
   // ---- Scores beyond "N/M" guesses: times, points and counts (1.3.0) ----
   // "1:42" / "01:02:03" (not a clock time like "9:14 AM").
-  const TIME_COLON_RE = /(?<![0-9:.\/])([0-9]{1,2}):([0-5][0-9])(?::([0-5][0-9]))?(?![0-9:])(?![ \t\u00A0]*[ap]\.?m\b)/i;
-  // "1m 42s", "42s", "42.5 seconds", "1h 3m 5s".
-  const TIME_UNITS_RE = /(?<![A-Za-z0-9_.])(?:([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*)?(?:([0-9]{1,3})[ \t\u00A0]*m(?:in(?:ute)?s?)?[ \t\u00A0,]*)?([0-9]{1,4}(?:\.[0-9]+)?)[ \t\u00A0]*s(?:ec(?:ond)?s?)?(?![A-Za-z0-9_])/i;
+  const TIME_COLON_GLOBAL_RE = /(?<![0-9:.\/])([0-9]{1,2}):([0-5][0-9])(?::([0-5][0-9]))?(?![0-9:])(?![ \t\u00A0]*[ap]\.?m\b)/gi;
+  // "1m 42s", "42s", "42.5 seconds", "1h 3m 5s" (never currency "$40s" or decade labels like "1980s" / "Heardle 80s #12").
+  const TIME_UNITS_GLOBAL_RE = /(?<![A-Za-z0-9_.$€£¥])(?:([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*)?(?:([0-9]{1,3})[ \t\u00A0]*m(?:in(?:ute)?s?)?[ \t\u00A0,]*)?([0-9]{1,4}(?:\.[0-9]+)?)[ \t\u00A0]*(s|sec(?:ond)?s?)(?![A-Za-z0-9_])/gi;
   // "1h 3m" (no seconds).
-  const TIME_HM_RE = /(?<![A-Za-z0-9_.])([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*([0-9]{1,2})[ \t\u00A0]*m(?:in(?:ute)?s?)?(?![A-Za-z0-9_])/i;
-  const TIME_MINUTES_RE = /(?<![A-Za-z0-9_.])([0-9]{1,3})[ \t\u00A0]*min(?:ute)?s?(?![A-Za-z0-9_])/i;
+  const TIME_HM_GLOBAL_RE = /(?<![A-Za-z0-9_.$€£¥])([0-9]{1,2})[ \t\u00A0]*h(?:ours?|rs?)?[ \t\u00A0,]*([0-9]{1,2})[ \t\u00A0]*m(?:in(?:ute)?s?)?(?![A-Za-z0-9_])/gi;
+  const TIME_MINUTES_RE = /(?<![A-Za-z0-9_.$€£¥])([0-9]{1,3})[ \t\u00A0]*min(?:ute)?s?(?![A-Za-z0-9_])/i;
   const COMPARISON_PCT_RE = /\b(?:better|higher|faster|closer|more|smarter|further)[ \t\u00A0]+than[ \t\u00A0]+[0-9]+(?:\.[0-9]+)?%[ \t\u00A0]+of[ \t\u00A0]+players\b/gi;
   const TOP_PERCENT_RE = /(?<![A-Za-z0-9_])top[ \t\u00A0]+([0-9]{1,3}(?:\.[0-9]+)?)%(?![A-Za-z0-9_])/i;
-  const EXPLICIT_POINTS_RE = /(?<![A-Za-z0-9_#.,\-\u2212])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp)(?![A-Za-z0-9_])/i;
-  const POINTS_RE = /(?<![A-Za-z0-9_#.,\-\u2212])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp|m|meters?|metres?|km|%)(?![A-Za-z0-9_])/i;
-  // "38,412/50,000" (TimeGuessr, FoodGuessr), "265/500 km*" (Farflung), or "5000 out of 5000" (Decade).
-  const POINTS_OF_GLOBAL_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?/gi;
+  const EXPLICIT_POINTS_RE = /(?<![A-Za-z0-9_#.,\/\-\u2212$€£¥])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp)(?![A-Za-z0-9_])/i;
+  const POINTS_RE = /(?<![A-Za-z0-9_#.,\/\-\u2212$€£¥])([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)[ \t\u00A0]*(pts|points?|xp|m|meters?|metres?|km|%)(?![A-Za-z0-9_])/i;
+  // "38,412/50,000" (TimeGuessr, FoodGuessr), "265/500 km*" (Farflung), "5000 out of 5000" (Decade), or "12/15 points" (Thrice).
+  const POINTS_OF_GLOBAL_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*(?:([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?|([0-9]{1,2})(?![0-9\/])[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))/gi;
   const SKIP_POINTS_OF_BEFORE_RE = /\b(uniqueness|rank|placement|position)[ \t\u00A0]*[:=#]?[ \t\u00A0]*$/i;
   const DISTANCE_CONTEXT_RE = /depth|deep|dive|metre|meter|distance|krillion/i;
   const GOLF_CONTEXT_RE = /\u26F3|golf|strokes?|(?<![A-Za-z])par(?![A-Za-z])/i;
   const MULTI_BOARD_GUESS_RE = /\b(?:quordle|octordle|sedecordle|duotrigordle|nordle)\b/i;
   const GOLF_REL_PAR_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,3})[ \t\u00A0]+(under|over)[ \t\u00A0]+(?:par|perfect)|\+([0-9]{1,3})[ \t\u00A0]+over[ \t\u00A0]+(?:par|perfect)|even[ \t\u00A0]+par)(?![A-Za-z0-9_])/i;
   const OFF_BY_RE = /(?:off[ \t\u00A0]+by[ \t\u00A0]+[$€£]?([0-9]+(?:\.[0-9]+)?)|[$€£]([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]+(?:total[ \t\u00A0]+)?off\b|(?<![0-9.])([0-9]+(?:\.[0-9]+)?)[ \t\u00A0]*(?:°|years?|km|mi|miles?|m)[ \t\u00A0]+off\b)/i;
-  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total|pinpoints)[ \t\u00A0]*[:=][ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])|(?<![A-Za-z0-9_])(?:final[ \t\u00A0]+score|score)[ \t\u00A0]+([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9])/gi;
+  const SCORE_LABEL_RE = /(?<![A-Za-z0-9_])(?:score|points|total|pinpoints)[ \t\u00A0]*[:=][ \t\u00A0]*([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9%])|(?<![A-Za-z0-9_])(?:final[ \t\u00A0]+score|score)[ \t\u00A0]+([-\u2212]?)([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]{1,7}(?:\.[0-9]+)?)(?![0-9%])/gi;
   const NOT_THIS_SCORE_RE = /(?:high|best|top|record|max|average|avg)[ \t\u00A0]*$/i;
+  const NOT_THIS_COUNT_RE = /(?<![A-Za-z0-9_])(?:high|best|top|record|max|maximum|min|minimum|average|avg\.?|par|optimal|target|ideal|community)[ \t\u00A0:.\-]*$/i;
   const WORDS_FOUND_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,4})[ \t\u00A0]*words?[ \t\u00A0]+(?:found|cleared)|words[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4}))(?![0-9])/i;
-  const COUNT_RE = /(?<![A-Za-z0-9_#.,\/])([0-9]{1,4})[ \t\u00A0]*(guess(?:es)?|tries|try|attempts?|moves?|mistakes?|misses|strikes?|swaps?|clicks?|steps?|strokes?|shots?|flips?|hops?|jumps?|hints?|words?|clues?)(?![A-Za-z0-9_])/i;
-  const COUNT_LABEL_FIRST_RE = /(?<![A-Za-z0-9_])(?:total[ \t\u00A0]+|your[ \t\u00A0]+)?(wrong[ \t\u00A0]+guesses?|guesses|tries|attempts|moves|mistakes|hints|flips|hops|jumps|strokes|shortest[ \t\u00A0]+path)[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4})(?![0-9.])/i;
+  const COUNT_GLOBAL_RE = /(?<![A-Za-z0-9_#.,\/])([0-9]{1,4})[ \t\u00A0]*(guess(?:es)?|tries|try|attempts?|moves?|mistakes?|misses|strikes?|swaps?|clicks?|steps?|strokes?|shots?|flips?|hops?|jumps?|hints?|words?|clues?)(?![A-Za-z0-9_])/gi;
+  const COUNT_LABEL_FIRST_GLOBAL_RE = /(?<![A-Za-z0-9_])(?:total[ \t\u00A0]+|your[ \t\u00A0]+)?(wrong[ \t\u00A0]+guesses?|guesses|tries|attempts|moves|mistakes|hints|flips|hops|jumps|strokes|shortest[ \t\u00A0]+path)[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,4})(?![0-9.])/gi;
+  const NO_HINTS_GLOBAL_RE = /(?<![A-Za-z0-9_])(?:with[ \t\u00A0]+no|without(?:[ \t\u00A0]+any)?|zero)[ \t\u00A0]+(hints?|mistakes?)(?![A-Za-z0-9_])/gi;
+  const MINUTE_CRYPTIC_MEMBER_HINTS_RE = /\bhints[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,3})[ \t\u00A0]*,[ \t\u00A0]*letters[ \t\u00A0]+revealed[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,3})\b/i;
+  const MINUTE_CRYPTIC_CONTEXT_RE = /\bminute[ \t\u00A0]*cryptic\b|\bminutecryptic\./i;
+  const MINUTE_CRYPTIC_CIRCLE_LINE_RE = /^[ \t\u00A0]*(?:⚪\uFE0F?|🟡|🟣|🟪){3,}[ \t\u00A0]*$/u;
+  const ALWAYS_PRIMARY_COUNT_UNITS = new Set(['guesses', 'tries', 'attempts', 'strokes', 'shots', 'clues']);
   const INFINITY_GUESS_RE = /(?<![0-9.,\/#])([0-9]{1,4})[ \t\u00A0]*\/[ \t\u00A0]*\u221E/;
   const FIRST_TRY_RE = /(?<![A-Za-z0-9_])(?:on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try|solved[ \t\u00A0]+first[ \t\u00A0]+try)(?![A-Za-z0-9_])/i;
   const GRID_EQUALS_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}])\uFE0F?[ \t\u00A0]*=[ \t\u00A0]*([0-9]{1,4})(?![0-9])/u;
@@ -888,17 +905,103 @@
       .replace(/^shortest[ \t\u00A0]+path$/, 'words');
   }
 
+  function findTimeScore(cleaned) {
+    let best = null;
+    const consider = (index, ms) => {
+      if (ms > 0 && (!best || index < best.index)) {
+        best = { index, score: { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) } };
+      }
+    };
+    let m;
+    TIME_COLON_GLOBAL_RE.lastIndex = 0;
+    while ((m = TIME_COLON_GLOBAL_RE.exec(cleaned))) {
+      const ms = (m[3] !== undefined ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) : (Number(m[1]) * 60 + Number(m[2]))) * 1000;
+      consider(m.index, ms);
+    }
+    TIME_UNITS_GLOBAL_RE.lastIndex = 0;
+    while ((m = TIME_UNITS_GLOBAL_RE.exec(cleaned))) {
+      if (!m[1] && !m[2] && m[4].toLowerCase() === 's' && /^[0-9]+s$/i.test(m[0])) {
+        // Ignore decade tokens like "1980s", "2000s", "'80s", "the 90s", or "Heardle 80s #120".
+        if (/^(?:1[789]|20)[0-9]0$/.test(m[3])) continue;
+        if (/^[2-9]0$/.test(m[3])) {
+          const before = cleaned.slice(Math.max(0, m.index - 12), m.index);
+          const after = cleaned.slice(m.index + m[0].length, m.index + m[0].length + 24);
+          if (/['’]$|\bthe[ \t\u00A0]+$/i.test(before) || /^[ \t\u00A0]+(?:#[0-9]|edition\b|quiz\b|trivia\b|music\b|hits\b)/i.test(after)) continue;
+        }
+      }
+      const ms = Math.round(((Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + Number(m[3])) * 1000);
+      consider(m.index, ms);
+    }
+    TIME_HM_GLOBAL_RE.lastIndex = 0;
+    while ((m = TIME_HM_GLOBAL_RE.exec(cleaned))) {
+      const ms = (Number(m[1]) * 3600 + Number(m[2]) * 60) * 1000;
+      consider(m.index, ms);
+    }
+    return best;
+  }
+
+  function findCountScore(cleaned) {
+    let best = null;
+    const consider = (index, unit, alwaysPrimary, score, priority) => {
+      if (!best || index < best.index || (index === best.index && priority < best.priority)) {
+        best = { index, unit, alwaysPrimary, score, priority };
+      }
+    };
+    let m;
+    COUNT_GLOBAL_RE.lastIndex = 0;
+    while ((m = COUNT_GLOBAL_RE.exec(cleaned))) {
+      const before = cleaned.slice(Math.max(0, m.index - 24), m.index);
+      if (NOT_THIS_COUNT_RE.test(before)) continue;
+      const unit = normalizeCountUnit(m[2]);
+      const n = Number(m[1]);
+      if (unit === 'words' && !/\bin[ \t\u00A0]+$/i.test(before) && !/letter[ \t\u00A0]*boxed/i.test(cleaned)) {
+        consider(m.index, unit, false, { kind: 'points', value: n, unit: 'words', group: 'p:words', rank: -n, label: `${n} words` }, 0);
+      } else {
+        const primary = ALWAYS_PRIMARY_COUNT_UNITS.has(unit) || unit === 'words';
+        consider(m.index, unit, primary, { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` }, 0);
+      }
+    }
+    COUNT_LABEL_FIRST_GLOBAL_RE.lastIndex = 0;
+    while ((m = COUNT_LABEL_FIRST_GLOBAL_RE.exec(cleaned))) {
+      const before = cleaned.slice(Math.max(0, m.index - 24), m.index);
+      if (NOT_THIS_COUNT_RE.test(before)) continue;
+      const unit = normalizeCountUnit(m[1]);
+      const n = Number(m[2]);
+      consider(m.index, unit, ALWAYS_PRIMARY_COUNT_UNITS.has(unit), { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` }, 1);
+    }
+    NO_HINTS_GLOBAL_RE.lastIndex = 0;
+    while ((m = NO_HINTS_GLOBAL_RE.exec(cleaned))) {
+      const unit = normalizeCountUnit(m[1]);
+      consider(m.index, unit, false, { kind: 'count', n: 0, unit, group: `c:${unit}`, rank: 0, label: `0 ${unit}` }, 2);
+    }
+    return best;
+  }
+
+  function extractMinuteCrypticCircleHints(text) {
+    if (!MINUTE_CRYPTIC_CONTEXT_RE.test(text)) return null;
+    const lines = String(text || '').split(/\r?\n/);
+    for (const line of lines) {
+      if (!MINUTE_CRYPTIC_CIRCLE_LINE_RE.test(line)) continue;
+      if (!/[🟣🟪]/u.test(line)) continue;
+      const used = (line.match(/⚪\uFE0F?|🟡/gu) || []).length;
+      return { kind: 'count', n: used, unit: 'hints', group: 'c:hints', rank: used, label: `${used} hints` };
+    }
+    return null;
+  }
+
   function parseResultValue(text) {
     const rawOrig = String(text || '');
     if (!rawOrig.trim()) return null;
     if (isFailedShareResult(rawOrig)) return null;
-    const t = normalizeKeycapDigits(rawOrig);
+    const stripped = stripQuotedPromptLines(rawOrig);
+    const t = normalizeKeycapDigits(stripped);
     const cleaned = stripNonScoreDates(t).replace(COMPARISON_PCT_RE, ' ');
     let rankFallback = null;
     POINTS_OF_GLOBAL_RE.lastIndex = 0;
     let m;
     while ((m = POINTS_OF_GLOBAL_RE.exec(cleaned))) {
-      if (num(m[1]) > num(m[2])) continue;
+      const denom = m[2] || m[4];
+      if (num(m[1]) > num(denom)) continue;
       const beforeOf = cleaned.slice(Math.max(0, m.index - 24), m.index);
       const rm = SKIP_POINTS_OF_BEFORE_RE.exec(beforeOf);
       if (rm) {
@@ -906,19 +1009,19 @@
         continue;
       }
       const value = num(m[1]);
-      const uRaw = (m[3] || '').toLowerCase();
+      const uRaw = (m[3] || m[5] || '').toLowerCase();
       const unit = uRaw === 'km' ? 'km' : (/^(m|meters?|metres?)$/.test(uRaw) ? 'm' : (uRaw === 'xp' ? 'xp' : 'pts'));
       return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
     }
     const g = parseScore(cleaned);
     if (g) {
       if (g.fail) return null;
-      if (isHigherFractionResult(rawOrig, g.n, g.max)) {
+      if (isHigherFractionResult(stripped, g.n, g.max)) {
         return { kind: 'points', value: g.n, max: g.max, unit: '', group: `hi:${g.max}`, rank: -g.n, label: `${g.n}/${g.max}` };
       }
       return { kind: 'guesses', n: g.n, max: g.max, group: `g${g.max}`, rank: g.n, label: `${g.n}/${g.max}` };
     }
-    m = GRID_EQUALS_RE.exec(rawOrig);
+    m = GRID_EQUALS_RE.exec(stripped);
     if (m) {
       const n = Number(m[1]);
       if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` };
@@ -927,21 +1030,6 @@
     if (m) {
       const n = Number(m[1]);
       if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` };
-    }
-    m = TIME_COLON_RE.exec(cleaned);
-    if (m) {
-      const ms = (m[3] !== undefined ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) : (Number(m[1]) * 60 + Number(m[2]))) * 1000;
-      if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
-    }
-    m = TIME_UNITS_RE.exec(cleaned);
-    if (m) {
-      const ms = Math.round(((Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + Number(m[3])) * 1000);
-      if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
-    }
-    m = TIME_HM_RE.exec(cleaned);
-    if (m) {
-      const ms = (Number(m[1]) * 3600 + Number(m[2]) * 60) * 1000;
-      if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
     }
     m = EXPLICIT_POINTS_RE.exec(cleaned);
     if (m) {
@@ -955,21 +1043,24 @@
       const value = Number(m[1] || m[2]);
       return { kind: 'points', value, unit: 'words', group: 'p:words', rank: -value, label: `${value} words` };
     }
-    m = COUNT_RE.exec(cleaned);
+    m = MINUTE_CRYPTIC_MEMBER_HINTS_RE.exec(cleaned);
     if (m) {
-      const unit = normalizeCountUnit(m[2]);
-      const n = Number(m[1]);
-      if (unit === 'words' && !/\bin[ \t\u00A0]+$/i.test(cleaned.slice(Math.max(0, m.index - 8), m.index)) && !/letter[ \t\u00A0]*boxed/i.test(cleaned)) {
-        return { kind: 'points', value: n, unit: 'words', group: 'p:words', rank: -n, label: `${n} words` };
+      const n = Number(m[1]) + Number(m[2]);
+      return { kind: 'count', n, unit: 'hints', group: 'c:hints', rank: n, label: `${n} hints` };
+    }
+    const timeMatch = findTimeScore(cleaned);
+    const countMatch = findCountScore(cleaned);
+    if (countMatch) {
+      const hintsPrimary = countMatch.unit === 'hints' && (
+        MINUTE_CRYPTIC_CONTEXT_RE.test(rawOrig) ||
+        /\b(?:under|over|matched|even)[ \t\u00A0]+(?:the[ \t\u00A0]+)?(?:community[ \t\u00A0]+)?par\b/i.test(cleaned)
+      );
+      if (!timeMatch || countMatch.alwaysPrimary || hintsPrimary || countMatch.index < timeMatch.index) {
+        return countMatch.score;
       }
-      return { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` };
     }
-    m = COUNT_LABEL_FIRST_RE.exec(cleaned);
-    if (m) {
-      const unit = normalizeCountUnit(m[1]);
-      const n = Number(m[2]);
-      return { kind: 'count', n, unit, group: `c:${unit}`, rank: n, label: `${n} ${unit}` };
-    }
+    const mcCircleHints = extractMinuteCrypticCircleHints(stripped);
+    if (mcCircleHints) return mcCircleHints;
     m = GUESSED_IN_RE.exec(cleaned);
     if (m) { const n = Number(m[1]); if (n > 0) return { kind: 'count', n, unit: 'guesses', group: 'c:guesses', rank: n, label: `${n} guesses` }; }
     if (FIRST_TRY_RE.test(cleaned)) {
@@ -985,31 +1076,15 @@
       const value = Number(m[1]);
       return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
     }
-    m = TOP_PERCENT_RE.exec(cleaned);
-    if (m) {
-      const val = Number(m[1]);
-      if (val > 0 && val <= 100) return { kind: 'count', n: val, unit: 'top%', group: 'c:top%', rank: val, label: `top ${val}%` };
-    }
-    m = POINTS_RE.exec(cleaned);
-    if (m) {
-      const unitRaw = m[3].toLowerCase();
-      const unit = /^(pts|points?)$/.test(unitRaw) ? 'pts' : (/^(m|meters?|metres?)$/.test(unitRaw) ? 'm' : unitRaw);
-      const value = signed(m[1], m[2]);
-      if (unitRaw === 'm' && !m[1] && /^[0-9]{1,3}$/.test(m[2]) && !DISTANCE_CONTEXT_RE.test(t)) {
-        const ms = value * 60000;
-        if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
-      }
-      return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
-    }
-    const keycapGrid = extractKeycapGridSum(rawOrig);
+    const keycapGrid = extractKeycapGridSum(stripped);
     SCORE_LABEL_RE.lastIndex = 0;
     while ((m = SCORE_LABEL_RE.exec(cleaned))) {
       if (NOT_THIS_SCORE_RE.test(cleaned.slice(0, m.index))) continue;
       const value = signed(m[1] || m[3], m[2] || m[4]);
-      if ((MULTI_BOARD_GUESS_RE.test(rawOrig) || (keycapGrid && value === keycapGrid.sum)) && value > 0) {
+      if ((MULTI_BOARD_GUESS_RE.test(stripped) || (keycapGrid && value === keycapGrid.sum)) && value > 0) {
         return { kind: 'count', n: value, unit: 'guesses', group: 'c:guesses', rank: value, label: `${value} guesses` };
       }
-      if (/geogrid/i.test(rawOrig)) {
+      if (/geogrid/i.test(stripped)) {
         return { kind: 'count', n: value, unit: 'rarity', group: 'c:rarity', rank: value, label: `${value} rarity` };
       }
       return { kind: 'points', value, unit: 'pts', group: 'p:pts', rank: -value, label: pointsLabel(value, 'pts') };
@@ -1030,6 +1105,23 @@
       const val = Number(m[1]);
       return { kind: 'count', n: val, unit: 'rarity', group: 'c:rarity', rank: val, label: `${val} rarity` };
     }
+    if (timeMatch) return timeMatch.score;
+    m = TOP_PERCENT_RE.exec(cleaned);
+    if (m) {
+      const val = Number(m[1]);
+      if (val > 0 && val <= 100) return { kind: 'count', n: val, unit: 'top%', group: 'c:top%', rank: val, label: `top ${val}%` };
+    }
+    m = POINTS_RE.exec(cleaned);
+    if (m) {
+      const unitRaw = m[3].toLowerCase();
+      const unit = /^(pts|points?)$/.test(unitRaw) ? 'pts' : (/^(m|meters?|metres?)$/.test(unitRaw) ? 'm' : unitRaw);
+      const value = signed(m[1], m[2]);
+      if (unitRaw === 'm' && !m[1] && /^[0-9]{1,3}$/.test(m[2]) && !DISTANCE_CONTEXT_RE.test(t)) {
+        const ms = value * 60000;
+        if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) };
+      }
+      return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
+    }
     if (rankFallback) {
       const unit = rankFallback.kind;
       const val = rankFallback.value;
@@ -1039,7 +1131,7 @@
     m = TIME_MINUTES_RE.exec(cleaned);
     if (m) { const ms = Number(m[1]) * 60000; if (ms > 0) return { kind: 'time', ms, group: 'time', rank: ms, label: formatClock(ms) }; }
     if (keycapGrid) {
-      const unit = GOLF_CONTEXT_RE.test(rawOrig) ? 'strokes' : 'guesses';
+      const unit = GOLF_CONTEXT_RE.test(stripped) ? 'strokes' : 'guesses';
       return { kind: 'count', n: keycapGrid.sum, unit, group: `c:${unit}`, rank: keycapGrid.sum, label: `${keycapGrid.sum} ${unit}` };
     }
     const lines = t.split(/\r?\n/);
@@ -1950,7 +2042,7 @@
       let severity = 0;
       if (kind === 'guesses') severity = r - med >= 2 ? (r - med) / x.v.max : 0;
       else if (kind === 'time') severity = med > 0 && r >= med * 1.75 && r - med >= 30000 ? r / med : 0;
-      else if (kind === 'count') severity = med > 0 && r >= med * 1.75 && r - med >= 2 ? r / med : 0;
+      else if (kind === 'count') severity = (med <= 0 || r >= med * 1.75) && r - med >= 2 ? (r - med) / Math.max(1, Math.abs(med)) : 0;
       else if (kind === 'points') severity = -med > 0 && x.v.value <= -med * 0.5 ? (-med) / Math.max(1, x.v.value) : 0;
       if (severity > 0) tough.push({ date: x.date, label: x.v.label, severity });
     });

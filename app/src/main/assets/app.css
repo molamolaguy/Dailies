@@ -959,7 +959,7 @@ html[data-ruby="true"][data-theme="light"] .toast-stack-badge { color: #5C0518; 
   --md-container-low: #09090D !important;
   --md-container-high: #111117 !important;
   --md-container-highest: #1A1A22 !important;
-  --md-outline: rgba(255, 255, 255, 0.18) !important;
+  --md-outline: rgba(255, 255, 255, 0.36) !important;
   --md-glow: rgba(0, 0, 0, 0) !important;
 }
 @supports (color: color-mix(in srgb, #fff 50%, #000)) {
@@ -967,21 +967,25 @@ html[data-ruby="true"][data-theme="light"] .toast-stack-badge { color: #5C0518; 
     --md-container-low: color-mix(in srgb, var(--md-primary-container) 26%, #09090D) !important;
     --md-container-high: color-mix(in srgb, var(--md-primary-container) 36%, #111117) !important;
     --md-container-highest: color-mix(in srgb, var(--md-primary-container) 46%, #1A1A22) !important;
-    --md-outline: color-mix(in srgb, var(--md-primary) 28%, transparent) !important;
+    --md-outline: color-mix(in srgb, var(--md-primary) 56%, rgba(255, 255, 255, 0.24)) !important;
   }
 }
 html[data-amoled="true"][data-contrast="high"] {
-  --md-outline: rgba(255, 255, 255, 0.46) !important;
+  --md-outline: rgba(255, 255, 255, 0.62) !important;
 }
 [data-amoled="true"] body { background: #000000 !important; background-image: none !important; }
 [data-amoled="true"] .glass-card {
   background: #000000;
-  border-color: rgba(255, 255, 255, 0.18) !important;
-  border-color: color-mix(in srgb, var(--md-primary) 30%, transparent) !important;
+  border-width: 1.5px !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 60%, rgba(255, 255, 255, 0.26)) !important;
   box-shadow: none;
 }
-html[data-amoled="true"][data-contrast="high"] .glass-card { border-color: rgba(255, 255, 255, 0.46) !important; }
-[data-amoled="true"] .m4-floating-dock { background: rgba(0, 0, 0, 0.96); border-color: rgba(255, 255, 255, 0.20); box-shadow: none; }
+html[data-amoled="true"][data-contrast="high"] .glass-card {
+  border-width: 1.5px !important;
+  border-color: rgba(255, 255, 255, 0.65) !important;
+}
+[data-amoled="true"] .m4-floating-dock { background: rgba(0, 0, 0, 0.96); border-width: 1.5px; border-color: rgba(255, 255, 255, 0.38); box-shadow: none; }
 [data-amoled="true"] .bg-slate-800,
 [data-amoled="true"] .hover\:bg-slate-800:hover,
 [data-amoled="true"] .hover\:bg-slate-700:hover {
@@ -1007,8 +1011,9 @@ html[data-amoled="true"][data-contrast="high"] .glass-card { border-color: rgba(
 [data-amoled="true"] textarea {
   background-color: #09090D !important;
   background-color: color-mix(in srgb, var(--md-primary-container) 20%, #08080C) !important;
-  border-color: rgba(255, 255, 255, 0.18) !important;
-  border-color: color-mix(in srgb, var(--md-primary) 24%, transparent) !important;
+  border-width: 1.5px !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 50%, rgba(255, 255, 255, 0.22)) !important;
 }
 [data-amoled="true"] input:not([type="checkbox"]):not([type="range"]):focus,
 [data-amoled="true"] select:focus,
@@ -1017,21 +1022,21 @@ html[data-amoled="true"][data-contrast="high"] .glass-card { border-color: rgba(
 }
 [data-amoled="true"] .border-slate-800,
 [data-amoled="true"] .border-slate-900\/40 {
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  border-color: color-mix(in srgb, var(--md-primary) 18%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 38%, rgba(255, 255, 255, 0.16)) !important;
 }
 [data-amoled="true"] .border-slate-700 {
-  border-color: rgba(255, 255, 255, 0.20) !important;
-  border-color: color-mix(in srgb, var(--md-primary) 26%, transparent) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  border-color: color-mix(in srgb, var(--md-primary) 50%, rgba(255, 255, 255, 0.22)) !important;
 }
 [data-amoled="true"] .bg-black\/80 { background-color: rgba(0, 0, 0, 0.88); }
-[data-amoled="true"] .return-card { background: #08080C; border-color: rgba(255, 255, 255, 0.22); }
-html[data-amoled="true"][data-contrast="high"] .return-card { border-color: rgba(255, 255, 255, 0.46); }
+[data-amoled="true"] .return-card { background: #08080C; border-width: 1.5px; border-color: rgba(255, 255, 255, 0.38); }
+html[data-amoled="true"][data-contrast="high"] .return-card { border-color: rgba(255, 255, 255, 0.65); }
 [data-amoled="true"] .cal-cell:not(.done):not(.failed):not(.missed):not(.empty) {
   background: #08080C;
   background: color-mix(in srgb, var(--md-primary-container) 22%, #08080C);
-  border-color: rgba(255, 255, 255, 0.12);
-  border-color: color-mix(in srgb, var(--md-primary) 16%, transparent);
+  border-color: rgba(255, 255, 255, 0.24);
+  border-color: color-mix(in srgb, var(--md-primary) 38%, rgba(255, 255, 255, 0.16));
 }
 [data-amoled="true"] .cal-cell.today { border-color: var(--today-c, var(--md-primary)); }
 [data-amoled="true"] .m3-shape-avatar,
@@ -1043,7 +1048,7 @@ html[data-amoled="true"][data-contrast="high"] .return-card { border-color: rgba
 }
 html[data-amoled="true"][data-contrast="high"] .m3-shape-avatar,
 html[data-amoled="true"][data-contrast="high"] .m3-shape-avatar-compact {
-  border: 1px solid rgba(255, 255, 255, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.48);
 }
 
 /* ==========================================================================
@@ -2349,8 +2354,8 @@ html[data-theme="light"] input[type="checkbox"]:not(:checked)::before { backgrou
 [data-amoled="true"] input[type="checkbox"]:not(:checked) {
   background-color: #0A0A0F;
   background-color: color-mix(in srgb, var(--md-primary-container) 22%, #0A0A0F);
-  border-color: rgba(255, 255, 255, 0.24);
-  border-color: color-mix(in srgb, var(--md-primary) 34%, rgba(255, 255, 255, 0.16));
+  border-color: rgba(255, 255, 255, 0.38);
+  border-color: color-mix(in srgb, var(--md-primary) 54%, rgba(255, 255, 255, 0.24));
 }
 html[data-contrast="high"] input[type="checkbox"]:not(:checked) { border-color: rgba(255, 255, 255, 0.65); }
 html[data-theme="light"][data-contrast="high"] input[type="checkbox"]:not(:checked) { border-color: rgba(0, 0, 0, 0.65); }
@@ -3021,26 +3026,27 @@ html[data-theme="light"] .gc-result-summary-v { color: var(--lt-on-surface); }
 [data-amoled="true"] .app-topbar-shell,
 [data-amoled="true"] .add-page-topbar {
   background: #000000;
-  border-bottom-color: rgba(255, 255, 255, 0.14);
-  border-bottom-color: color-mix(in srgb, var(--md-primary) 22%, transparent);
+  border-bottom-width: 1.5px;
+  border-bottom-color: rgba(255, 255, 255, 0.30);
+  border-bottom-color: color-mix(in srgb, var(--md-primary) 48%, rgba(255, 255, 255, 0.20));
 }
 html[data-amoled="true"].app-scrolled .app-topbar-shell,
 [data-amoled="true"] .add-game-page.page-scrolled .add-page-topbar {
-  border-bottom-color: rgba(255, 255, 255, 0.22);
-  border-bottom-color: color-mix(in srgb, var(--md-primary) 34%, transparent);
+  border-bottom-color: rgba(255, 255, 255, 0.42);
+  border-bottom-color: color-mix(in srgb, var(--md-primary) 64%, rgba(255, 255, 255, 0.28));
   box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.85);
 }
 html[data-amoled="true"] .hub-hero,
 html[data-amoled="true"] .hub-hero.glass-card {
   background: #07070A !important;
-  background: color-mix(in srgb, var(--md-primary-container) 20%, #040406) !important;
-  border: 1px solid rgba(255, 255, 255, 0.20) !important;
-  border: 1px solid color-mix(in srgb, var(--md-primary) 34%, transparent) !important;
+  background: color-mix(in srgb, var(--md-primary-container) 22%, #050508) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.42) !important;
+  border: 1.5px solid color-mix(in srgb, var(--md-primary) 68%, rgba(255, 255, 255, 0.30)) !important;
   box-shadow: none !important;
 }
 html[data-amoled="true"][data-contrast="high"] .hub-hero,
 html[data-amoled="true"][data-contrast="high"] .hub-hero.glass-card {
-  border: 1.5px solid rgba(255, 255, 255, 0.46) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.68) !important;
 }
 /* Flush countdown & ghost actions + soft borderless inner pills (no clustered white rings) */
 html[data-amoled="true"]:not([data-contrast="high"]) .gc-countdown {
@@ -3088,14 +3094,16 @@ html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-toggle {
 [data-amoled="true"] .tsel-btn:not(.hub-sort) {
   background: #08080C;
   background: color-mix(in srgb, var(--md-primary-container) 22%, #08080C);
-  border-color: rgba(255, 255, 255, 0.14);
-  border-color: color-mix(in srgb, var(--md-primary) 20%, transparent);
+  border-width: 1.25px;
+  border-color: rgba(255, 255, 255, 0.30);
+  border-color: color-mix(in srgb, var(--md-primary) 46%, rgba(255, 255, 255, 0.20));
 }
 [data-amoled="true"] .hist-day {
   background: #050508;
   background: color-mix(in srgb, var(--md-primary-container) 16%, #050508);
-  border-color: rgba(255, 255, 255, 0.14);
-  border-color: color-mix(in srgb, var(--md-primary) 20%, transparent);
+  border-width: 1.25px;
+  border-color: rgba(255, 255, 255, 0.30);
+  border-color: color-mix(in srgb, var(--md-primary) 46%, rgba(255, 255, 255, 0.20));
 }
 [data-amoled="true"] .hist-row,
 [data-amoled="true"] .gc-result-wrap,
@@ -3104,13 +3112,13 @@ html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-toggle {
 [data-amoled="true"] #viewSettings .set-row:not(.hidden):not(.android-only) ~ .set-row,
 html[data-amoled="true"]:not(.web) #viewSettings .set-row.android-only:not(.hidden) ~ .set-row,
 [data-amoled="true"] #viewSettings .set-row + .grid > .set-row:first-child {
-  border-top-color: rgba(255, 255, 255, 0.12);
-  border-top-color: color-mix(in srgb, var(--md-primary) 18%, transparent);
+  border-top-color: rgba(255, 255, 255, 0.24);
+  border-top-color: color-mix(in srgb, var(--md-primary) 38%, rgba(255, 255, 255, 0.16));
 }
 [data-amoled="true"] .hist-score {
   background: #030305;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border: 1px solid color-mix(in srgb, var(--md-primary) 16%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 38%, rgba(255, 255, 255, 0.16));
 }
 [data-amoled="true"] [role="dialog"].fixed .modal-panel:not(.add-game-plane),
 [data-amoled="true"] .return-card,
@@ -3118,20 +3126,20 @@ html[data-amoled="true"]:not(.web) #viewSettings .set-row.android-only:not(.hidd
 [data-amoled="true"] .bulk-bar {
   background: #08080C !important;
   background: color-mix(in srgb, var(--md-primary-container) 22%, #07070B) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  border: 1px solid color-mix(in srgb, var(--md-primary) 34%, transparent) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.40) !important;
+  border: 1.5px solid color-mix(in srgb, var(--md-primary) 64%, rgba(255, 255, 255, 0.28)) !important;
   box-shadow: 0 22px 52px rgba(0, 0, 0, 0.92) !important;
 }
 [data-amoled="true"] .app-toast {
   background: color-mix(in srgb, var(--md-primary-container) 34%, #08080D);
-  border: 1px solid color-mix(in srgb, var(--md-primary) 38%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--md-primary) 66%, rgba(255, 255, 255, 0.28));
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.85);
 }
 [data-amoled="true"] .set-range::-webkit-slider-thumb {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 45%, rgba(255, 255, 255, 0.2)), 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-primary) 62%, rgba(255, 255, 255, 0.28)), 0 1px 4px rgba(0, 0, 0, 0.65);
 }
 [data-amoled="true"] .set-range::-moz-range-thumb {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-primary) 45%, rgba(255, 255, 255, 0.2)), 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-primary) 62%, rgba(255, 255, 255, 0.28)), 0 1px 4px rgba(0, 0, 0, 0.65);
 }
 html[data-amoled="true"] .m4-floating-dock,
 html[data-amoled="true"][data-gold="true"] .m4-floating-dock,
@@ -3139,13 +3147,15 @@ html[data-amoled="true"][data-ruby="true"] .m4-floating-dock {
   background: rgba(0, 0, 0, 0.82) !important;
   background: linear-gradient(rgba(255, 255, 255, var(--nav-sheen)), rgba(255, 255, 255, calc(var(--nav-sheen) * 0.35))),
               color-mix(in srgb, #000000 var(--nav-alpha), transparent) !important;
-  border-color: rgba(255, 255, 255, var(--nav-edge)) !important;
-  border-color: color-mix(in srgb, var(--md-primary) min(44%, calc(var(--nav-accent) * 120%)), rgba(255, 255, 255, calc(var(--nav-edge) * (1 - var(--nav-accent)) * 0.45))) !important;
+  border-width: 1.5px !important;
+  border-color: rgba(255, 255, 255, calc(var(--nav-edge) + 0.12)) !important;
+  border-color: color-mix(in srgb, var(--md-primary) min(68%, calc(var(--nav-accent) * 240%)), rgba(255, 255, 255, calc(var(--nav-edge) + 0.10))) !important;
 }
 html[data-amoled="true"][data-gold="true"] .m4-floating-dock::before,
 html[data-amoled="true"][data-ruby="true"] .m4-floating-dock::before {
   display: none;
 }
 html[data-amoled="true"][data-contrast="high"] .m4-floating-dock {
-  border-color: rgba(255, 255, 255, 0.46) !important;
+  border-width: 1.5px !important;
+  border-color: rgba(255, 255, 255, 0.68) !important;
 }
