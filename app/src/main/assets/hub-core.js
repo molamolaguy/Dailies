@@ -2746,6 +2746,7 @@
     Object.freeze({ key: 'connections', name: 'Connections', url: 'https://www.nytimes.com/games/connections', path: '/games/connections', easternAnchored: false }),
     Object.freeze({ key: 'strands', name: 'Strands', url: 'https://www.nytimes.com/games/strands', path: '/games/strands', easternAnchored: false }),
     Object.freeze({ key: 'mini', name: 'Mini Crossword', url: 'https://www.nytimes.com/crosswords/game/mini', path: '/crosswords/game/mini', easternAnchored: true }),
+    Object.freeze({ key: 'midi', name: 'The Midi', url: 'https://www.nytimes.com/crosswords/game/midi', path: '/crosswords/game/midi', easternAnchored: true }),
     Object.freeze({ key: 'crossword', name: 'The Crossword', url: 'https://www.nytimes.com/crosswords/game/daily', path: '/crosswords/game/daily', easternAnchored: true }),
     Object.freeze({ key: 'spelling_bee', name: 'Spelling Bee', url: 'https://www.nytimes.com/puzzles/spelling-bee', path: '/puzzles/spelling-bee', easternAnchored: true }),
     Object.freeze({ key: 'sudoku', name: 'NYT Sudoku', url: 'https://www.nytimes.com/puzzles/sudoku', path: '/puzzles/sudoku', easternAnchored: false })

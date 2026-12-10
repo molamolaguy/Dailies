@@ -1,2 +1,2 @@
 - New York Times Games Account Syncing under Settings -> Account Syncing: sign in with your NYT email (with WebView Google SSO hidden), choose which NYT games to sync, add them to Daily Hub, and auto-sync new solves on app open and before streak reminders.
-- NYT Historical Data Import: backfill 30 days, 90 days, 1 year, or all NYT history across Wordle, Connections, Strands, Mini, The Crossword, Spelling Bee, and NYT Sudoku.
+- NYT Historical Data Import: backfill 30 days, 90 days, 1 year, or all NYT history across Wordle, Connections, Strands, Mini, The Midi, The Crossword, Spelling Bee, and NYT Sudoku.

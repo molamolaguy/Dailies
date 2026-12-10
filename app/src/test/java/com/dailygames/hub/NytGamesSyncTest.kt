@@ -13,12 +13,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class NytGamesSyncTest {
 
     @Test
-    fun matchGameUrl_identifiesAllSevenSyncedNytGamesAndRejectsClientOnlyOnes() {
+    fun matchGameUrl_identifiesAllEightSyncedNytGamesAndRejectsClientOnlyOnes() {
         assertEquals(NytGamesSync.NytGame.WORDLE, NytGamesSync.matchGameUrl("https://www.nytimes.com/games/wordle/index.html"))
         assertEquals(NytGamesSync.NytGame.WORDLE, NytGamesSync.matchGameUrl("nytimes.com/games/wordle"))
         assertEquals(NytGamesSync.NytGame.CONNECTIONS, NytGamesSync.matchGameUrl("https://www.nytimes.com/games/connections"))
         assertEquals(NytGamesSync.NytGame.STRANDS, NytGamesSync.matchGameUrl("https://www.nytimes.com/games/strands/"))
         assertEquals(NytGamesSync.NytGame.MINI, NytGamesSync.matchGameUrl("https://www.nytimes.com/crosswords/game/mini"))
+        assertEquals(NytGamesSync.NytGame.MIDI, NytGamesSync.matchGameUrl("https://www.nytimes.com/crosswords/game/midi"))
+        assertEquals(NytGamesSync.NytGame.MIDI, NytGamesSync.matchGameUrl("https://www.nytimes.com/crosswords/game/midi/2026/12/10"))
         assertEquals(NytGamesSync.NytGame.CROSSWORD, NytGamesSync.matchGameUrl("https://www.nytimes.com/crosswords/game/daily"))
         assertEquals(NytGamesSync.NytGame.SPELLING_BEE, NytGamesSync.matchGameUrl("https://www.nytimes.com/puzzles/spelling-bee"))
         assertEquals(NytGamesSync.NytGame.SUDOKU, NytGamesSync.matchGameUrl("https://www.nytimes.com/puzzles/sudoku/hard"))
@@ -46,7 +48,7 @@ class NytGamesSyncTest {
 
     @Test
     fun cycleKeyForPrintDate_mapsEveningCrosswordsAcrossDeviceTimezones() {
-        // Friday's Mini (print_date = 2026-12-11) comes out Thursday 10 PM ET (cycleKey = 2026-12-10)
+        // Friday's Mini and Midi (print_date = 2026-12-11) come out Thursday 10 PM ET (cycleKey = 2026-12-10)
         // regardless of whether the device is in Pacific, Eastern, UTC, or Tokyo.
         for (tzId in listOf("America/Los_Angeles", "America/New_York", "UTC", "Asia/Tokyo")) {
             val tz = TimeZone.getTimeZone(tzId)
@@ -55,6 +57,17 @@ class NytGamesSyncTest {
                 "2026-12-10",
                 NytGamesSync.cycleKeyForPrintDate(
                     NytGamesSync.NytGame.MINI,
+                    "2026-12-11",
+                    "22:00",
+                    "America/New_York",
+                    tz
+                )
+            )
+            assertEquals(
+                "Failed Midi in $tzId",
+                "2026-12-10",
+                NytGamesSync.cycleKeyForPrintDate(
+                    NytGamesSync.NytGame.MIDI,
                     "2026-12-11",
                     "22:00",
                     "America/New_York",
@@ -198,10 +211,17 @@ class NytGamesSyncTest {
         assertEquals("Strands #1\n“All aboard”\n💡🔵🟡🔵\n🔵", strands!!.score)
 
         val miniState = JSONObject("""{"game_data":{"firstSolve":47,"completionFraction":1.0,"star":"Gold"}}""")
-        val mini = NytGamesSync.parseCrosswordState("Mini Crossword", "2026-12-10", miniState)
+        val mini = NytGamesSync.parseCrosswordState(NytGamesSync.NytGame.MINI, "2026-12-10", miniState)
         assertNotNull(mini)
         assertEquals("Mini Crossword (2026-12-10) · 0:47", mini!!.score)
         assertEquals(47_000L, mini.timeMs)
+
+        val midiState = JSONObject("""{"game_data":{"firstSolve":215,"completionFraction":1.0,"star":"Gold"}}""")
+        val midi = NytGamesSync.parseCrosswordState(NytGamesSync.NytGame.MIDI, "2026-12-10", midiState)
+        assertNotNull(midi)
+        assertEquals("midi", midi!!.nytKey)
+        assertEquals("The Midi (2026-12-10) · 3:35", midi.score)
+        assertEquals(215_000L, midi.timeMs)
 
         // Spelling Bee: 4-letter "bank" = 1 pt, 6-distinct-letter "banking" = 7 pts (no pangram bonus),
         // 7-distinct-letter pangram "backing" (7 chars + 7 bonus) = 14 pts
