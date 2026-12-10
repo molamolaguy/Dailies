@@ -3261,6 +3261,31 @@ html[data-theme="light"] .nyt-status-pill[data-state="expired"] {
 }
 .nyt-game-chip input[type="checkbox"] {
   flex-shrink: 0;
+  width: 19px !important;
+  height: 19px !important;
+  border-radius: 6px !important;
+  border-width: 1.75px;
+}
+.nyt-game-chip input[type="checkbox"]::before {
+  left: 50%;
+  top: 50%;
+  width: 12px !important;
+  height: 12px !important;
+  border-radius: 0;
+  background-color: transparent !important;
+  transform: translate(-50%, -50%) scale(0.5) !important;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12.5 9.5 17.5 19.5 6.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12.5 9.5 17.5 19.5 6.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.nyt-game-chip input[type="checkbox"]:checked::before {
+  background-color: var(--md-on-primary) !important;
+  transform: translate(-50%, -50%) scale(1) !important;
+}
+html[data-gold="true"] .nyt-game-chip input[type="checkbox"]:checked::before {
+  background-color: var(--gold-ink) !important;
+}
+html[data-ruby="true"] .nyt-game-chip input[type="checkbox"]:checked::before {
+  background-color: #FFFFFF !important;
 }
 .nyt-game-chip-info {
   display: flex;
