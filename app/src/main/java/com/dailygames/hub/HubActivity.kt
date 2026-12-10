@@ -11,33 +11,48 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -77,6 +92,8 @@ class HubActivity : ComponentActivity() {
     private var pageRenderer: PageRenderer? = null
     private val renderLock = Any()
     private var gamePrewarmer: GamePrewarmer? = null
+    private var nytLoginDialog: ComponentDialog? = null
+    private var nytLoginWebView: WebView? = null
     private val pendingBackupFile = AtomicReference<File?>(null)
     private val pendingCsvFile = AtomicReference<File?>(null)
 
@@ -535,6 +552,7 @@ class HubActivity : ComponentActivity() {
         else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             prewarmer().onHubResumed()
+            runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
         }
     }
 
@@ -705,7 +723,10 @@ class HubActivity : ComponentActivity() {
             if (pageReady) {
                 pushEdgeToEdgeAndDynamicThemeToWebView()
                 pushNotificationStatus()
-                if (launchCover == null) prewarmer().onHubResumed()
+                if (launchCover == null) {
+                    prewarmer().onHubResumed()
+                    runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+                }
             }
         }
         if (::scaffoldRoot.isInitialized) {
@@ -845,6 +866,7 @@ class HubActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        dismissNytLoginDialog()
         pendingBackupFile.getAndSet(null)?.let { runCatching { it.delete() } }
         pendingCsvFile.getAndSet(null)?.let { runCatching { it.delete() } }
         pageRenderer?.cancel()
@@ -862,6 +884,274 @@ class HubActivity : ComponentActivity() {
             stateStore.close()
         }
         super.onDestroy()
+    }
+
+    private fun dpInt(v: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+
+    private fun dismissNytLoginDialog() {
+        val dlg = nytLoginDialog
+        val wv = nytLoginWebView
+        nytLoginDialog = null
+        nytLoginWebView = null
+        if (dlg != null) runCatching { dlg.dismiss() }
+        if (wv != null) {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            runCatching { wv.stopLoading(); wv.destroy() }
+        }
+    }
+
+    private fun triggerNytSyncAsync(force: Boolean) {
+        val appCtx = applicationContext
+        Thread {
+            val outcome = NytGamesSync.syncRecent(appCtx, force = force)
+            val json = outcome.toJson {
+                put("force", force)
+                put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    runJs("window.onNytSyncResult && window.onNytSyncResult(${jsSafeJson(json)})")
+                }
+            }
+        }.start()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openNytLoginDialog() {
+        if (isFinishing || isDestroyed) return
+        if (nytLoginDialog?.isShowing == true) return
+        dismissNytLoginDialog()
+
+        val light = ThemePrefs.isLight(this)
+        val amoled = ThemePrefs.isAmoled(this)
+        val savedColors = ThemePrefs.playerColors(this)
+        val pageBg = ThemePrefs.surfaceColor(this)
+        val barBg = when {
+            amoled -> Color.BLACK
+            savedColors["container"] != null -> savedColors["container"]!!
+            light -> Color.rgb(245, 240, 250)
+            else -> Color.rgb(28, 26, 36)
+        }
+        val titleFg = if (light) Color.rgb(28, 27, 31) else Color.WHITE
+        val subFg = if (light) Color.rgb(96, 93, 102) else Color.rgb(168, 174, 190)
+        val accentFg = savedColors["primary"]
+            ?: if (light) Color.rgb(88, 70, 170) else Color.rgb(188, 178, 255)
+        val pillBg = savedColors["primaryContainer"]
+            ?: if (light) Color.argb(26, 88, 70, 170) else Color.argb(44, 188, 178, 255)
+        val pillFg = savedColors["onPrimaryContainer"] ?: titleFg
+        val dividerColor = if (amoled) {
+            Color.argb(
+                96,
+                (Color.red(accentFg) * 6 + 255 * 4) / 10,
+                (Color.green(accentFg) * 6 + 255 * 4) / 10,
+                (Color.blue(accentFg) * 6 + 255 * 4) / 10
+            )
+        } else if (light) {
+            Color.argb(36, 28, 27, 31)
+        } else {
+            Color.argb(42, 255, 255, 255)
+        }
+
+        val dlg = ComponentDialog(this, if (light) R.style.Theme_Dailies_Light else R.style.Theme_Dailies)
+        val initialToken = NytGamesSync.currentNytSCookie()
+        var completed = false
+
+        val subtitleView = TextView(this).apply {
+            text = "Use your NYT email (password or one-time email code)"
+            setTextColor(subFg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpInt(2.5f))
+        }
+
+        fun checkCompleted(currentUrl: String?): Boolean {
+            if (completed) return true
+            val token = NytGamesSync.currentNytSCookie() ?: return false
+            val host = currentUrl?.toUri()?.host?.lowercase(Locale.US).orEmpty()
+            val landedOnNyt = host == "www.nytimes.com" || host == "nytimes.com"
+            if (token != initialToken || landedOnNyt) {
+                completed = true
+                NytGamesSync.markSignedIn(applicationContext)
+                dismissNytLoginDialog()
+                val st = NytGamesSync.statusJson(applicationContext)
+                runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
+                triggerNytSyncAsync(force = true)
+                return true
+            }
+            return false
+        }
+
+        val wv = WebView(this).apply {
+            setBackgroundColor(pageBg)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                val dark = GamePrefs.darkPages(this@HubActivity) && !light
+                runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, dark) }
+            }
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.setSupportMultipleWindows(false)
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                runCatching {
+                    WebViewCompat.addDocumentStartJavaScript(
+                        this,
+                        NytGamesSync.HIDE_GOOGLE_SSO_JS,
+                        setOf("https://myaccount.nytimes.com", "https://*.nytimes.com")
+                    )
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return true
+                    val scheme = uri.scheme?.lowercase(Locale.US)
+                    if (scheme == "about" || scheme == "javascript") return false
+                    if (scheme != "https") return true
+                    val host = uri.host?.lowercase(Locale.US).orEmpty()
+                    if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
+                        subtitleView.text = "Enter your NYT email below (password or one-time code)"
+                        subtitleView.setTextColor(accentFg)
+                        return true
+                    }
+                    if (checkCompleted(uri.toString())) return true
+                    if (!SafeHttp.isAllowedForScrape(uri.toString())) return true
+                    return false
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    progressBar.visibility = View.VISIBLE
+                    if (checkCompleted(url)) return
+                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    progressBar.visibility = View.GONE
+                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                    checkCompleted(url)
+                }
+
+                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                    runOnUiThread { dismissNytLoginDialog() }
+                    return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    progressBar.progress = newProgress
+                    progressBar.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                }
+            }
+        }
+        nytLoginWebView = wv
+
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            contentDescription = "Close"
+            gravity = Gravity.CENTER
+            setTextColor(pillFg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                cornerRadius = dpInt(999f).toFloat()
+                setColor(pillBg)
+            }
+            layoutParams = LinearLayout.LayoutParams(dpInt(36f), dpInt(36f))
+            setOnClickListener { dismissNytLoginDialog() }
+        }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dpInt(12f)
+            }
+            addView(TextView(this@HubActivity).apply {
+                text = "Sign in to NYT Games"
+                setTextColor(titleFg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            addView(subtitleView)
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(barBg)
+            setPadding(dpInt(12f), dpInt(8f), dpInt(14f), dpInt(8f))
+            addView(closeBtn)
+            addView(titleCol)
+        }
+
+        val divider = View(this).apply {
+            setBackgroundColor(dividerColor)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (amoled) maxOf(2, dpInt(1.5f)) else maxOf(1, dpInt(1f))
+            )
+        }
+
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(pageBg)
+            addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(divider)
+            addView(progressBar)
+            addView(wv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+
+        dlg.setContentView(rootLayout)
+        dlg.window?.let { w ->
+            WindowCompat.setDecorFitsSystemWindows(w, false)
+            @Suppress("DEPRECATION")
+            w.statusBarColor = Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            w.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                w.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(w, w.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            @Suppress("DEPRECATION")
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (wv.canGoBack()) wv.goBack() else dismissNytLoginDialog()
+            }
+        })
+        dlg.setOnDismissListener {
+            if (nytLoginDialog === dlg) {
+                dismissNytLoginDialog()
+                val st = NytGamesSync.statusJson(applicationContext)
+                runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
+            }
+        }
+        nytLoginDialog = dlg
+        runCatching { dlg.show() }
+        wv.loadUrl(NytGamesSync.LOGIN_URL)
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1669,6 +1959,72 @@ class HubActivity : ComponentActivity() {
                 // Executor shut down because the activity is being destroyed.
             }
         }
+
+        // ---- New York Times Games Account Syncing ----
+
+        @JavascriptInterface
+        fun getNytSyncStatus(): String = NytGamesSync.statusJson(applicationContext)
+
+        @JavascriptInterface
+        fun setNytSyncPrefs(autoSync: Boolean, selectedGamesJson: String) {
+            NytGamesSync.savePrefs(applicationContext, autoSync, selectedGamesJson)
+        }
+
+        @JavascriptInterface
+        fun openNytLogin() {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) openNytLoginDialog()
+            }
+        }
+
+        @JavascriptInterface
+        fun signOutNyt(): String {
+            NytGamesSync.signOut(applicationContext)
+            return NytGamesSync.statusJson(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun clearNytPendingResults() {
+            NytGamesSync.clearPendingResults(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun syncNytNow(force: Boolean) {
+            triggerNytSyncAsync(force)
+        }
+
+        @JavascriptInterface
+        fun startNytHistoryImport(rangeKey: String) {
+            val appCtx = applicationContext
+            Thread {
+                var lastProgressSentAt = 0L
+                val outcome = NytGamesSync.importHistory(appCtx, rangeKey) { pct, found, title ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (pct >= 100 || now - lastProgressSentAt >= 120L) {
+                        lastProgressSentAt = now
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                runJs("window.onNytImportProgress && window.onNytImportProgress($pct, $found, ${jsQuote(title)})")
+                            }
+                        }
+                    }
+                }
+                val json = outcome.toJson {
+                    put("range", rangeKey)
+                    put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        runJs("window.onNytImportDone && window.onNytImportDone(${jsSafeJson(json)})")
+                    }
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun cancelNytHistoryImport() {
+            NytGamesSync.cancelHistoryImport()
+        }
     }
 
     companion object {
@@ -1705,6 +2061,18 @@ class HubActivity : ComponentActivity() {
             a.runOnUiThread {
                 if (!a.isFinishing && !a.isDestroyed) {
                     a.runJs("window.onCatalogLinksUpdated && window.onCatalogLinksUpdated(${a.jsSafeJson(json)})")
+                }
+            }
+        }
+
+        /** Notifies a live hub WebView that background reminder sync queued fresh NYT results. */
+        fun notifyNytPendingIfAlive() {
+            val a = current?.get() ?: return
+            if (a.isFinishing || a.isDestroyed) return
+            a.runOnUiThread {
+                if (!a.isFinishing && !a.isDestroyed) {
+                    val json = NytGamesSync.statusJson(a.applicationContext)
+                    a.runJs("window.onNytPendingAvailable && window.onNytPendingAvailable(${a.jsSafeJson(json)})")
                 }
             }
         }

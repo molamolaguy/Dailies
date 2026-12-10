@@ -533,6 +533,13 @@ class GameActivity : ComponentActivity() {
                 captureShareLink(uri.toString(), request.hasGesture())
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "http" || scheme == "https") {
+                    val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+                    if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
+                        isNytHost(pageHost ?: gameHost)
+                    ) {
+                        showBanner("Use your NYT email (password or one-time code) to sign in")
+                        return true
+                    }
                     // A Share button the hook pressed doesn't get to take the game page elsewhere.
                     if (probeGuarded() && request.isForMainFrame && !request.isRedirect) return true
                     if (request.isForMainFrame && request.isRedirect && !hasUserInteracted) {
@@ -596,10 +603,15 @@ class GameActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 this@GameActivity.progress.visibility = View.GONE
+                val finishedHost = url?.toUri()?.host?.lowercase(Locale.US)
                 if (view === webView && !hasUserInteracted && url != null &&
-                    (effectiveGameUrl != gameUrl || AdBlockEngine.sameSite(url.toUri().host.orEmpty(), gameHost))
+                    (effectiveGameUrl != gameUrl || AdBlockEngine.sameSite(finishedHost.orEmpty(), gameHost))
                 ) {
                     adoptInitialRedirect(url)
+                }
+                if (isNytHost(finishedHost)) {
+                    if (!documentStartScriptsSupported) view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                    if (NytGamesSync.isSignedIn()) NytGamesSync.markSignedIn(applicationContext)
                 }
                 // The new game's page has loaded: clear once more (the first clear ran while it was loading).
                 if (clearHistoryAtFinish && !switching && view === webView) {
@@ -841,6 +853,15 @@ class GameActivity : ComponentActivity() {
         child.settings.allowContentAccess = false
         child.settings.userAgentString = child.settings.userAgentString.replace("; wv", "")
         CookieManager.getInstance().setAcceptThirdPartyCookies(child, true)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    child,
+                    NytGamesSync.HIDE_GOOGLE_SSO_JS,
+                    setOf("https://myaccount.nytimes.com", "https://*.nytimes.com")
+                )
+            }
+        }
         var decided = false
         /** True to let [uri] load in the popup. */
         fun decide(uri: Uri): Boolean {
@@ -854,6 +875,14 @@ class GameActivity : ComponentActivity() {
             if (scheme != "http" && scheme != "https") {
                 container.post { closePopup() }
                 if (userGesture && !probeGuarded() && scheme != "blob" && scheme != "data") launchExternalScheme(uri, isMainFrame = false)
+                return false
+            }
+            val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+            if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
+                isNytHost(pageHost ?: gameHost)
+            ) {
+                container.post { closePopup() }
+                showBanner("Use your NYT email (password or one-time code) to sign in")
                 return false
             }
             return when (GamePlayerPolicy.popupAction(uri.host, uri.path, gameHost, userGesture)) {
@@ -876,8 +905,17 @@ class GameActivity : ComponentActivity() {
                 if (!decided) return !decide(uri)
                 captureShareLink(uri.toString(), request.hasGesture())
                 val scheme = uri.scheme?.lowercase(Locale.US)
-                if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "blob" ||
-                    scheme == "data" || scheme == "javascript") return false
+                if (scheme == "http" || scheme == "https") {
+                    val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+                    if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
+                        (isNytHost(popupHost) || isNytHost(pageHost ?: gameHost))
+                    ) {
+                        showBanner("Use your NYT email (password or one-time code) to sign in")
+                        return true
+                    }
+                    return false
+                }
+                if (scheme == "about" || scheme == "blob" || scheme == "data" || scheme == "javascript") return false
                 if (request.hasGesture() && !probeGuarded()) launchExternalScheme(uri, isMainFrame = false)
                 return true
             }
@@ -891,6 +929,17 @@ class GameActivity : ComponentActivity() {
                 if (!documentStartScriptsSupported && blockAdsSetting && adBlockActive &&
                     WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     view?.evaluateJavascript(pageScript("game/cosmetic.js"), null)
+                }
+                if (isNytHost(h)) {
+                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val h = url?.toUri()?.host?.lowercase(Locale.US)
+                if (isNytHost(h)) {
+                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                    if (NytGamesSync.isSignedIn()) NytGamesSync.markSignedIn(applicationContext)
                 }
             }
 
@@ -1076,11 +1125,21 @@ class GameActivity : ComponentActivity() {
                 WebViewCompat.addDocumentStartJavaScript(webView, selectMenuScript(), anyOrigin)
                 if (GamePrefs.hideCookies(this)) WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/cookie-hide.js"), anyOrigin)
                 if (GamePrefs.pullRefresh(this)) WebViewCompat.addDocumentStartJavaScript(webView, pullRefreshScript(), anyOrigin)
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    NytGamesSync.HIDE_GOOGLE_SSO_JS,
+                    setOf("https://myaccount.nytimes.com", "https://*.nytimes.com")
+                )
                 documentStartScriptsSupported = true
             }
         } catch (e: Exception) {
             // Older WebView: the clipboard listener (layer 1) still captures results.
         }
+    }
+
+    private fun isNytHost(host: String?): Boolean {
+        val h = host?.lowercase(Locale.US)?.trimEnd('.') ?: return false
+        return h == "nytimes.com" || h.endsWith(".nytimes.com")
     }
 
     private fun syncShareHookRegistration() {
@@ -1139,6 +1198,7 @@ class GameActivity : ComponentActivity() {
         webView.evaluateJavascript(selectMenuScript(), null)
         if (GamePrefs.hideCookies(this)) webView.evaluateJavascript(pageScript("game/cookie-hide.js"), null)
         if (GamePrefs.pullRefresh(this)) webView.evaluateJavascript(pullRefreshScript(), null)
+        if (isNytHost(pageHost)) webView.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
     }
 
     /** The colours of the in-page drop-down menu (select-menu.js), as a JS object literal. */

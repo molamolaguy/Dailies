@@ -1,3 +1,18 @@
+# Dailies 1.14.0
+
+**New York Times Games Account Syncing** in a new **Settings → Account Syncing** section — sign in directly to your NYT account (with WebView-incompatible Google Sign-In automatically hidden), pick which NYT games to sync, add them straight to your **Daily Hub**, auto-sync new solves on app open and right before streak reminders, and backfill your historical NYT solves and share grids. It installs over 1.13.2 and keeps everything, every setting included. If you're on 1.13.2, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **New York Times Games Account Syncing (`Settings → Account Syncing`).** Added an in-app NYT Games account sign-in sheet (using your first-party `NYT-S` session cookie kept strictly on-device, while hiding Google OAuth buttons and One Tap prompts that Google blocks inside Android `WebView`s so you can sign in cleanly with your NYT email + password or one-time email code), a per-game sync selector across all 7 server-synced NYT games (**Wordle**, **Connections**, **Strands**, **Mini Crossword**, **The Crossword**, **Spelling Bee**, and **NYT Sudoku**), and a one-tap **Add selected games to Daily Hub** action.
+- **Automatic progress sync on app open & before streak reminders.** When signed in with **Sync New Progress Automatically** enabled, opening or returning to Dailies checks your selected NYT games, marks newly solved or completed puzzles for the day, reconstructs their share grids / solve times into **Score History** and **Today's result**, and updates your streaks — plus runs a lightweight check right before background **Streak Reminders** fire so solving a puzzle in the NYT app or on another device never triggers a false reminder. Includes a manual **Sync now** button.
+- **Historical NYT Data Import.** Import your past NYT Games history (**Last 30 days**, **Last 90 days**, **Last 1 year**, or **All history**) with live progress and cancellation, mapping Eastern-anchored evening resets (**Mini Crossword** and **The Crossword** at `22:00 America/New_York`) onto their exact Dailies cycle dates across timezones while preserving any days already logged as **Completed** or **Failed** in Dailies.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.13.2
 
 Brighter, crisper `1.5px` theme-tinted **AMOLED** outlines across every card, header, modal, bottom navigation dock, and in-game player bar, plus accurate **Minute Cryptic** hint scoring (fewer hints = better score, including already-logged results) and primary-metric precedence across multi-metric daily games. It installs over 1.13.1 and keeps everything, every setting included. If you're on 1.13.1, you can install it from **Settings → About → Check now**.

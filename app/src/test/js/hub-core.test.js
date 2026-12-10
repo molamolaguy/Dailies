@@ -1690,3 +1690,112 @@ test('Minute Cryptic & multi-metric games: hints/guesses/points/strokes beat sec
   assert.equal(core.parseResultValue('Cryptic #12\nPar: 3 hints · Solved with 1 hints').label, '1 hints');
 });
 
+test('NYT Account Syncing: URL matching, Eastern evening cycle mapping, and existing-log preservation', () => {
+  assert.equal(core.NYT_SYNC_GAMES.length, 7);
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/games/wordle/index.html'), 'wordle');
+  assert.equal(core.matchNytSyncKey('nytimes.com/crosswords/game/mini'), 'mini');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/crosswords/game/daily/'), 'crossword');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/spelling-bee'), 'spelling_bee');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/sudoku/medium'), 'sudoku');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/letter-boxed'), null);
+  assert.equal(core.matchNytSyncKey('https://example.com/games/wordle'), null);
+
+  // Friday's Mini (printDate = 2026-12-11) releases Thursday 22:00 America/New_York -> cycleKey = 2026-12-10
+  assert.equal(
+    core.nytPrintDateToCycleKey('mini', '2026-12-11', '22:00', 'America/New_York'),
+    '2026-12-10'
+  );
+  // Spelling Bee (03:00 America/New_York) keeps 2026-12-11
+  assert.equal(
+    core.nytPrintDateToCycleKey('spelling_bee', '2026-12-11', '03:00', 'America/New_York'),
+    '2026-12-11'
+  );
+  // Wordle (00:00 local) keeps 2026-12-11
+  assert.equal(
+    core.nytPrintDateToCycleKey('wordle', '2026-12-11', '00:00', 'local'),
+    '2026-12-11'
+  );
+
+  // Merge behavior:
+  // - 2026-12-08 already Completed manually -> preserved untouched
+  // - 2026-12-09 auto-marked missed -> upgraded to Completed and streak rescued!
+  // - 2026-12-10 (today) unlogged -> marked Completed for today + streak = 3
+  // - 2026-12-12 (future cycle ahead of refDate) -> ignored so tomorrow isn't pre-logged early
+  const refDate = new Date('2026-12-11T04:00:00Z'); // Thursday 11:00 PM ET (live Mini cycleKey = 2026-12-10, printDate = 2026-12-11)
+  const miniGame = {
+    id: 'nyt-mini',
+    name: 'Mini Crossword',
+    url: 'https://www.nytimes.com/crosswords/game/mini',
+    icon: '',
+    resetTime: '22:00',
+    resetZone: 'America/New_York',
+    status: 'ready',
+    todayScore: '',
+    lastCycleKey: '2026-12-10',
+    dayHistory: {
+      '2026-12-08': 'completed',
+      '2026-12-09': 'missed'
+    },
+    streak: 0,
+    bestStreak: 1,
+    totalPlayed: 2,
+    totalWon: 1,
+    statsBaseline: { played: 0, won: 0, best: 0 }
+  };
+  const historyLogs = [
+    {
+      date: '2026-12-09',
+      gameId: 'nyt-mini',
+      gameName: 'Mini Crossword',
+      outcome: 'Missed',
+      score: 'Auto-marked missed (daily reset occurred before completion)',
+      streak: 0
+    },
+    {
+      date: '2026-12-08',
+      gameId: 'nyt-mini',
+      gameName: 'Mini Crossword',
+      outcome: 'Completed',
+      score: 'My custom manual Mini note · 0:39',
+      streak: 1
+    }
+  ];
+
+  const incoming = [
+    { nytKey: 'mini', printDate: '2026-12-09', outcome: 'Completed', score: 'Mini Crossword (2026-12-09) · 1:10', timeMs: 70000 }, // -> cycle 2026-12-08 (already logged!)
+    { nytKey: 'mini', printDate: '2026-12-10', outcome: 'Completed', score: 'Mini Crossword (2026-12-10) · 0:52', timeMs: 52000 }, // -> cycle 2026-12-09 (upgrades auto-missed!)
+    { nytKey: 'mini', printDate: '2026-12-11', outcome: 'Completed', score: 'Mini Crossword (2026-12-11) · 0:41', timeMs: 41000 }, // -> cycle 2026-12-10 (today!)
+    { nytKey: 'mini', printDate: '2026-12-13', outcome: 'Completed', score: 'Mini Crossword (2026-12-13) · 0:55', timeMs: 55000 }  // -> cycle 2026-12-12 (future -> skipped)
+  ];
+
+  const merged = core.mergeNytSyncedRecords([miniGame], historyLogs, incoming, {
+    refDate,
+    selectedKeys: ['mini']
+  });
+
+  assert.equal(merged.addedCount, 2);
+  assert.deepEqual(merged.updatedTodayGames, ['Mini Crossword']);
+  assert.equal(miniGame.status, 'completed');
+  assert.equal(miniGame.todayScore, 'Mini Crossword (2026-12-11) · 0:41');
+  assert.equal(miniGame.streak, 3);
+  assert.equal(miniGame.bestStreak, 3);
+  assert.equal(miniGame.dayHistory['2026-12-12'], undefined);
+
+  // Manual 2026-12-08 entry was preserved untouched
+  const row08 = historyLogs.find((r) => r.date === '2026-12-08');
+  assert.equal(row08.score, 'My custom manual Mini note · 0:39');
+
+  // Auto-missed 2026-12-09 entry was upgraded in place
+  const row09 = historyLogs.find((r) => r.date === '2026-12-09');
+  assert.equal(row09.outcome, 'Completed');
+  assert.equal(row09.score, 'Mini Crossword (2026-12-10) · 0:52');
+  assert.equal(row09.streak, 2);
+
+  // Today's 2026-12-10 entry was inserted with streak 3 and timeMs 41000
+  const row10 = historyLogs.find((r) => r.date === '2026-12-10');
+  assert.equal(row10.outcome, 'Completed');
+  assert.equal(row10.timeMs, 41000);
+  assert.equal(row10.streak, 3);
+});
+
+
