@@ -150,6 +150,17 @@ if(!window.__dailiesGoogleSweepObs){
             launchDate = "2014-08-21",
             easternAnchored = true
         ),
+        MIDI(
+            key = "midi",
+            title = "The Midi",
+            canonicalUrl = "https://www.nytimes.com/crosswords/game/midi",
+            pathPrefix = "/crosswords/game/midi",
+            moogleGame = "crossword_midi",
+            archiveSlug = "crossword_midi",
+            liveCrosswordV6Slug = "midi",
+            launchDate = "2026-02-25",
+            easternAnchored = true
+        ),
         CROSSWORD(
             key = "crossword",
             title = "The Crossword",
@@ -186,7 +197,7 @@ if(!window.__dailiesGoogleSweepObs){
 
         companion object {
             private val byKey = entries.associateBy { it.key }
-            val DEFAULT_KEYS: List<String> = listOf("wordle", "connections", "strands", "mini")
+            val DEFAULT_KEYS: List<String> = listOf("wordle", "connections", "strands", "mini", "midi")
 
             fun fromKey(key: String?): NytGame? = byKey[key?.trim()?.lowercase(Locale.US)]
         }
@@ -1059,8 +1070,9 @@ if(!window.__dailiesGoogleSweepObs){
                         val clue = if (isRecentWindow) fetchStrandsClue(pd, perCallDeadlineMs, fetcher) else null
                         parseStrandsState(pd, st, clue)
                     }
-                    NytGame.MINI -> parseCrosswordState("Mini Crossword", pd, st)
-                    NytGame.CROSSWORD -> parseCrosswordState("The Crossword", pd, st)
+                    NytGame.MINI -> parseCrosswordState(NytGame.MINI, pd, st)
+                    NytGame.MIDI -> parseCrosswordState(NytGame.MIDI, pd, st)
+                    NytGame.CROSSWORD -> parseCrosswordState(NytGame.CROSSWORD, pd, st)
                     else -> null
                 }
                 if (rec != null) out += rec
@@ -1376,7 +1388,7 @@ if(!window.__dailiesGoogleSweepObs){
         )
     }
 
-    internal fun parseCrosswordState(gameLabel: String, printDate: String, stateObj: JSONObject): SyncedRecord? {
+    internal fun parseCrosswordState(game: NytGame, printDate: String, stateObj: JSONObject): SyncedRecord? {
         val gd = stateObj.optJSONObject("game_data") ?: return null
         val firstSolve = gd.optInt("firstSolve", 0)
         val playTime = gd.optInt("playTimeSeconds", 0)
@@ -1389,14 +1401,13 @@ if(!window.__dailiesGoogleSweepObs){
             gd.optBoolean("solved", false)
         if (!isSolved) return null
         val secs = (if (firstSolve > 0) firstSolve else playTime).coerceAtLeast(0)
-        val nytKey = if (gameLabel == "Mini Crossword") NytGame.MINI.key else NytGame.CROSSWORD.key
         val scoreText = if (secs > 0) {
-            "$gameLabel ($printDate) · ${formatClockSeconds(secs)}"
+            "${game.title} ($printDate) · ${formatClockSeconds(secs)}"
         } else {
-            "$gameLabel ($printDate) · Solved"
+            "${game.title} ($printDate) · Solved"
         }
         return SyncedRecord(
-            nytKey = nytKey,
+            nytKey = game.key,
             printDate = printDate,
             outcome = "Completed",
             score = scoreText,

@@ -1691,18 +1691,24 @@ test('Minute Cryptic & multi-metric games: hints/guesses/points/strokes beat sec
 });
 
 test('NYT Account Syncing: URL matching, Eastern evening cycle mapping, and existing-log preservation', () => {
-  assert.equal(core.NYT_SYNC_GAMES.length, 7);
+  assert.equal(core.NYT_SYNC_GAMES.length, 8);
   assert.equal(core.matchNytSyncKey('https://www.nytimes.com/games/wordle/index.html'), 'wordle');
   assert.equal(core.matchNytSyncKey('nytimes.com/crosswords/game/mini'), 'mini');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/crosswords/game/midi'), 'midi');
+  assert.equal(core.matchNytSyncKey('https://www.nytimes.com/crosswords/game/midi/2026/12/10'), 'midi');
   assert.equal(core.matchNytSyncKey('https://www.nytimes.com/crosswords/game/daily/'), 'crossword');
   assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/spelling-bee'), 'spelling_bee');
   assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/sudoku/medium'), 'sudoku');
   assert.equal(core.matchNytSyncKey('https://www.nytimes.com/puzzles/letter-boxed'), null);
   assert.equal(core.matchNytSyncKey('https://example.com/games/wordle'), null);
 
-  // Friday's Mini (printDate = 2026-12-11) releases Thursday 22:00 America/New_York -> cycleKey = 2026-12-10
+  // Friday's Mini and Midi (printDate = 2026-12-11) release Thursday 22:00 America/New_York -> cycleKey = 2026-12-10
   assert.equal(
     core.nytPrintDateToCycleKey('mini', '2026-12-11', '22:00', 'America/New_York'),
+    '2026-12-10'
+  );
+  assert.equal(
+    core.nytPrintDateToCycleKey('midi', '2026-12-11', '22:00', 'America/New_York'),
     '2026-12-10'
   );
   // Spelling Bee (03:00 America/New_York) keeps 2026-12-11
