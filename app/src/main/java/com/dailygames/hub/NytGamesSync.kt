@@ -1,0 +1,1542 @@
+package com.dailygames.hub
+
+import android.content.Context
+import android.webkit.CookieManager
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+
+/**
+ * New York Times Games account integration.
+ *
+ * Authenticates exclusively with the user's own `NYT-S` browser cookie stored in Android's
+ * [CookieManager] after signing in on `myaccount.nytimes.com`. Nothing ever leaves the phone
+ * except direct first-party HTTPS requests to `www.nytimes.com/svc/...`.
+ */
+object NytGamesSync {
+    const val PREFS = "dailes_nyt_sync"
+    private const val KEY_AUTO_SYNC = "auto_sync"
+    private const val KEY_SELECTED_GAMES = "selected_games"
+    private const val KEY_SESSION_EXPIRED = "session_expired"
+    private const val KEY_LAST_SYNC_AT = "last_sync_at"
+    private const val KEY_LAST_SUMMARY = "last_summary"
+    private const val KEY_PENDING_RESULTS = "pending_results"
+
+    const val LOGIN_URL =
+        "https://myaccount.nytimes.com/auth/enter-email?redirect_uri=https%3A%2F%2Fwww.nytimes.com%2Fcrosswords&response_type=cookie&client_id=games&application=crosswords"
+
+    private const val NYT_ORIGIN = "https://www.nytimes.com"
+    private const val BROWSER_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    private const val ARCHIVE_CHUNK_DAYS = 28
+    private const val STATE_BATCH_IDS = 25
+    private const val AUTO_SYNC_THROTTLE_MS = 45_000L
+    private const val MAX_PENDING_RESULTS = 400
+
+    private val syncInFlight = AtomicBoolean(false)
+    private val importInFlight = AtomicBoolean(false)
+    private val cancelImportFlag = AtomicBoolean(false)
+    private val pendingLock = Any()
+
+    /**
+     * Injected into `myaccount.nytimes.com` and `auth.nytimes.com` (both in the Account Sync
+     * login sheet and in [GameActivity]) so the "Continue with Google" SSO button and Google One Tap
+     * overlay — which Google blocks inside Android WebViews (`403 disallowed_useragent`) — are hidden
+     * cleanly without leaving empty wrapper gaps.
+     */
+    const val HIDE_GOOGLE_SSO_JS: String = """(function(){try{
+var h=String(location&&location.hostname||'').toLowerCase();
+if(h.indexOf('nytimes.com')<0)return;
+var sid='dailies-hide-google-sso';
+var css='[data-testid*="google" i],[id*="google-login" i],[id*="google_login" i],[id*="google-sso" i],' +
+  'button[aria-label*="Google" i],a[aria-label*="Google" i],a[href*="accounts.google.com"],' +
+  'iframe[src*="accounts.google.com"],#credential_picker_container,#credential_picker_iframe,' +
+  '[class*="g_id_signin"]{display:none!important;}';
+var addStyle=function(){
+  if(document.getElementById(sid))return;
+  var root=document.head||document.documentElement;
+  if(!root)return;
+  var st=document.createElement('style');
+  st.id=sid;
+  st.textContent=css;
+  root.appendChild(st);
+};
+var sweep=function(){
+  addStyle();
+  if(!document.body)return;
+  var nodes=document.querySelectorAll('button,a,[role="button"]');
+  for(var i=0;i<nodes.length;i++){
+    var el=nodes[i];
+    var txt=String(el.textContent||'').replace(/\s+/g,' ').trim();
+    var aria=String(el.getAttribute('aria-label')||'')+' '+String(el.getAttribute('data-testid')||'');
+    if(/^(continue|sign\s*in|log\s*in)\s+with\s+google$/i.test(txt)||/google/i.test(aria)&&/(continue|sign|log|sso|oauth)/i.test(aria+' '+txt)){
+      el.style.setProperty('display','none','important');
+      var p=el.parentElement;
+      if(p&&(p.tagName==='LI'||p.children.length===1)){
+        p.style.setProperty('display','none','important');
+      }
+    }
+  }
+};
+addStyle();
+sweep();
+if(!window.__dailiesGoogleSweepObs){
+  window.__dailiesGoogleSweepObs=true;
+  var obs=new MutationObserver(function(){sweep();});
+  obs.observe(document.documentElement,{childList:true,subtree:true});
+  document.addEventListener('DOMContentLoaded',sweep,{once:true});
+}
+}catch(e){}})();"""
+
+    enum class NytGame(
+        val key: String,
+        val title: String,
+        val canonicalUrl: String,
+        val pathPrefix: String,
+        val moogleGame: String,
+        val archiveSlug: String?,
+        val liveCrosswordV6Slug: String?,
+        val launchDate: String,
+        val easternAnchored: Boolean
+    ) {
+        WORDLE(
+            key = "wordle",
+            title = "Wordle",
+            canonicalUrl = "https://www.nytimes.com/games/wordle/index.html",
+            pathPrefix = "/games/wordle",
+            moogleGame = "wordleV2",
+            archiveSlug = "wordle",
+            liveCrosswordV6Slug = null,
+            launchDate = "2021-06-19",
+            easternAnchored = false
+        ),
+        CONNECTIONS(
+            key = "connections",
+            title = "Connections",
+            canonicalUrl = "https://www.nytimes.com/games/connections",
+            pathPrefix = "/games/connections",
+            moogleGame = "connections",
+            archiveSlug = "connections",
+            liveCrosswordV6Slug = null,
+            launchDate = "2023-06-12",
+            easternAnchored = false
+        ),
+        STRANDS(
+            key = "strands",
+            title = "Strands",
+            canonicalUrl = "https://www.nytimes.com/games/strands",
+            pathPrefix = "/games/strands",
+            moogleGame = "strands",
+            archiveSlug = "strands",
+            liveCrosswordV6Slug = null,
+            launchDate = "2024-03-04",
+            easternAnchored = false
+        ),
+        MINI(
+            key = "mini",
+            title = "Mini Crossword",
+            canonicalUrl = "https://www.nytimes.com/crosswords/game/mini",
+            pathPrefix = "/crosswords/game/mini",
+            moogleGame = "crossword_mini",
+            archiveSlug = "crossword_mini",
+            liveCrosswordV6Slug = "mini",
+            launchDate = "2014-08-21",
+            easternAnchored = true
+        ),
+        CROSSWORD(
+            key = "crossword",
+            title = "The Crossword",
+            canonicalUrl = "https://www.nytimes.com/crosswords/game/daily",
+            pathPrefix = "/crosswords/game/daily",
+            moogleGame = "crossword_daily",
+            archiveSlug = "crossword_daily",
+            liveCrosswordV6Slug = "daily",
+            launchDate = "1993-11-21",
+            easternAnchored = true
+        ),
+        SPELLING_BEE(
+            key = "spelling_bee",
+            title = "Spelling Bee",
+            canonicalUrl = "https://www.nytimes.com/puzzles/spelling-bee",
+            pathPrefix = "/puzzles/spelling-bee",
+            moogleGame = "spelling_bee",
+            archiveSlug = null,
+            liveCrosswordV6Slug = null,
+            launchDate = "2018-05-09",
+            easternAnchored = true
+        ),
+        SUDOKU(
+            key = "sudoku",
+            title = "NYT Sudoku",
+            canonicalUrl = "https://www.nytimes.com/puzzles/sudoku",
+            pathPrefix = "/puzzles/sudoku",
+            moogleGame = "sudoku",
+            archiveSlug = null,
+            liveCrosswordV6Slug = null,
+            launchDate = "2023-04-18",
+            easternAnchored = false
+        );
+
+        companion object {
+            private val byKey = entries.associateBy { it.key }
+            val DEFAULT_KEYS: List<String> = listOf("wordle", "connections", "strands", "mini")
+
+            fun fromKey(key: String?): NytGame? = byKey[key?.trim()?.lowercase(Locale.US)]
+        }
+    }
+
+    data class SyncedRecord(
+        val nytKey: String,
+        val printDate: String,
+        val outcome: String, // "Completed" | "Failed"
+        val score: String,
+        val timeMs: Long = 0L,
+        val timestampSec: Long = 0L
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("nytKey", nytKey)
+            .put("printDate", printDate)
+            .put("outcome", outcome)
+            .put("score", score)
+            .put("timeMs", timeMs)
+            .put("timestampSec", timestampSec)
+
+        companion object {
+            fun fromJson(o: JSONObject?): SyncedRecord? {
+                if (o == null) return null
+                val k = o.optString("nytKey")
+                val d = o.optString("printDate")
+                val out = o.optString("outcome")
+                if (k.isEmpty() || !DATE_RE.matches(d) || (out != "Completed" && out != "Failed")) return null
+                return SyncedRecord(
+                    nytKey = k,
+                    printDate = d,
+                    outcome = out,
+                    score = o.optString("score"),
+                    timeMs = o.optLong("timeMs", 0L),
+                    timestampSec = o.optLong("timestampSec", 0L)
+                )
+            }
+        }
+    }
+
+    class HttpReply(val code: Int, val body: String)
+
+    fun interface HttpFetcher {
+        fun get(url: String, headers: Map<String, String>, deadlineMs: Long): HttpReply?
+    }
+
+    private val defaultFetcher = HttpFetcher { url, headers, deadlineMs ->
+        val res = SafeHttp.get(url, headers = headers, maxBytes = 1_500_000, deadlineMs = deadlineMs)
+        res?.let { HttpReply(it.code, String(it.body, Charsets.UTF_8)) }
+    }
+
+    data class SyncOutcome(
+        val ok: Boolean,
+        val authExpired: Boolean = false,
+        val signedIn: Boolean = true,
+        val records: List<SyncedRecord> = emptyList(),
+        val message: String = "",
+        val cancelled: Boolean = false
+    ) {
+        fun toJson(extra: (JSONObject.() -> Unit)? = null): String = JSONObject().apply {
+            put("ok", ok)
+            put("authExpired", authExpired)
+            put("signedIn", signedIn)
+            put("cancelled", cancelled)
+            put("message", message)
+            val arr = JSONArray()
+            records.forEach { arr.put(it.toJson()) }
+            put("records", arr)
+            extra?.invoke(this)
+        }.toString()
+    }
+
+    private val DATE_RE = Regex("""^\d{4}-\d{2}-\d{2}$""")
+    private val WINDOW_GAME_DATA_RE = Regex("""window\.gameData\s*=\s*(\{.*?\})\s*</script>""", RegexOption.DOT_MATCHES_ALL)
+
+    /** Matches a game URL against the 7 account-synced NYT games. */
+    fun matchGameUrl(rawUrl: String?): NytGame? {
+        if (rawUrl.isNullOrBlank()) return null
+        val trimmed = rawUrl.trim()
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase(Locale.US)?.trimEnd('.')?.removePrefix("www.")?.removePrefix("m.") ?: return null
+        if (host != "nytimes.com") return null
+        val path = (uri.path ?: "").lowercase(Locale.US).trimEnd('/').ifEmpty { "/" }
+        return NytGame.entries.firstOrNull { g ->
+            path == g.pathPrefix || path.startsWith(g.pathPrefix + "/") || path.startsWith(g.pathPrefix + ".")
+        }
+    }
+
+    /** Extracts the `NYT-S` token from a raw `Cookie` header string, or null if absent/blank. */
+    fun extractNytSCookie(cookieHeader: String?): String? {
+        if (cookieHeader.isNullOrBlank()) return null
+        for (part in cookieHeader.split(';')) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) continue
+            val name = part.substring(0, eq).trim()
+            if (name == "NYT-S") {
+                val value = part.substring(eq + 1).trim().trim('"')
+                if (value.isNotEmpty() && !value.equals("deleted", ignoreCase = true)) return value
+            }
+        }
+        return null
+    }
+
+    /** Reads the active `NYT-S` cookie from Android's [CookieManager], or null if signed out. */
+    fun currentNytSCookie(): String? {
+        val cm = runCatching { CookieManager.getInstance() }.getOrNull() ?: return null
+        return extractNytSCookie(runCatching { cm.getCookie(NYT_ORIGIN) }.getOrNull())
+            ?: extractNytSCookie(runCatching { cm.getCookie("https://nytimes.com") }.getOrNull())
+            ?: extractNytSCookie(runCatching { cm.getCookie("https://myaccount.nytimes.com") }.getOrNull())
+    }
+
+    fun isSignedIn(): Boolean = currentNytSCookie() != null
+
+    fun markSignedIn(ctx: Context) {
+        runCatching { CookieManager.getInstance().flush() }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putBoolean(KEY_SESSION_EXPIRED, false)
+        }
+    }
+
+    /** Clears NYT authentication cookies from [CookieManager] and resets session error state. */
+    fun signOut(ctx: Context) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val names = listOf("NYT-S", "NYT-MPS", "nyt-a", "SIDNY", "NYT-BCET", "nyt-jkidd", "b2b_uid")
+            val domains = listOf(".nytimes.com", "www.nytimes.com", "myaccount.nytimes.com", "nytimes.com")
+            for (d in domains) {
+                for (n in names) {
+                    cm.setCookie("https://$d", "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
+                    if (d.startsWith(".")) {
+                        cm.setCookie("https://www.nytimes.com", "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Domain=$d; Path=/")
+                    }
+                }
+            }
+            cm.flush()
+        }
+        synchronized(pendingLock) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+                putBoolean(KEY_SESSION_EXPIRED, false)
+                remove(KEY_PENDING_RESULTS)
+                putString(KEY_LAST_SUMMARY, "Signed out")
+            }
+        }
+    }
+
+    fun autoSyncEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_SYNC, true)
+
+    fun selectedGameKeys(ctx: Context): List<String> {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SELECTED_GAMES, null)
+        if (raw == null) {
+            // Default to any NYT games already in the user's hub, or the core 4 if none are tracked yet.
+            val inHub = LinkedHashSet<String>()
+            val games = GameStore.load(ctx)
+            for (i in 0 until games.length()) {
+                val url = games.optJSONObject(i)?.optString("url")
+                matchGameUrl(url)?.let { inHub += it.key }
+            }
+            return if (inHub.isNotEmpty()) inHub.toList() else NytGame.DEFAULT_KEYS
+        }
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return NytGame.DEFAULT_KEYS
+        val out = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) {
+            val k = arr.optString(i)
+            if (NytGame.fromKey(k) != null) out += k.lowercase(Locale.US)
+        }
+        return out.toList()
+    }
+
+    fun savePrefs(ctx: Context, autoSync: Boolean, selectedGamesJson: String?) {
+        val clean = JSONArray()
+        if (!selectedGamesJson.isNullOrBlank()) {
+            val arr = runCatching { JSONArray(selectedGamesJson) }.getOrNull()
+            if (arr != null) {
+                val seen = HashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val g = NytGame.fromKey(arr.optString(i)) ?: continue
+                    if (seen.add(g.key)) clean.put(g.key)
+                }
+            }
+        }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putBoolean(KEY_AUTO_SYNC, autoSync)
+            if (selectedGamesJson != null) putString(KEY_SELECTED_GAMES, clean.toString())
+        }
+    }
+
+    fun statusJson(ctx: Context): String {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val signedIn = isSignedIn()
+        val expired = prefs.getBoolean(KEY_SESSION_EXPIRED, false)
+        val selected = JSONArray().apply { selectedGameKeys(ctx).forEach { put(it) } }
+        val pending = synchronized(pendingLock) {
+            val raw = prefs.getString(KEY_PENDING_RESULTS, null)
+            runCatching { if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw) }.getOrDefault(JSONArray())
+        }
+        return JSONObject()
+            .put("signedIn", signedIn)
+            .put("sessionExpired", expired)
+            .put("autoSync", prefs.getBoolean(KEY_AUTO_SYNC, true))
+            .put("selectedGames", selected)
+            .put("lastSyncAt", prefs.getLong(KEY_LAST_SYNC_AT, 0L))
+            .put("lastSummary", prefs.getString(KEY_LAST_SUMMARY, "").orEmpty())
+            .put("importRunning", importInFlight.get())
+            .put("pendingResults", pending)
+            .toString()
+    }
+
+    fun clearPendingResults(ctx: Context) {
+        synchronized(pendingLock) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+                remove(KEY_PENDING_RESULTS)
+            }
+        }
+    }
+
+    private fun enqueuePendingResults(ctx: Context, records: List<SyncedRecord>) {
+        if (records.isEmpty()) return
+        synchronized(pendingLock) {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val existing = runCatching {
+                JSONArray(prefs.getString(KEY_PENDING_RESULTS, "[]").orEmpty())
+            }.getOrDefault(JSONArray())
+            val byKey = LinkedHashMap<String, SyncedRecord>()
+            for (i in 0 until existing.length()) {
+                val r = SyncedRecord.fromJson(existing.optJSONObject(i)) ?: continue
+                byKey["${r.nytKey}|${r.printDate}"] = r
+            }
+            for (r in records) {
+                byKey["${r.nytKey}|${r.printDate}"] = r
+            }
+            val trimmed = byKey.values.toList().takeLast(MAX_PENDING_RESULTS)
+            val out = JSONArray()
+            trimmed.forEach { out.put(it.toJson()) }
+            prefs.edit(commit = true) { putString(KEY_PENDING_RESULTS, out.toString()) }
+        }
+    }
+
+    fun cancelHistoryImport() {
+        cancelImportFlag.set(true)
+    }
+
+    /**
+     * Maps an NYT `print_date` (`YYYY-MM-DD`) onto Dailies' `cycleKey` for a game with
+     * `(resetTime, resetZone)`. Eastern-anchored games (`Mini Crossword`, `The Crossword`,
+     * `Spelling Bee`) are evaluated at 12:00 Noon `America/New_York` on `printDate`, so an evening
+     * `22:00 America/New_York` reset automatically maps Friday's `print_date` onto Thursday night's
+     * cycle key across every device timezone.
+     */
+    fun cycleKeyForPrintDate(
+        game: NytGame,
+        printDate: String,
+        resetTime: String,
+        resetZone: String,
+        localTimeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val parts = printDate.split('-')
+        if (parts.size != 3) return printDate
+        val y = parts[0].toIntOrNull() ?: return printDate
+        val m = parts[1].toIntOrNull() ?: return printDate
+        val d = parts[2].toIntOrNull() ?: return printDate
+        val anchorTz = if (game.easternAnchored) {
+            TimeZone.getTimeZone("America/New_York")
+        } else {
+            GameStore.resolveZone(resetZone, localTimeZone)
+        }
+        val noonMs = Calendar.getInstance(anchorTz).apply {
+            clear()
+            set(y, m - 1, d, 12, 0, 0)
+        }.timeInMillis
+        return GameStore.cycleKey(resetTime, resetZone, noonMs, localTimeZone)
+    }
+
+    /**
+     * Runs right before [StreakReminders] evaluates due notifications. If any unlogged game with an
+     * open reminder window is a selected NYT game, queries NYT (bounded to 6.5s) and marks newly
+     * discovered solves as logged in [GameStore] so no false reminder fires, queuing the full
+     * [SyncedRecord]s for the hub WebView to merge on next open/resume.
+     */
+    fun syncBeforeReminderCheck(
+        ctx: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        tokenOverride: String? = null,
+        fetcher: HttpFetcher = defaultFetcher
+    ) {
+        if (!autoSyncEnabled(ctx)) return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SESSION_EXPIRED, false)) return
+        val token = tokenOverride ?: currentNytSCookie() ?: return
+        val selected = selectedGameKeys(ctx).toSet()
+        if (selected.isEmpty()) return
+
+        val leadMs = StreakReminders.leadMinutes(ctx) * 60_000L
+        val gamesSnapshot = GameStore.load(ctx)
+        val planner = StreakReminderPlanner()
+        val openCandidates = planner.openDue(gamesSnapshot, nowMs, leadMs).map { it.id }.toSet()
+        if (openCandidates.isEmpty()) return
+
+        val dueNytGames = LinkedHashSet<NytGame>()
+        for (i in 0 until gamesSnapshot.length()) {
+            val g = gamesSnapshot.optJSONObject(i) ?: continue
+            val id = g.optString("id")
+            if (id !in openCandidates) continue
+            val nyt = matchGameUrl(g.optString("url")) ?: continue
+            if (nyt.key in selected) dueNytGames += nyt
+        }
+        if (dueNytGames.isEmpty()) return
+
+        val outcome = fetchRecentRecords(
+            token = token,
+            games = dueNytGames.toList(),
+            nowMs = nowMs,
+            perCallDeadlineMs = 4_500L,
+            totalDeadlineMs = 6_500L,
+            fetcher = fetcher
+        )
+        if (outcome.authExpired) {
+            prefs.edit(commit = true) { putBoolean(KEY_SESSION_EXPIRED, true) }
+            return
+        }
+        if (outcome.records.isEmpty()) return
+
+        // Update GameStore's loggedCycle for any game whose current cycle was solved/failed on NYT,
+        // and queue the full records for HubActivity to merge into hub_state.json.
+        enqueuePendingResults(ctx, outcome.records)
+        synchronized(ScheduleLock) {
+            val repo = GameStore.repository(ctx)
+            val stored = repo.load()
+            var changed = false
+            for (i in 0 until stored.length()) {
+                val g = stored.optJSONObject(i) ?: continue
+                val nyt = matchGameUrl(g.optString("url")) ?: continue
+                val resetTime = g.optString("resetTime", "00:00")
+                val resetZone = g.optString("resetZone", "local")
+                val currentCycle = GameStore.cycleKey(resetTime, resetZone, nowMs)
+                val hit = outcome.records.firstOrNull { r ->
+                    r.nytKey == nyt.key &&
+                        cycleKeyForPrintDate(nyt, r.printDate, resetTime, resetZone) == currentCycle
+                } ?: continue
+                if (g.optString("loggedCycle") != currentCycle) {
+                    g.put("loggedCycle", currentCycle)
+                    g.put("lastLoggedCycle", currentCycle)
+                    g.put("lastCycleKey", currentCycle)
+                    g.put("status", if (hit.outcome == "Failed") "failed" else "completed")
+                    if (hit.outcome == "Completed") {
+                        g.put("loggedResultCycle", currentCycle)
+                    }
+                    changed = true
+                }
+            }
+            if (changed) repo.saveGames(stored)
+        }
+        prefs.edit(commit = true) {
+            putLong(KEY_LAST_SYNC_AT, nowMs)
+        }
+    }
+
+    /**
+     * Foreground recent sync (app open, app resume, or manual "Sync now").
+     * Checks the recent 3-day window across the user's selected NYT games.
+     */
+    fun syncRecent(
+        ctx: Context,
+        force: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+        tokenOverride: String? = null,
+        fetcher: HttpFetcher = defaultFetcher
+    ): SyncOutcome {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val token = tokenOverride ?: currentNytSCookie()
+        if (token.isNullOrBlank()) {
+            return SyncOutcome(ok = false, signedIn = false, message = "Not signed in to NYT Games.")
+        }
+        if (!force) {
+            if (!autoSyncEnabled(ctx)) {
+                return SyncOutcome(ok = true, signedIn = true, message = "Auto-sync is off.")
+            }
+            val lastAt = prefs.getLong(KEY_LAST_SYNC_AT, 0L)
+            if (lastAt > 0L && nowMs - lastAt in 0 until AUTO_SYNC_THROTTLE_MS) {
+                return SyncOutcome(ok = true, signedIn = true, message = "Up to date.")
+            }
+        }
+        val selected = selectedGameKeys(ctx).mapNotNull { NytGame.fromKey(it) }
+        if (selected.isEmpty()) {
+            return SyncOutcome(ok = true, signedIn = true, message = "No NYT games selected to sync.")
+        }
+        if (!syncInFlight.compareAndSet(false, true)) {
+            return SyncOutcome(ok = true, signedIn = true, message = "Sync already running.")
+        }
+        try {
+            val outcome = fetchRecentRecords(
+                token = token,
+                games = selected,
+                nowMs = nowMs,
+                perCallDeadlineMs = 8_000L,
+                totalDeadlineMs = 25_000L,
+                fetcher = fetcher
+            )
+            prefs.edit(commit = true) {
+                putBoolean(KEY_SESSION_EXPIRED, outcome.authExpired)
+                if (outcome.ok) {
+                    putLong(KEY_LAST_SYNC_AT, nowMs)
+                    putString(KEY_LAST_SUMMARY, outcome.message)
+                }
+            }
+            return outcome
+        } finally {
+            syncInFlight.set(false)
+        }
+    }
+
+    /**
+     * Historical import for `"30"`, `"90"`, `"365"`, or `"all"` across the user's selected NYT games.
+     */
+    fun importHistory(
+        ctx: Context,
+        rangeKey: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tokenOverride: String? = null,
+        fetcher: HttpFetcher = defaultFetcher,
+        onProgress: ((pct: Int, found: Int, gameTitle: String) -> Unit)? = null
+    ): SyncOutcome {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val token = tokenOverride ?: currentNytSCookie()
+        if (token.isNullOrBlank()) {
+            return SyncOutcome(ok = false, signedIn = false, message = "Sign in to your NYT account first.")
+        }
+        val selected = selectedGameKeys(ctx).mapNotNull { NytGame.fromKey(it) }
+        if (selected.isEmpty()) {
+            return SyncOutcome(ok = false, signedIn = true, message = "Select at least one NYT game first.")
+        }
+        if (!importInFlight.compareAndSet(false, true)) {
+            return SyncOutcome(ok = false, signedIn = true, message = "An import is already running.")
+        }
+        cancelImportFlag.set(false)
+        try {
+            val outcome = fetchHistoricalRecords(
+                token = token,
+                games = selected,
+                rangeKey = rangeKey,
+                nowMs = nowMs,
+                fetcher = fetcher,
+                isCancelled = { cancelImportFlag.get() },
+                onProgress = onProgress
+            )
+            prefs.edit(commit = true) {
+                putBoolean(KEY_SESSION_EXPIRED, outcome.authExpired)
+                if (outcome.ok) {
+                    putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis())
+                    putString(KEY_LAST_SUMMARY, outcome.message)
+                }
+            }
+            return outcome
+        } finally {
+            importInFlight.set(false)
+        }
+    }
+
+    internal fun fetchRecentRecords(
+        token: String,
+        games: List<NytGame>,
+        nowMs: Long,
+        perCallDeadlineMs: Long,
+        totalDeadlineMs: Long,
+        fetcher: HttpFetcher
+    ): SyncOutcome {
+        val deadline = System.currentTimeMillis() + totalDeadlineMs
+        val etToday = formatDateInZone(nowMs, TimeZone.getTimeZone("America/New_York"))
+        val startDate = addDaysIso(etToday, -2)
+        val endDate = addDaysIso(etToday, 1)
+
+        val allRecords = ArrayList<SyncedRecord>()
+        var anySuccess = false
+
+        for (game in games) {
+            if (System.currentTimeMillis() >= deadline) break
+            val res = syncSingleGameWindow(
+                token = token,
+                game = game,
+                startDate = maxOf(startDate, game.launchDate),
+                endDate = endDate,
+                todayEt = etToday,
+                isRecentWindow = true,
+                perCallDeadlineMs = perCallDeadlineMs,
+                fetcher = fetcher
+            )
+            if (res.authExpired) {
+                return SyncOutcome(
+                    ok = false,
+                    authExpired = true,
+                    signedIn = true,
+                    message = "NYT session expired — please sign in again."
+                )
+            }
+            if (res.ok) anySuccess = true
+            allRecords += res.records
+        }
+
+        return if (!anySuccess && games.isNotEmpty()) {
+            SyncOutcome(ok = false, signedIn = true, message = "Couldn't reach NYT Games right now.")
+        } else {
+            SyncOutcome(
+                ok = true,
+                signedIn = true,
+                records = allRecords,
+                message = "Checked ${games.size} NYT ${if (games.size == 1) "game" else "games"}."
+            )
+        }
+    }
+
+    internal fun fetchHistoricalRecords(
+        token: String,
+        games: List<NytGame>,
+        rangeKey: String,
+        nowMs: Long,
+        fetcher: HttpFetcher,
+        isCancelled: () -> Boolean = { false },
+        onProgress: ((pct: Int, found: Int, gameTitle: String) -> Unit)? = null
+    ): SyncOutcome {
+        val etToday = formatDateInZone(nowMs, TimeZone.getTimeZone("America/New_York"))
+        val endDate = addDaysIso(etToday, 1)
+        val requestedDays = when (rangeKey.trim().lowercase(Locale.US)) {
+            "30" -> 30
+            "90" -> 90
+            "365" -> 365
+            else -> -1 // "all"
+        }
+
+        // Pre-plan work units across all selected games so progress percentage moves smoothly 0..100%.
+        data class ChunkTask(val game: NytGame, val kind: String, val startDate: String = "", val endDate: String = "", val idBatch: List<Int> = emptyList())
+
+        val tasks = ArrayList<ChunkTask>()
+        val sbMetaById = HashMap<Int, JSONObject>()
+        var sbTodayId = 0
+        var sudokuTodayMaxId = 0
+
+        for (game in games) {
+            if (isCancelled()) return SyncOutcome(ok = false, cancelled = true, message = "Import cancelled.")
+            val minDate = if (requestedDays > 0) {
+                maxOf(game.launchDate, addDaysIso(etToday, -(requestedDays - 1)))
+            } else {
+                // For The Crossword "all", cap archive sweep to 2014-01-01 (~12+ years) so mobile imports finish in <1 min.
+                if (game == NytGame.CROSSWORD) "2014-01-01" else game.launchDate
+            }
+            if (game.archiveSlug != null) {
+                var cursorEnd = endDate
+                while (cursorEnd >= minDate) {
+                    val cursorStart = maxOf(minDate, addDaysIso(cursorEnd, -(ARCHIVE_CHUNK_DAYS - 1)))
+                    tasks += ChunkTask(game = game, kind = "archive", startDate = cursorStart, endDate = cursorEnd)
+                    cursorEnd = addDaysIso(cursorStart, -1)
+                }
+            } else if (game == NytGame.SPELLING_BEE) {
+                val gd = fetchWindowGameData(game.canonicalUrl, 8_000L, fetcher)
+                if (gd != null) {
+                    collectSpellingBeeGameData(gd, sbMetaById)
+                    sbTodayId = gd.optJSONObject("today")?.optInt("id", 0) ?: 0
+                }
+                val knownIds = sbMetaById.entries
+                    .filter { it.value.optString("printDate") >= minDate }
+                    .map { it.key }
+                if (requestedDays in 1..14 && knownIds.isNotEmpty()) {
+                    knownIds.chunked(STATE_BATCH_IDS).forEach { batch ->
+                        tasks += ChunkTask(game = game, kind = "sb_ids", startDate = minDate, idBatch = batch)
+                    }
+                } else {
+                    // Spelling Bee IDs are not strictly monotonic by date; for 30d/90d/365d scan a generous
+                    // window around todayId + knownIds, and for "all" sweep 1..(todayId + 500).
+                    val topId = maxOf(sbTodayId + 400, (sbMetaById.keys.maxOrNull() ?: 24_500) + 400)
+                    val lowId = when (requestedDays) {
+                        30 -> maxOf(1, topId - 2_500)
+                        90 -> maxOf(1, topId - 6_000)
+                        365 -> maxOf(1, topId - 14_000)
+                        else -> 1
+                    }
+                    val idSet = LinkedHashSet<Int>()
+                    idSet.addAll(knownIds)
+                    for (id in topId downTo lowId) idSet.add(id)
+                    idSet.chunked(STATE_BATCH_IDS).forEach { batch ->
+                        tasks += ChunkTask(game = game, kind = "sb_ids", startDate = minDate, idBatch = batch)
+                    }
+                }
+            } else if (game == NytGame.SUDOKU) {
+                val gd = fetchWindowGameData("https://www.nytimes.com/puzzles/sudoku/easy", 8_000L, fetcher)
+                if (gd != null) {
+                    val ids = listOf("easy", "medium", "hard").mapNotNull { d ->
+                        gd.optJSONObject(d)?.optInt("puzzle_id", 0)?.takeIf { it > 0 }
+                    }
+                    sudokuTodayMaxId = ids.maxOrNull() ?: 0
+                }
+                if (sudokuTodayMaxId > 0) {
+                    val daysToScan = if (requestedDays > 0) requestedDays + 2 else 1_500
+                    val lowId = maxOf(1, sudokuTodayMaxId - daysToScan * 4)
+                    (sudokuTodayMaxId downTo lowId).chunked(STATE_BATCH_IDS).forEach { batch ->
+                        tasks += ChunkTask(game = game, kind = "sudoku_ids", startDate = minDate, idBatch = batch)
+                    }
+                }
+            }
+        }
+
+        if (tasks.isEmpty()) {
+            return SyncOutcome(ok = true, records = emptyList(), message = "No puzzles found in range.")
+        }
+
+        val collected = LinkedHashMap<String, SyncedRecord>()
+        val sudokuBuckets = LinkedHashMap<String, MutableList<Pair<String, JSONObject>>>()
+        var delayMs = 90L
+
+        for ((idx, task) in tasks.withIndex()) {
+            if (isCancelled()) {
+                return SyncOutcome(
+                    ok = false,
+                    cancelled = true,
+                    records = collected.values.toList(),
+                    message = "Import cancelled."
+                )
+            }
+            val pct = ((idx * 100) / tasks.size).coerceIn(0, 99)
+            onProgress?.invoke(pct, collected.size, task.game.title)
+
+            when (task.kind) {
+                "archive" -> {
+                    val res = syncSingleGameWindow(
+                        token = token,
+                        game = task.game,
+                        startDate = task.startDate,
+                        endDate = task.endDate,
+                        todayEt = etToday,
+                        isRecentWindow = false,
+                        perCallDeadlineMs = 9_000L,
+                        fetcher = fetcher,
+                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                    )
+                    if (res.authExpired) {
+                        return SyncOutcome(
+                            ok = false,
+                            authExpired = true,
+                            message = "NYT session expired — please sign in again."
+                        )
+                    }
+                    for (r in res.records) {
+                        collected["${r.nytKey}|${r.printDate}"] = r
+                    }
+                }
+                "sb_ids" -> {
+                    val stateRes = fetchMoogleStatesWithRetry(
+                        token = token,
+                        moogleGame = NytGame.SPELLING_BEE.moogleGame,
+                        puzzleIds = task.idBatch,
+                        deadlineMs = 9_000L,
+                        fetcher = fetcher,
+                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                    )
+                    if (stateRes.authExpired) {
+                        return SyncOutcome(
+                            ok = false,
+                            authExpired = true,
+                            message = "NYT session expired — please sign in again."
+                        )
+                    }
+                    val states = stateRes.states
+                    for (i in 0 until states.length()) {
+                        val st = states.optJSONObject(i) ?: continue
+                        val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                        val meta = sbMetaById[pid]
+                        val printDate = st.optString("print_date").ifEmpty { meta?.optString("printDate").orEmpty() }
+                        if (!DATE_RE.matches(printDate) || printDate < task.startDate) continue
+                        val maxPts = meta?.let { computeSpellingBeeMaxPoints(it) }
+                        val rec = parseSpellingBeeState(
+                            printDate = printDate,
+                            stateObj = st,
+                            maxPoints = maxPts,
+                            isToday = printDate >= etToday
+                        )
+                        if (rec != null) collected["${rec.nytKey}|${rec.printDate}"] = rec
+                    }
+                }
+                "sudoku_ids" -> {
+                    val stateRes = fetchMoogleStatesWithRetry(
+                        token = token,
+                        moogleGame = NytGame.SUDOKU.moogleGame,
+                        puzzleIds = task.idBatch,
+                        deadlineMs = 9_000L,
+                        fetcher = fetcher,
+                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                    )
+                    if (stateRes.authExpired) {
+                        return SyncOutcome(
+                            ok = false,
+                            authExpired = true,
+                            message = "NYT session expired — please sign in again."
+                        )
+                    }
+                    val states = stateRes.states
+                    for (i in 0 until states.length()) {
+                        val st = states.optJSONObject(i) ?: continue
+                        val printDate = st.optString("print_date")
+                        if (!DATE_RE.matches(printDate) || printDate < task.startDate) continue
+                        sudokuBuckets.getOrPut(printDate) { ArrayList() }.add("" to st)
+                    }
+                }
+            }
+            if (idx + 1 < tasks.size && delayMs > 0L) {
+                try { Thread.sleep(delayMs) } catch (_: InterruptedException) { break }
+            }
+        }
+
+        for ((printDate, entries) in sudokuBuckets) {
+            parseSudokuStates(printDate, entries)?.let { rec ->
+                collected["${rec.nytKey}|${rec.printDate}"] = rec
+            }
+        }
+
+        onProgress?.invoke(100, collected.size, "")
+        return SyncOutcome(
+            ok = true,
+            records = collected.values.toList(),
+            message = "Found ${collected.size} completed/played NYT ${if (collected.size == 1) "puzzle" else "puzzles"}."
+        )
+    }
+
+    private fun syncSingleGameWindow(
+        token: String,
+        game: NytGame,
+        startDate: String,
+        endDate: String,
+        todayEt: String,
+        isRecentWindow: Boolean,
+        perCallDeadlineMs: Long,
+        fetcher: HttpFetcher,
+        onRateLimited: (() -> Unit)? = null
+    ): SyncOutcome {
+        if (game == NytGame.SPELLING_BEE) {
+            val gd = fetchWindowGameData(game.canonicalUrl, perCallDeadlineMs, fetcher)
+                ?: return SyncOutcome(ok = false)
+            val metaById = LinkedHashMap<Int, JSONObject>()
+            collectSpellingBeeGameData(gd, metaById)
+            val wanted = metaById.filterValues {
+                val pd = it.optString("printDate")
+                DATE_RE.matches(pd) && pd in startDate..endDate
+            }
+            if (wanted.isEmpty()) return SyncOutcome(ok = true)
+            val stateRes = fetchMoogleStatesWithRetry(
+                token, game.moogleGame, wanted.keys.toList(), perCallDeadlineMs, fetcher, onRateLimited
+            )
+            if (stateRes.authExpired) return SyncOutcome(ok = false, authExpired = true)
+            if (!stateRes.ok) return SyncOutcome(ok = false)
+            val out = ArrayList<SyncedRecord>()
+            for (i in 0 until stateRes.states.length()) {
+                val st = stateRes.states.optJSONObject(i) ?: continue
+                val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                val meta = wanted[pid] ?: metaById[pid]
+                val pd = st.optString("print_date").ifEmpty { meta?.optString("printDate").orEmpty() }
+                if (!DATE_RE.matches(pd)) continue
+                val maxPts = meta?.let { computeSpellingBeeMaxPoints(it) }
+                parseSpellingBeeState(pd, st, maxPts, isToday = pd >= todayEt)?.let { out += it }
+            }
+            return SyncOutcome(ok = true, records = out)
+        }
+
+        if (game == NytGame.SUDOKU) {
+            val gd = fetchWindowGameData("https://www.nytimes.com/puzzles/sudoku/easy", perCallDeadlineMs, fetcher)
+                ?: return SyncOutcome(ok = false)
+            val idToDiff = LinkedHashMap<Int, Pair<String, String>>() // id -> (Difficulty, printDate)
+            for ((key, label) in listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard")) {
+                val obj = gd.optJSONObject(key) ?: continue
+                val pid = obj.optInt("puzzle_id", 0)
+                val pd = obj.optString("print_date")
+                if (pid > 0 && DATE_RE.matches(pd)) idToDiff[pid] = label to pd
+            }
+            if (idToDiff.isEmpty()) return SyncOutcome(ok = true)
+            val stateRes = fetchMoogleStatesWithRetry(
+                token, game.moogleGame, idToDiff.keys.toList(), perCallDeadlineMs, fetcher, onRateLimited
+            )
+            if (stateRes.authExpired) return SyncOutcome(ok = false, authExpired = true)
+            if (!stateRes.ok) return SyncOutcome(ok = false)
+            val byDate = LinkedHashMap<String, MutableList<Pair<String, JSONObject>>>()
+            for (i in 0 until stateRes.states.length()) {
+                val st = stateRes.states.optJSONObject(i) ?: continue
+                val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                val info = idToDiff[pid]
+                val pd = st.optString("print_date").ifEmpty { info?.second.orEmpty() }
+                if (!DATE_RE.matches(pd)) continue
+                byDate.getOrPut(pd) { ArrayList() }.add((info?.first.orEmpty()) to st)
+            }
+            val out = byDate.mapNotNull { (pd, list) -> parseSudokuStates(pd, list) }
+            return SyncOutcome(ok = true, records = out)
+        }
+
+        // Archive-backed games: Wordle, Connections, Strands, Mini Crossword, The Crossword.
+        val archiveSlug = game.archiveSlug ?: return SyncOutcome(ok = false)
+        val metaById = LinkedHashMap<Int, JSONObject>()
+
+        // For live Mini / Daily Crossword, also check /svc/crosswords/v6/puzzle/{mini|daily}.json so an
+        // evening puzzle published at 6 PM / 10 PM ET is always included immediately.
+        if (isRecentWindow && game.liveCrosswordV6Slug != null) {
+            val v6Reply = fetcher.get(
+                url = "$NYT_ORIGIN/svc/crosswords/v6/puzzle/${game.liveCrosswordV6Slug}.json",
+                headers = mapOf(
+                    "User-Agent" to BROWSER_UA,
+                    "Accept" to "application/json",
+                    "X-Games-Auth-Bypass" to "true"
+                ),
+                deadlineMs = perCallDeadlineMs
+            )
+            if (v6Reply != null && v6Reply.code == 200) {
+                val v6 = runCatching { JSONObject(v6Reply.body) }.getOrNull()
+                val id = v6?.optInt("id", 0) ?: 0
+                val pd = v6?.optString("publicationDate").orEmpty()
+                if (id > 0 && DATE_RE.matches(pd)) {
+                    metaById[id] = JSONObject().put("id", id).put("print_date", pd)
+                }
+            }
+        }
+
+        if (startDate <= endDate) {
+            val archUrl = "$NYT_ORIGIN/svc/games/v1/archive/$archiveSlug/$startDate/$endDate"
+            val archReply = fetcher.get(
+                url = archUrl,
+                headers = mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
+                deadlineMs = perCallDeadlineMs
+            )
+            if (archReply != null && archReply.code == 429) onRateLimited?.invoke()
+            if (archReply != null && archReply.code == 200) {
+                val arr = parseArchiveArray(archReply.body)
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val id = item.optInt("id", 0)
+                        if (id > 0) metaById[id] = item
+                    }
+                }
+            } else if (metaById.isEmpty()) {
+                return SyncOutcome(ok = false)
+            }
+        }
+
+        if (metaById.isEmpty()) return SyncOutcome(ok = true)
+
+        val out = ArrayList<SyncedRecord>()
+        for (batch in metaById.keys.chunked(STATE_BATCH_IDS)) {
+            val stateRes = fetchMoogleStatesWithRetry(
+                token, game.moogleGame, batch, perCallDeadlineMs, fetcher, onRateLimited
+            )
+            if (stateRes.authExpired) return SyncOutcome(ok = false, authExpired = true)
+            if (!stateRes.ok) continue
+            for (i in 0 until stateRes.states.length()) {
+                val st = stateRes.states.optJSONObject(i) ?: continue
+                val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                val meta = metaById[pid]
+                val pd = st.optString("print_date").ifEmpty {
+                    meta?.optString("print_date").orEmpty().ifEmpty { meta?.optString("printDate").orEmpty() }
+                }
+                if (!DATE_RE.matches(pd)) continue
+                val rec = when (game) {
+                    NytGame.WORDLE -> parseWordleState(meta, pd, st)
+                    NytGame.CONNECTIONS -> {
+                        val gd = st.optJSONObject("game_data")
+                        val needsBoardFetch = isRecentWindow && gd != null &&
+                            gd.optBoolean("puzzleComplete", false) && !gd.optBoolean("puzzleWon", false)
+                        val catMap = if (needsBoardFetch) fetchConnectionsCardLevels(pd, perCallDeadlineMs, fetcher) else null
+                        parseConnectionsState(pd, st, catMap)
+                    }
+                    NytGame.STRANDS -> {
+                        val clue = if (isRecentWindow) fetchStrandsClue(pd, perCallDeadlineMs, fetcher) else null
+                        parseStrandsState(pd, st, clue)
+                    }
+                    NytGame.MINI -> parseCrosswordState("Mini Crossword", pd, st)
+                    NytGame.CROSSWORD -> parseCrosswordState("The Crossword", pd, st)
+                    else -> null
+                }
+                if (rec != null) out += rec
+            }
+        }
+        return SyncOutcome(ok = true, records = out)
+    }
+
+    private class MoogleFetchResult(val ok: Boolean, val authExpired: Boolean = false, val states: JSONArray = JSONArray())
+
+    private fun fetchMoogleStatesWithRetry(
+        token: String,
+        moogleGame: String,
+        puzzleIds: List<Int>,
+        deadlineMs: Long,
+        fetcher: HttpFetcher,
+        onRateLimited: (() -> Unit)? = null
+    ): MoogleFetchResult {
+        if (puzzleIds.isEmpty()) return MoogleFetchResult(ok = true)
+        val idsParam = puzzleIds.joinToString(",")
+        val url = "$NYT_ORIGIN/svc/games/state/$moogleGame/latests?puzzle_ids=$idsParam"
+        val headers = mapOf(
+            "User-Agent" to BROWSER_UA,
+            "Accept" to "application/json",
+            "Cookie" to "NYT-S=$token"
+        )
+        for (attempt in 0..1) {
+            val reply = fetcher.get(url, headers, deadlineMs) ?: return MoogleFetchResult(ok = false)
+            if (reply.code == 401 || reply.code == 403) {
+                return MoogleFetchResult(ok = false, authExpired = true)
+            }
+            if (reply.code == 429 || reply.code >= 500) {
+                onRateLimited?.invoke()
+                if (attempt == 0) {
+                    try { Thread.sleep(if (reply.code == 429) 1_200L else 400L) } catch (_: InterruptedException) { break }
+                    continue
+                }
+                return MoogleFetchResult(ok = false)
+            }
+            if (reply.code != 200) return MoogleFetchResult(ok = false)
+            val json = runCatching { JSONObject(reply.body) }.getOrNull() ?: return MoogleFetchResult(ok = false)
+            val states = json.optJSONArray("states") ?: JSONArray()
+            return MoogleFetchResult(ok = true, states = states)
+        }
+        return MoogleFetchResult(ok = false)
+    }
+
+    private fun parseArchiveArray(body: String): JSONArray? {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("[")) return runCatching { JSONArray(trimmed) }.getOrNull()
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+        return obj.optJSONArray("results") ?: obj.optJSONArray("puzzles")
+    }
+
+    private fun fetchWindowGameData(url: String, deadlineMs: Long, fetcher: HttpFetcher): JSONObject? {
+        val reply = fetcher.get(
+            url = url,
+            headers = mapOf("User-Agent" to BROWSER_UA, "Accept" to "text/html"),
+            deadlineMs = deadlineMs
+        ) ?: return null
+        if (reply.code != 200) return null
+        val match = WINDOW_GAME_DATA_RE.find(reply.body) ?: return null
+        return runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
+    }
+
+    private fun collectSpellingBeeGameData(gd: JSONObject, out: MutableMap<Int, JSONObject>) {
+        listOf("today", "yesterday").forEach { k ->
+            val o = gd.optJSONObject(k)
+            val id = o?.optInt("id", 0) ?: 0
+            if (id > 0) out[id] = o!!
+        }
+        val past = gd.optJSONObject("pastPuzzles") ?: return
+        listOf("thisWeek", "lastWeek").forEach { k ->
+            val arr = past.optJSONArray(k) ?: return@forEach
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optInt("id", 0)
+                if (id > 0) out[id] = o
+            }
+        }
+    }
+
+    internal fun computeSpellingBeeMaxPoints(puzzleObj: JSONObject): Int? {
+        val answers = puzzleObj.optJSONArray("answers") ?: return null
+        if (answers.length() == 0) return null
+        val words = ArrayList<String>(answers.length())
+        for (i in 0 until answers.length()) {
+            val w = answers.optString(i).trim()
+            if (w.isNotEmpty()) words += w
+        }
+        return scoreSpellingBeeWords(words)
+    }
+
+    internal fun scoreSpellingBeeWords(words: List<String>): Int {
+        var total = 0
+        val seen = HashSet<String>()
+        for (raw in words) {
+            val w = raw.trim().lowercase(Locale.US)
+            if (w.length < 4 || !seen.add(w)) continue
+            val base = if (w.length == 4) 1 else w.length
+            val distinctLetters = w.filter { it in 'a'..'z' }.toSet().size
+            val pangramBonus = if (distinctLetters >= 7) 7 else 0
+            total += base + pangramBonus
+        }
+        return total
+    }
+
+    private fun fetchConnectionsCardLevels(printDate: String, deadlineMs: Long, fetcher: HttpFetcher): Map<String, Int>? {
+        val reply = fetcher.get(
+            url = "$NYT_ORIGIN/svc/connections/v2/$printDate.json",
+            headers = mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
+            deadlineMs = deadlineMs
+        ) ?: return null
+        if (reply.code != 200) return null
+        val json = runCatching { JSONObject(reply.body) }.getOrNull() ?: return null
+        val cats = json.optJSONArray("categories") ?: return null
+        val out = HashMap<String, Int>()
+        for (lvl in 0 until cats.length()) {
+            val cards = cats.optJSONObject(lvl)?.optJSONArray("cards") ?: continue
+            for (j in 0 until cards.length()) {
+                val c = cards.optJSONObject(j) ?: continue
+                if (c.has("position")) out[c.optInt("position").toString()] = lvl
+                val content = c.optString("content").trim()
+                if (content.isNotEmpty()) out[content.uppercase(Locale.US)] = lvl
+            }
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    private fun fetchStrandsClue(printDate: String, deadlineMs: Long, fetcher: HttpFetcher): String? {
+        val reply = fetcher.get(
+            url = "$NYT_ORIGIN/svc/strands/v2/$printDate.json",
+            headers = mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
+            deadlineMs = deadlineMs
+        ) ?: return null
+        if (reply.code != 200) return null
+        return runCatching { JSONObject(reply.body).optString("clue").trim().takeIf { it.isNotEmpty() } }.getOrNull()
+    }
+
+    // =========================================================================
+    // Pure per-game state parsers & share-text reconstructors
+    // =========================================================================
+
+    internal fun parseWordleState(meta: JSONObject?, printDate: String, stateObj: JSONObject): SyncedRecord? {
+        val gd = stateObj.optJSONObject("game_data") ?: return null
+        val status = gd.optString("status").uppercase(Locale.US)
+        if (status != "WIN" && status != "FAIL") return null
+        val boardArr = gd.optJSONArray("boardState") ?: JSONArray()
+        val guesses = ArrayList<String>()
+        for (i in 0 until boardArr.length()) {
+            val g = boardArr.optString(i).trim().lowercase(Locale.US)
+            if (g.length == 5) guesses += g
+        }
+        val puzzleNum = if (meta != null && meta.has("days_since_launch")) {
+            meta.optInt("days_since_launch")
+        } else {
+            daysBetweenIso("2021-06-19", printDate)
+        }
+        val numFormatted = String.format(Locale.US, "%,d", puzzleNum.coerceAtLeast(0))
+        val hardStar = if (gd.optBoolean("hardMode", false)) "*" else ""
+        val triesToken = if (status == "WIN") guesses.size.coerceIn(1, 6).toString() else "X"
+        val solution = meta?.optString("solution")?.trim()?.lowercase(Locale.US).orEmpty()
+        val grid = if (solution.length == 5 && guesses.isNotEmpty()) {
+            guesses.joinToString("\n") { scoreWordleRow(it, solution) }
+        } else ""
+        val scoreText = if (grid.isNotEmpty()) {
+            "Wordle $numFormatted $triesToken/6$hardStar\n\n$grid"
+        } else {
+            "Wordle $numFormatted $triesToken/6$hardStar"
+        }
+        return SyncedRecord(
+            nytKey = NytGame.WORDLE.key,
+            printDate = printDate,
+            outcome = if (status == "WIN") "Completed" else "Failed",
+            score = scoreText,
+            timestampSec = stateObj.optLong("timestamp", 0L)
+        )
+    }
+
+    internal fun scoreWordleRow(guess: String, solution: String): String {
+        val res = Array(5) { "⬛" }
+        val remaining = IntArray(26)
+        for (i in 0 until 5) {
+            val g = guess[i]
+            val s = solution[i]
+            if (g == s) {
+                res[i] = "🟩"
+            } else if (s in 'a'..'z') {
+                remaining[s - 'a']++
+            }
+        }
+        for (i in 0 until 5) {
+            if (res[i] == "🟩") continue
+            val g = guess[i]
+            if (g in 'a'..'z' && remaining[g - 'a'] > 0) {
+                res[i] = "🟨"
+                remaining[g - 'a']--
+            }
+        }
+        return res.joinToString("")
+    }
+
+    private val CONNECTIONS_EMOJIS = arrayOf("🟨", "🟩", "🟦", "🟪", "🟧", "🟥")
+
+    internal fun parseConnectionsState(
+        printDate: String,
+        stateObj: JSONObject,
+        externalCardLevels: Map<String, Int>? = null
+    ): SyncedRecord? {
+        val gd = stateObj.optJSONObject("game_data") ?: return null
+        if (!gd.optBoolean("puzzleComplete", false)) return null
+        val won = gd.optBoolean("puzzleWon", false)
+        val puzzleNum = (daysBetweenIso("2023-06-12", printDate) + 1).coerceAtLeast(1)
+
+        val cardLevels = HashMap<String, Int>()
+        externalCardLevels?.let { cardLevels.putAll(it) }
+        val solvedCats = gd.optJSONArray("solvedCategories")
+        if (solvedCats != null) {
+            for (i in 0 until solvedCats.length()) {
+                val cat = solvedCats.optJSONObject(i) ?: continue
+                val level = cat.optInt("level", i).coerceIn(0, CONNECTIONS_EMOJIS.lastIndex)
+                val cards = cat.optJSONArray("cards") ?: continue
+                for (j in 0 until cards.length()) {
+                    val tok = cardToken(cards.opt(j))
+                    if (tok.isNotEmpty()) cardLevels[tok] = level
+                }
+            }
+        }
+
+        val guesses = gd.optJSONArray("guesses")
+        val rows = ArrayList<String>()
+        var allMapped = true
+        if (guesses != null && guesses.length() > 0) {
+            for (i in 0 until guesses.length()) {
+                val g = guesses.optJSONObject(i)
+                val cards = g?.optJSONArray("cards") ?: guesses.optJSONArray(i)
+                if (cards == null || cards.length() == 0) continue
+                val row = StringBuilder()
+                for (j in 0 until cards.length()) {
+                    val tok = cardToken(cards.opt(j))
+                    val lvl = cardLevels[tok]
+                    if (lvl == null) {
+                        allMapped = false
+                        break
+                    }
+                    row.append(CONNECTIONS_EMOJIS[lvl.coerceIn(0, CONNECTIONS_EMOJIS.lastIndex)])
+                }
+                if (!allMapped) break
+                rows += row.toString()
+            }
+        }
+
+        val mistakes = gd.optInt("mistakes", if (won) 0 else 4)
+        val scoreText = if (allMapped && rows.isNotEmpty()) {
+            "Connections\nPuzzle #$puzzleNum\n${rows.joinToString("\n")}"
+        } else if (won) {
+            "Connections\nPuzzle #$puzzleNum\n$mistakes mistakes"
+        } else {
+            "Connections\nPuzzle #$puzzleNum\nX/4"
+        }
+        return SyncedRecord(
+            nytKey = NytGame.CONNECTIONS.key,
+            printDate = printDate,
+            outcome = if (won) "Completed" else "Failed",
+            score = scoreText,
+            timestampSec = stateObj.optLong("timestamp", 0L)
+        )
+    }
+
+    private fun cardToken(raw: Any?): String = when (raw) {
+        null -> ""
+        is Number -> raw.toInt().toString()
+        is JSONObject -> {
+            if (raw.has("position")) raw.optInt("position").toString()
+            else raw.optString("content").trim().uppercase(Locale.US)
+        }
+        else -> raw.toString().trim().uppercase(Locale.US)
+    }
+
+    internal fun parseStrandsState(printDate: String, stateObj: JSONObject, clue: String? = null): SyncedRecord? {
+        val gd = stateObj.optJSONObject("game_data") ?: return null
+        if (!gd.optBoolean("isSolved", false)) return null
+        val puzzleNum = (daysBetweenIso("2024-03-04", printDate) + 1).coerceAtLeast(1)
+        val hist = gd.optJSONArray("history")
+        val emojis = ArrayList<String>()
+        if (hist != null) {
+            for (i in 0 until hist.length()) {
+                val item = hist.opt(i)
+                val kind = when (item) {
+                    is JSONObject -> item.optString("t").ifEmpty { item.optString("type") }
+                    is String -> item
+                    else -> ""
+                }.uppercase(Locale.US)
+                val em = when (kind) {
+                    "SPANGRAM", "S" -> "🟡"
+                    "HINT", "DOUBLE_HINT", "H" -> "💡"
+                    "THEME", "T" -> "🔵"
+                    else -> if (kind.contains("HINT")) "💡" else if (kind.contains("SPAN")) "🟡" else "🔵"
+                }
+                emojis += em
+            }
+        }
+        val grid = if (emojis.isNotEmpty()) {
+            emojis.chunked(4).joinToString("\n") { it.joinToString("") }
+        } else "🟡🔵🔵🔵"
+        val clueLine = if (!clue.isNullOrBlank()) "\n“${clue.trim()}”" else ""
+        return SyncedRecord(
+            nytKey = NytGame.STRANDS.key,
+            printDate = printDate,
+            outcome = "Completed",
+            score = "Strands #$puzzleNum$clueLine\n$grid",
+            timestampSec = stateObj.optLong("timestamp", 0L)
+        )
+    }
+
+    internal fun parseCrosswordState(gameLabel: String, printDate: String, stateObj: JSONObject): SyncedRecord? {
+        val gd = stateObj.optJSONObject("game_data") ?: return null
+        val firstSolve = gd.optInt("firstSolve", 0)
+        val playTime = gd.optInt("playTimeSeconds", 0)
+        val completion = gd.optDouble("completionFraction", 0.0)
+        val star = gd.optString("star")
+        val isSolved = firstSolve > 0 ||
+            completion >= 1.0 ||
+            star.equals("Gold", ignoreCase = true) ||
+            star.equals("Blue", ignoreCase = true) ||
+            gd.optBoolean("solved", false)
+        if (!isSolved) return null
+        val secs = (if (firstSolve > 0) firstSolve else playTime).coerceAtLeast(0)
+        val nytKey = if (gameLabel == "Mini Crossword") NytGame.MINI.key else NytGame.CROSSWORD.key
+        val scoreText = if (secs > 0) {
+            "$gameLabel ($printDate) · ${formatClockSeconds(secs)}"
+        } else {
+            "$gameLabel ($printDate) · Solved"
+        }
+        return SyncedRecord(
+            nytKey = nytKey,
+            printDate = printDate,
+            outcome = "Completed",
+            score = scoreText,
+            timeMs = if (secs > 0) secs * 1000L else 0L,
+            timestampSec = stateObj.optLong("timestamp", 0L)
+        )
+    }
+
+    internal fun parseSpellingBeeState(
+        printDate: String,
+        stateObj: JSONObject,
+        maxPoints: Int?,
+        isToday: Boolean
+    ): SyncedRecord? {
+        val gd = stateObj.optJSONObject("game_data") ?: return null
+        val ansArr = gd.optJSONArray("answers") ?: return null
+        val words = ArrayList<String>(ansArr.length())
+        for (i in 0 until ansArr.length()) {
+            val w = ansArr.optString(i).trim()
+            if (w.length >= 4) words += w
+        }
+        if (words.isEmpty()) return null
+        val pts = scoreSpellingBeeWords(words)
+        val isRevealed = gd.optBoolean("isRevealed", false)
+        val geniusTarget = if (maxPoints != null && maxPoints > 0) (maxPoints * 0.70).roundToInt() else null
+        // For today's still-open puzzle, wait until the player reaches Genius/Queen Bee (or reveals answers)
+        // so an in-progress morning game with 2 words isn't closed prematurely; for finished past days,
+        // log the player's achieved score whenever they played.
+        if (isToday && !isRevealed && (geniusTarget == null || pts < geniusTarget)) {
+            return null
+        }
+        val rankLabel = when {
+            maxPoints != null && maxPoints > 0 && pts >= maxPoints -> "Queen Bee · "
+            geniusTarget != null && pts >= geniusTarget -> "Genius · "
+            maxPoints != null && maxPoints > 0 && pts >= (maxPoints * 0.50).roundToInt() -> "Amazing · "
+            maxPoints != null && maxPoints > 0 && pts >= (maxPoints * 0.40).roundToInt() -> "Great · "
+            else -> ""
+        }
+        val wordUnit = if (words.size == 1) "word" else "words"
+        return SyncedRecord(
+            nytKey = NytGame.SPELLING_BEE.key,
+            printDate = printDate,
+            outcome = "Completed",
+            score = "Spelling Bee ($printDate)\n$rankLabel$pts pts · ${words.size} $wordUnit",
+            timestampSec = stateObj.optLong("timestamp", 0L)
+        )
+    }
+
+    internal fun parseSudokuStates(
+        printDate: String,
+        statesWithDiff: List<Pair<String, JSONObject>>
+    ): SyncedRecord? {
+        data class SolvedDiff(val diff: String, val secs: Int, val ts: Long)
+        val solved = ArrayList<SolvedDiff>()
+        for ((diff, st) in statesWithDiff) {
+            val gd = st.optJSONObject("game_data") ?: continue
+            val firstSolve = gd.optInt("firstSolveTime", 0)
+            val playTime = gd.optInt("playTimeSeconds", 0)
+            val completion = gd.optDouble("completionFraction", 0.0)
+            if (firstSolve > 0 || completion >= 1.0) {
+                val secs = (if (firstSolve > 0) firstSolve else playTime).coerceAtLeast(0)
+                solved += SolvedDiff(diff, secs, st.optLong("timestamp", 0L))
+            }
+        }
+        if (solved.isEmpty()) return null
+        val diffRank = mapOf("Hard" to 3, "Medium" to 2, "Easy" to 1)
+        val primary = solved.sortedWith(
+            compareByDescending<SolvedDiff> { diffRank[it.diff] ?: 0 }
+                .thenBy { if (it.secs > 0) it.secs else Int.MAX_VALUE }
+        ).first()
+        val diffPart = if (primary.diff.isNotEmpty()) " · ${primary.diff}" else ""
+        val timePart = if (primary.secs > 0) " · ${formatClockSeconds(primary.secs)}" else " · Solved"
+        return SyncedRecord(
+            nytKey = NytGame.SUDOKU.key,
+            printDate = printDate,
+            outcome = "Completed",
+            score = "NYT Sudoku ($printDate)$diffPart$timePart",
+            timeMs = if (primary.secs > 0) primary.secs * 1000L else 0L,
+            timestampSec = solved.maxOf { it.ts }
+        )
+    }
+
+    internal fun formatClockSeconds(totalSeconds: Int): String {
+        val s = totalSeconds.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
+        } else {
+            String.format(Locale.US, "%d:%02d", m, sec)
+        }
+    }
+
+    internal fun formatDateInZone(ms: Long, tz: TimeZone): String {
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = ms }
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    internal fun addDaysIso(isoDate: String, deltaDays: Int): String {
+        val p = isoDate.split('-')
+        if (p.size != 3) return isoDate
+        val y = p[0].toIntOrNull() ?: return isoDate
+        val m = p[1].toIntOrNull() ?: return isoDate
+        val d = p[2].toIntOrNull() ?: return isoDate
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(y, m - 1, d)
+            add(Calendar.DAY_OF_MONTH, deltaDays)
+        }
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    internal fun daysBetweenIso(startIso: String, endIso: String): Int {
+        fun toEpochDay(s: String): Long? {
+            val p = s.split('-')
+            if (p.size != 3) return null
+            val y = p[0].toIntOrNull() ?: return null
+            val m = p[1].toIntOrNull() ?: return null
+            val d = p[2].toIntOrNull() ?: return null
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear()
+                set(y, m - 1, d)
+            }
+            return cal.timeInMillis / 86_400_000L
+        }
+        val a = toEpochDay(startIso) ?: return 0
+        val b = toEpochDay(endIso) ?: return 0
+        return (b - a).toInt()
+    }
+}
