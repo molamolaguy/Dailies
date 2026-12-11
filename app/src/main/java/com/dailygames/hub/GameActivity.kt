@@ -537,7 +537,6 @@ class GameActivity : ComponentActivity() {
                     if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
                         isNytHost(pageHost ?: gameHost)
                     ) {
-                        showBanner("Use your NYT email (password or one-time code) to sign in")
                         return true
                     }
                     // A Share button the hook pressed doesn't get to take the game page elsewhere.
@@ -882,7 +881,6 @@ class GameActivity : ComponentActivity() {
                 isNytHost(pageHost ?: gameHost)
             ) {
                 container.post { closePopup() }
-                showBanner("Use your NYT email (password or one-time code) to sign in")
                 return false
             }
             return when (GamePlayerPolicy.popupAction(uri.host, uri.path, gameHost, userGesture)) {
@@ -910,7 +908,6 @@ class GameActivity : ComponentActivity() {
                     if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
                         (isNytHost(popupHost) || isNytHost(pageHost ?: gameHost))
                     ) {
-                        showBanner("Use your NYT email (password or one-time code) to sign in")
                         return true
                     }
                     return false

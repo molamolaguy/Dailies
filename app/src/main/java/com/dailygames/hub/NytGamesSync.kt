@@ -45,11 +45,18 @@ object NytGamesSync {
     private val cancelImportFlag = AtomicBoolean(false)
     private val pendingLock = Any()
 
+    const val DAILIES_FONT_PATH_PREFIX = "/__dailies_assets/fonts/"
+    private val SAFE_CSS_TOKEN_RE = Regex("^[#a-zA-Z0-9(),.%\\s/_+-]{1,120}$")
+
+    internal fun sanitizeCssToken(raw: String?, fallback: String): String {
+        val v = raw?.trim().orEmpty()
+        return if (v.isNotEmpty() && SAFE_CSS_TOKEN_RE.matches(v)) v else fallback
+    }
+
     /**
-     * Injected into `myaccount.nytimes.com` and `auth.nytimes.com` (both in the Account Sync
-     * login sheet and in [GameActivity]) so the "Continue with Google" SSO button and Google One Tap
-     * overlay — which Google blocks inside Android WebViews (`403 disallowed_useragent`) — are hidden
-     * cleanly without leaving empty wrapper gaps.
+     * Injected into `myaccount.nytimes.com` and `auth.nytimes.com` inside [GameActivity] so the
+     * "Continue with Google" SSO button and Google One Tap overlay — which Google blocks inside
+     * Android WebViews (`403 disallowed_useragent`) — are hidden silently without gaps.
      */
     const val HIDE_GOOGLE_SSO_JS: String = """(function(){try{
 var h=String(location&&location.hostname||'').toLowerCase();
@@ -94,6 +101,354 @@ if(!window.__dailiesGoogleSweepObs){
   document.addEventListener('DOMContentLoaded',sweep,{once:true});
 }
 }catch(e){}})();"""
+
+    /**
+     * Builds the document-start script for the in-app NYT Sign-In menu page so `myaccount.nytimes.com`
+     * renders with Dailies' bundled `Google Sans Flex` font, rounded Material 3 card/input/pill shapes,
+     * and exact active color theme (including Light, Pure Black AMOLED, Champagne Gold, Star Ruby, and
+     * Dynamic Wallpaper palettes), while silently hiding Google Sign-In.
+     */
+    fun buildLoginThemeScript(themeJson: String? = null): String {
+        val obj = runCatching {
+            if (themeJson.isNullOrBlank()) null else JSONObject(themeJson)
+        }.getOrNull()
+        val light = obj?.optBoolean("light", false) ?: false
+        val amoled = !light && (obj?.optBoolean("amoled", false) ?: false)
+        val gold = obj?.optBoolean("gold", false) ?: false
+        val ruby = obj?.optBoolean("ruby", false) ?: false
+
+        val surface = if (amoled) {
+            "#000000"
+        } else {
+            sanitizeCssToken(obj?.optString("surface"), if (light) "#FEF7FF" else "#121118")
+        }
+        val cardBg = if (amoled) {
+            "#000000"
+        } else {
+            sanitizeCssToken(obj?.optString("container"), if (light) "#F5EFFA" else "#1D1B24")
+        }
+        val inputBg = if (amoled) {
+            "#08080C"
+        } else {
+            sanitizeCssToken(obj?.optString("containerLow"), if (light) "#FFFFFF" else "#17151F")
+        }
+        val secondaryBg = if (amoled) {
+            "#0C0C12"
+        } else {
+            sanitizeCssToken(obj?.optString("containerHigh"), if (light) "#ECE6F2" else "#262330")
+        }
+        val primary = sanitizeCssToken(
+            obj?.optString("primary"),
+            when {
+                ruby && light -> "#B80B2C"
+                ruby -> "#FF6B88"
+                gold && light -> "#8A6616"
+                gold -> "#E5C165"
+                light -> "#5846AA"
+                else -> "#BCB2FF"
+            }
+        )
+        val onPrimary = sanitizeCssToken(
+            obj?.optString("onPrimary"),
+            when {
+                ruby -> "#FFFFFF"
+                gold && !light -> "#1F1605"
+                gold -> "#FFFFFF"
+                light -> "#FFFFFF"
+                else -> "#231769"
+            }
+        )
+        val outline = sanitizeCssToken(
+            obj?.optString("outline"),
+            if (light) "rgba(73, 69, 79, 0.22)" else "rgba(255, 255, 255, 0.14)"
+        )
+        val textPrimary = if (light) "#1C1B1F" else "#F4EFFA"
+        val labelColor = if (light) "#322F37" else "#CBD5E1"
+        val textMuted = if (light) "#605D66" else "#94A3B8"
+        val placeholderColor = if (light) "#8A8593" else "#64748B"
+        val borderPx = if (amoled) "1.5px" else "1px"
+        val cardBorder = if (amoled) {
+            "color-mix(in srgb, $primary 60%, rgba(255, 255, 255, 0.26))"
+        } else {
+            outline
+        }
+        val inputBorder = if (amoled) {
+            "color-mix(in srgb, $primary 52%, rgba(255, 255, 255, 0.22))"
+        } else if (light) {
+            "rgba(73, 69, 79, 0.30)"
+        } else {
+            "rgba(255, 255, 255, 0.18)"
+        }
+        val primaryBtnBg = when {
+            ruby && light -> "linear-gradient(135deg, #C40E31 0%, #8F051F 100%)"
+            ruby -> "linear-gradient(135deg, #E61E45 0%, #AA0827 100%)"
+            gold && light -> "linear-gradient(135deg, #9E7720 0%, #7D5C14 100%)"
+            gold -> "linear-gradient(135deg, #F2D57E 0%, #C89938 100%)"
+            else -> primary
+        }
+        val primaryBtnText = when {
+            ruby -> "#FFFFFF"
+            gold && !light -> "#1F1605"
+            gold -> "#FFFFFF"
+            else -> onPrimary
+        }
+        val errorBg = if (light) "rgba(179, 38, 30, 0.09)" else "rgba(244, 63, 94, 0.14)"
+        val errorFg = if (light) "#B3261E" else "#FDA4AF"
+        val scheme = if (light) "light" else "dark"
+
+        val css = """
+@font-face {
+  font-family: 'Google Sans Flex';
+  src: url('${DAILIES_FONT_PATH_PREFIX}GoogleSansFlex-LatinExt.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0300-0309, U+0323, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C1, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Google Sans Flex';
+  src: url('${DAILIES_FONT_PATH_PREFIX}GoogleSansFlex.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0102, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0300-0309, U+0323, U+0329, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+:root, html {
+  color-scheme: $scheme !important;
+  background-color: $surface !important;
+}
+html, body, #myaccount-auth, #app, main {
+  background: $surface !important;
+  color: $textPrimary !important;
+  font-family: 'Google Sans Flex', 'Google Sans', Roboto, system-ui, sans-serif !important;
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after {
+  font-family: 'Google Sans Flex', 'Google Sans', Roboto, system-ui, sans-serif !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+header, [data-testid="masthead"], [class*="Masthead"] {
+  display: none !important;
+}
+[data-testid*="google" i], [id*="google-login" i], [id*="google_login" i], [id*="google-sso" i],
+button[aria-label*="Google" i], a[aria-label*="Google" i], a[href*="accounts.google.com"],
+iframe[src*="accounts.google.com"], #credential_picker_container, #credential_picker_iframe,
+[class*="g_id_signin"] {
+  display: none !important;
+}
+[data-testid="main-page-body"] {
+  max-width: 460px !important;
+  width: calc(100% - 32px) !important;
+  margin: 8px auto 20px !important;
+  padding: 20px 18px !important;
+  background: $cardBg !important;
+  border: $borderPx solid $cardBorder !important;
+  border-radius: 24px !important;
+  box-shadow: none !important;
+}
+[data-testid="main-page-body"] form,
+[data-testid="main-page-body"] > div {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+h1, h2, h3 {
+  font-size: 17px !important;
+  font-weight: 750 !important;
+  line-height: 1.3 !important;
+  letter-spacing: -0.01em !important;
+  color: $textPrimary !important;
+  text-align: left !important;
+  margin: 0 0 14px 0 !important;
+}
+p, [class*="Subheader"], [class*="Description"], [class*="Subtitle"], [class*="HelperText"] {
+  color: $textMuted !important;
+  font-size: 12.5px !important;
+  line-height: 1.48 !important;
+}
+label:not([aria-hidden="true"]) {
+  color: $labelColor !important;
+  font-size: 12px !important;
+  font-weight: 650 !important;
+  margin-bottom: 6px !important;
+}
+input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):not([aria-hidden="true"]) {
+  background-color: $inputBg !important;
+  color: $textPrimary !important;
+  caret-color: $primary !important;
+  border: $borderPx solid $inputBorder !important;
+  border-radius: 16px !important;
+  padding: 12px 14px !important;
+  min-height: 46px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease !important;
+}
+input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):focus {
+  border-color: $primary !important;
+  box-shadow: 0 0 0 1px $primary !important;
+}
+input::placeholder {
+  color: $placeholderColor !important;
+  opacity: 1 !important;
+}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 40px $inputBg inset !important;
+  -webkit-text-fill-color: $textPrimary !important;
+}
+input[maxlength="1"]:not([class*="HiddenInput"]) {
+  border-radius: 14px !important;
+  padding: 10px 0 !important;
+  text-align: center !important;
+  font-size: 18px !important;
+  font-weight: 750 !important;
+}
+button[type="submit"],
+button[class*="primaryButton"],
+button[data-testid*="submit"] {
+  background: $primaryBtnBg !important;
+  color: $primaryBtnText !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  min-height: 44px !important;
+  padding: 10px 20px !important;
+  font-size: 13.5px !important;
+  font-weight: 750 !important;
+  box-shadow: none !important;
+  transition: transform 140ms ease, border-radius 140ms ease, filter 140ms ease !important;
+}
+button[type="submit"]:active,
+button[class*="primaryButton"]:active,
+button[data-testid*="submit"]:active {
+  border-radius: 14px !important;
+  transform: scale(0.985) !important;
+}
+[data-testid$="-sso-button"],
+[data-testid="b2b-sso"],
+[class*="ButtonContainer"] > button,
+button[class*="secondaryButton"] {
+  background: $secondaryBg !important;
+  color: $textPrimary !important;
+  border: $borderPx solid $cardBorder !important;
+  border-radius: 9999px !important;
+  min-height: 42px !important;
+  padding: 10px 18px !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  box-shadow: none !important;
+  transition: transform 140ms ease, border-radius 140ms ease !important;
+}
+[data-testid$="-sso-button"]:active,
+[data-testid="b2b-sso"]:active,
+[class*="ButtonContainer"] > button:active,
+button[class*="secondaryButton"]:active {
+  border-radius: 14px !important;
+  transform: scale(0.985) !important;
+}
+[data-testid$="-sso-button"] svg,
+[data-testid$="-sso-button"] svg path,
+[class*="ButtonContainer"] > button svg,
+[class*="ButtonContainer"] > button svg path {
+  fill: currentColor !important;
+}
+button[aria-label*="password" i],
+button[data-testid*="show" i],
+button[data-testid*="toggle" i],
+button[class*="Show"],
+button[class*="Edit"] {
+  background: transparent !important;
+  color: $primary !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+a {
+  color: $primary !important;
+  text-decoration: none !important;
+  font-weight: 600 !important;
+}
+hr, [class*="Divider"], [class*="Separator"] {
+  border-color: $cardBorder !important;
+  color: $textMuted !important;
+}
+[class*="Divider"] span, [class*="Separator"] span {
+  background: $cardBg !important;
+  color: $textMuted !important;
+  font-size: 11.5px !important;
+}
+[data-testid="api-error"]:not(:empty),
+[role="alert"]:not(:empty) {
+  background: $errorBg !important;
+  color: $errorFg !important;
+  border-radius: 14px !important;
+  padding: 10px 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border: 0 !important;
+}
+footer, [class*="Footer"] {
+  background: transparent !important;
+  border-top: 0 !important;
+  color: $textMuted !important;
+  padding: 4px 16px 24px !important;
+}
+footer *, [class*="Footer"] * {
+  color: $textMuted !important;
+  font-size: 11px !important;
+  background: transparent !important;
+}
+""".trimIndent()
+
+        val jsCssLiteral = JSONObject.quote(css)
+        return """(function(){try{
+var h=String(location&&location.hostname||'').toLowerCase();
+if(h.indexOf('nytimes.com')<0)return;
+var sid='dailies-nyt-menu-theme';
+var css=$jsCssLiteral;
+var applyStyle=function(){
+  var st=document.getElementById(sid);
+  if(!st){
+    var root=document.head||document.documentElement;
+    if(!root)return;
+    st=document.createElement('style');
+    st.id=sid;
+    st.textContent=css;
+    root.appendChild(st);
+  }else if(st.textContent!==css){
+    st.textContent=css;
+  }
+};
+var sweep=function(){
+  applyStyle();
+  if(!document.body)return;
+  var nodes=document.querySelectorAll('button,a,[role="button"]');
+  for(var i=0;i<nodes.length;i++){
+    var el=nodes[i];
+    var txt=String(el.textContent||'').replace(/\s+/g,' ').trim();
+    var aria=String(el.getAttribute('aria-label')||'')+' '+String(el.getAttribute('data-testid')||'');
+    if(/^(continue|sign\s*in|log\s*in)\s+with\s+google$/i.test(txt)||(/google/i.test(aria)&&/(continue|sign|log|sso|oauth)/i.test(aria+' '+txt))){
+      el.style.setProperty('display','none','important');
+      var p=el.parentElement;
+      if(p&&(p.tagName==='LI'||p.children.length===1)){
+        p.style.setProperty('display','none','important');
+      }
+    }
+  }
+};
+applyStyle();
+sweep();
+if(!window.__dailiesNytThemeObs){
+  window.__dailiesNytThemeObs=true;
+  var obs=new MutationObserver(function(){sweep();});
+  obs.observe(document.documentElement,{childList:true,subtree:true});
+  document.addEventListener('DOMContentLoaded',sweep,{once:true});
+}
+}catch(e){}})();"""
+    }
 
     enum class NytGame(
         val key: String,

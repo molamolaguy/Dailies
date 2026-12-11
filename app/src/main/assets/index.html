@@ -687,7 +687,7 @@
                 <p class="font-bold text-white">New York Times Games</p>
                 <span id="nytAccountBadge" class="nyt-status-pill" data-state="signed-out">Not signed in</span>
               </div>
-              <p id="nytAccountHint" class="text-[11px] text-slate-400 leading-relaxed">Sign in with your NYT email (password or one-time email code). Your session cookie stays only on this phone.</p>
+              <p id="nytAccountHint" class="text-[11px] text-slate-400 leading-relaxed">Sign in to your New York Times Games account. Your session stays only on this phone.</p>
               <div class="flex flex-wrap items-center gap-2">
                 <button id="btnNytSignIn" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow">Sign in to NYT</button>
                 <button id="btnNytSignOut" type="button" class="hidden px-3 py-2 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 font-semibold">Sign out</button>
@@ -7529,7 +7529,7 @@
         } else if (nytSyncUiState.signedIn) {
           hint.textContent = 'Connected to your New York Times Games account on this phone. Tap Sign out anytime to disconnect.';
         } else {
-          hint.textContent = 'Sign in with your NYT email (password or one-time email code). Your session cookie stays only on this phone.';
+          hint.textContent = 'Sign in to your New York Times Games account. Your session stays only on this phone.';
         }
       }
       if (btnIn) {
@@ -10417,7 +10417,24 @@
       // NYT Games Account Syncing controls
       onClick('btnNytSignIn', () => {
         if (!hasNytBridge()) return;
-        try { window.AndroidBridge.openNytLogin(); } catch (e) {}
+        const rootEl = document.documentElement;
+        const cs = window.getComputedStyle ? window.getComputedStyle(rootEl) : null;
+        const tok = (k) => (cs ? String(cs.getPropertyValue(k) || '').trim() : '');
+        const themePayload = JSON.stringify({
+          light: rootEl.getAttribute('data-theme') === 'light',
+          amoled: rootEl.getAttribute('data-amoled') === 'true',
+          highContrast: rootEl.getAttribute('data-contrast') === 'high',
+          gold: rootEl.getAttribute('data-gold') === 'true',
+          ruby: rootEl.getAttribute('data-ruby') === 'true',
+          surface: tok('--md-surface'),
+          container: tok('--md-container'),
+          containerLow: tok('--md-container-low'),
+          containerHigh: tok('--md-container-high'),
+          primary: tok('--md-primary'),
+          onPrimary: tok('--md-on-primary'),
+          outline: tok('--md-outline')
+        });
+        try { window.AndroidBridge.openNytLogin(themePayload); } catch (e) {}
       });
       onClick('btnNytSignOut', () => {
         if (!hasNytBridge()) return;
