@@ -9,8 +9,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -25,9 +29,10 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
-import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -38,15 +43,17 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -92,8 +99,18 @@ class HubActivity : ComponentActivity() {
     private var pageRenderer: PageRenderer? = null
     private val renderLock = Any()
     private var gamePrewarmer: GamePrewarmer? = null
-    private var nytLoginDialog: ComponentDialog? = null
+    private var nytLoginPage: LinearLayout? = null
+    private var nytLoginTopBar: LinearLayout? = null
     private var nytLoginWebView: WebView? = null
+    private var nytLoginClosing = false
+    private var nytBackCornerRadiusPx = 0f
+    private var nytBackSwipeEdge = BackEventCompat.EDGE_LEFT
+    private var nytBackStepMode = false
+    private val m3StandardInterpolator by lazy { PathInterpolator(0.2f, 0f, 0f, 1f) }
+    private val googleSansBold: Typeface by lazy {
+        runCatching { ResourcesCompat.getFont(this, R.font.google_sans_bold) }.getOrNull()
+            ?: Typeface.DEFAULT_BOLD
+    }
     private val pendingBackupFile = AtomicReference<File?>(null)
     private val pendingCsvFile = AtomicReference<File?>(null)
 
@@ -258,6 +275,111 @@ class HubActivity : ComponentActivity() {
         override fun handleOnBackPressed() = handleAppBackPress()
     }
 
+    /**
+     * Predictive back callback for the full-screen NYT Sign-In menu page. Mirrors the exact
+     * scale/translate/corner-radius curve of `.add-game-page` (`Add Daily Game` and `Achievements`)
+     * so edge-swiping reveals `Settings → Account Syncing` live underneath in real time.
+     */
+    private val nytLoginBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            val page = nytLoginPage ?: return
+            if (nytLoginClosing) return
+            page.animate().cancel()
+            nytLoginWebView?.animate()?.cancel()
+            nytBackSwipeEdge = backEvent.swipeEdge
+            nytBackStepMode = nytLoginWebView?.canGoBack() == true
+            if (!nytBackStepMode) {
+                page.elevation = dpFloat(24f)
+                page.clipToOutline = true
+                if (page.width > 0 && page.height > 0) {
+                    page.pivotX = page.width * (if (backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT) 0.15f else 0.85f)
+                    page.pivotY = page.height * 0.5f
+                }
+            }
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            val page = nytLoginPage ?: return
+            if (nytLoginClosing) return
+            val p = backEvent.progress.coerceIn(0f, 1f)
+            val eased = 1f - (1f - p) * (1f - p)
+            val edge = backEvent.swipeEdge
+            nytBackSwipeEdge = edge
+            val dir = if (edge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+            if (nytBackStepMode) {
+                val wv = nytLoginWebView ?: return
+                if (wv.width > 0 && wv.height > 0) {
+                    wv.pivotX = wv.width * (if (edge == BackEventCompat.EDGE_RIGHT) 0.2f else 0.8f)
+                    wv.pivotY = wv.height * 0.5f
+                }
+                val scale = 1f - eased * 0.05f
+                wv.scaleX = scale
+                wv.scaleY = scale
+                wv.translationX = dir * eased * dpFloat(22f)
+                wv.alpha = 1f - eased * 0.12f
+            } else {
+                if (page.width > 0 && page.height > 0) {
+                    page.pivotX = page.width * (if (edge == BackEventCompat.EDGE_RIGHT) 0.15f else 0.85f)
+                    page.pivotY = page.height * 0.5f
+                }
+                val scale = 1f - eased * 0.09f
+                page.scaleX = scale
+                page.scaleY = scale
+                page.translationX = dir * eased * dpFloat(28f)
+                page.alpha = 1f
+                nytBackCornerRadiusPx = (p * 3f).coerceAtMost(1f) * dpFloat(28f)
+                page.invalidateOutline()
+            }
+        }
+
+        override fun handleOnBackCancelled() {
+            val page = nytLoginPage ?: return
+            if (nytLoginClosing) return
+            if (nytBackStepMode) {
+                nytLoginWebView?.animate()
+                    ?.scaleX(1f)
+                    ?.scaleY(1f)
+                    ?.translationX(0f)
+                    ?.alpha(1f)
+                    ?.setDuration(200L)
+                    ?.setInterpolator(m3StandardInterpolator)
+                    ?.start()
+            } else {
+                page.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(220L)
+                    .setInterpolator(m3StandardInterpolator)
+                    .withEndAction {
+                        nytBackCornerRadiusPx = 0f
+                        page.elevation = 0f
+                        page.invalidateOutline()
+                    }
+                    .start()
+            }
+        }
+
+        override fun handleOnBackPressed() {
+            if (nytLoginClosing) return
+            val wv = nytLoginWebView
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+                wv.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationX(0f)
+                    .alpha(1f)
+                    .setDuration(180L)
+                    .setInterpolator(m3StandardInterpolator)
+                    .start()
+            } else {
+                closeNytLoginPage(animated = true, swipeEdge = nytBackSwipeEdge)
+            }
+        }
+    }
+
     @Volatile private var updateInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -332,6 +454,7 @@ class HubActivity : ComponentActivity() {
             lastImeVisible = ime.bottom > 0
 
             scaffoldRoot.setPadding(sysBars.left, 0, sysBars.right, ime.bottom)
+            applyNytPageInsets()
             // applySafeAreaInsets is defined in the page <head>, so push immediately; no need to wait
             // for the page to finish loading.
             pushInsetsToWebView()
@@ -341,6 +464,7 @@ class HubActivity : ComponentActivity() {
         setContentView(scaffoldRoot)
         holdLaunchScreen()
         onBackPressedDispatcher.addCallback(this, backCallback)
+        onBackPressedDispatcher.addCallback(this, nytLoginBackCallback)
 
         // Only act on the launching intent the first time; a system-restored activity must not re-run it.
         if (savedInstanceState == null) handleIntent(intent)
@@ -699,6 +823,7 @@ class HubActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         gamePrewarmer?.pauseAndStop()
+        nytLoginWebView?.onPause()
         // The hub writes its state at a quiet moment (1.8.6): leaving the app writes what's waiting now.
         if (::webView.isInitialized) {
             runCatching {
@@ -716,6 +841,7 @@ class HubActivity : ComponentActivity() {
         super.onResume()
         coveredByOwnScreen = false
         current = java.lang.ref.WeakReference(this)
+        nytLoginWebView?.onResume()
         if (::webView.isInitialized) {
             webView.onResume()
             // The wallpaper (and so the Material You palette) may have changed while we were away, and
@@ -866,7 +992,7 @@ class HubActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        dismissNytLoginDialog()
+        dismissNytLoginDialog(notifyJs = false)
         pendingBackupFile.getAndSet(null)?.let { runCatching { it.delete() } }
         pendingCsvFile.getAndSet(null)?.let { runCatching { it.delete() } }
         pageRenderer?.cancel()
@@ -886,19 +1012,79 @@ class HubActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun dpInt(v: Float): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
+    private fun dpFloat(v: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics)
 
-    private fun dismissNytLoginDialog() {
-        val dlg = nytLoginDialog
+    private fun dpInt(v: Float): Int = dpFloat(v).toInt()
+
+    private fun applyNytPageInsets() {
+        val page = nytLoginPage ?: return
+        val topBar = nytLoginTopBar ?: return
+        val topPx = dpInt(lastTopInsetDp.toFloat())
+        val bottomPx = if (lastImeVisible) 0 else dpInt(lastBottomInsetDp.toFloat())
+        val barHeight = topPx + dpInt(52f)
+        topBar.setPadding(dpInt(16f), topPx, dpInt(16f), 0)
+        val lp = topBar.layoutParams
+        if (lp != null && lp.height != barHeight) {
+            lp.height = barHeight
+            topBar.layoutParams = lp
+        }
+        page.setPadding(0, 0, 0, bottomPx)
+    }
+
+    private fun dismissNytLoginDialog(notifyJs: Boolean = true) {
+        val page = nytLoginPage
         val wv = nytLoginWebView
-        nytLoginDialog = null
+        nytLoginPage = null
+        nytLoginTopBar = null
         nytLoginWebView = null
-        if (dlg != null) runCatching { dlg.dismiss() }
+        nytLoginClosing = false
+        nytBackCornerRadiusPx = 0f
+        nytBackStepMode = false
+        nytLoginBackCallback.isEnabled = false
+        if (page != null) {
+            page.animate().cancel()
+            (page.parent as? ViewGroup)?.removeView(page)
+        }
         if (wv != null) {
+            wv.animate().cancel()
             (wv.parent as? ViewGroup)?.removeView(wv)
             runCatching { wv.stopLoading(); wv.destroy() }
         }
+        if (notifyJs && page != null && !isFinishing && !isDestroyed) {
+            val st = NytGamesSync.statusJson(applicationContext)
+            runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
+        }
+    }
+
+    private fun closeNytLoginPage(
+        animated: Boolean = true,
+        swipeEdge: Int = BackEventCompat.EDGE_LEFT,
+        notifyJs: Boolean = true
+    ) {
+        val page = nytLoginPage
+        if (page == null) {
+            dismissNytLoginDialog(notifyJs = notifyJs)
+            return
+        }
+        if (!animated || isFinishing || isDestroyed) {
+            dismissNytLoginDialog(notifyJs = notifyJs)
+            return
+        }
+        if (nytLoginClosing) return
+        nytLoginClosing = true
+        nytLoginBackCallback.isEnabled = false
+        val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        page.animate().cancel()
+        page.animate()
+            .translationX(dir * dpFloat(72f))
+            .scaleX(0.88f)
+            .scaleY(0.88f)
+            .alpha(0f)
+            .setDuration(165L)
+            .setInterpolator(m3StandardInterpolator)
+            .withEndAction { dismissNytLoginDialog(notifyJs = notifyJs) }
+            .start()
     }
 
     private fun triggerNytSyncAsync(force: Boolean) {
@@ -918,56 +1104,88 @@ class HubActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openNytLoginDialog() {
-        if (isFinishing || isDestroyed) return
-        if (nytLoginDialog?.isShowing == true) return
-        dismissNytLoginDialog()
+    private fun openNytLoginPage(themeJson: String? = null) {
+        if (isFinishing || isDestroyed || !::scaffoldRoot.isInitialized) return
+        if (nytLoginPage != null && !nytLoginClosing) return
+        dismissNytLoginDialog(notifyJs = false)
 
-        val light = ThemePrefs.isLight(this)
-        val amoled = ThemePrefs.isAmoled(this)
+        val themeObj = runCatching {
+            if (themeJson.isNullOrBlank()) null else JSONObject(themeJson)
+        }.getOrNull()
+        val light = themeObj?.optBoolean("light", ThemePrefs.isLight(this)) ?: ThemePrefs.isLight(this)
+        val amoled = !light && (themeObj?.optBoolean("amoled", ThemePrefs.isAmoled(this)) ?: ThemePrefs.isAmoled(this))
+        val highContrast = themeObj?.optBoolean("highContrast", false) ?: false
+        val gold = themeObj?.optBoolean("gold", false) ?: false
+        val ruby = themeObj?.optBoolean("ruby", false) ?: false
         val savedColors = ThemePrefs.playerColors(this)
-        val pageBg = ThemePrefs.surfaceColor(this)
-        val barBg = when {
+
+        val pageBg = when {
             amoled -> Color.BLACK
-            savedColors["container"] != null -> savedColors["container"]!!
-            light -> Color.rgb(245, 240, 250)
-            else -> Color.rgb(28, 26, 36)
+            else -> ThemePrefs.parseColor(themeObj?.optString("surface")) ?: ThemePrefs.surfaceColor(this)
         }
         val titleFg = if (light) Color.rgb(28, 27, 31) else Color.WHITE
-        val subFg = if (light) Color.rgb(96, 93, 102) else Color.rgb(168, 174, 190)
-        val accentFg = savedColors["primary"]
+        val accentFg = ThemePrefs.parseColor(themeObj?.optString("primary"))
+            ?: savedColors["primary"]
             ?: if (light) Color.rgb(88, 70, 170) else Color.rgb(188, 178, 255)
-        val pillBg = savedColors["primaryContainer"]
-            ?: if (light) Color.argb(26, 88, 70, 170) else Color.argb(44, 188, 178, 255)
-        val pillFg = savedColors["onPrimaryContainer"] ?: titleFg
-        val dividerColor = if (amoled) {
+        val backBtnBg = ThemePrefs.parseColor(themeObj?.optString("containerHigh"))
+            ?: when {
+                amoled -> Color.rgb(16, 16, 22)
+                light -> Color.rgb(236, 230, 242)
+                else -> Color.rgb(38, 35, 48)
+            }
+        val backBtnIconColor = if (light) Color.rgb(73, 69, 79) else Color.rgb(214, 218, 227)
+        val backBtnBorderColor = when {
+            amoled && !highContrast -> Color.TRANSPARENT
+            else -> ThemePrefs.parseColor(themeObj?.optString("outline"))
+                ?: if (light) Color.argb(56, 73, 69, 79) else Color.argb(38, 255, 255, 255)
+        }
+        val scrollDividerColor = if (amoled) {
             Color.argb(
-                96,
+                104,
                 (Color.red(accentFg) * 6 + 255 * 4) / 10,
                 (Color.green(accentFg) * 6 + 255 * 4) / 10,
                 (Color.blue(accentFg) * 6 + 255 * 4) / 10
             )
         } else if (light) {
-            Color.argb(36, 28, 27, 31)
+            Color.argb(32, 28, 27, 31)
         } else {
-            Color.argb(42, 255, 255, 255)
+            Color.argb(34, 255, 255, 255)
         }
 
-        val dlg = ComponentDialog(this, if (light) R.style.Theme_Dailies_Light else R.style.Theme_Dailies)
+        val effectiveThemeJson = JSONObject().apply {
+            put("light", light)
+            put("amoled", amoled)
+            put("highContrast", highContrast)
+            put("gold", gold)
+            put("ruby", ruby)
+            put("surface", String.format(Locale.US, "#%06X", 0xFFFFFF and pageBg))
+            themeObj?.optString("container")?.takeIf { it.isNotBlank() }?.let { put("container", it) }
+            themeObj?.optString("containerLow")?.takeIf { it.isNotBlank() }?.let { put("containerLow", it) }
+            themeObj?.optString("containerHigh")?.takeIf { it.isNotBlank() }?.let { put("containerHigh", it) }
+            put("primary", themeObj?.optString("primary")?.takeIf { it.isNotBlank() }
+                ?: String.format(Locale.US, "#%06X", 0xFFFFFF and accentFg))
+            themeObj?.optString("onPrimary")?.takeIf { it.isNotBlank() }?.let { put("onPrimary", it) }
+            themeObj?.optString("outline")?.takeIf { it.isNotBlank() }?.let { put("outline", it) }
+        }.toString()
+        val themeScript = NytGamesSync.buildLoginThemeScript(effectiveThemeJson)
+
         val initialToken = NytGamesSync.currentNytSCookie()
         var completed = false
 
-        val subtitleView = TextView(this).apply {
-            text = "Use your NYT email (password or one-time email code)"
-            setTextColor(subFg)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpInt(2.5f))
+            progressTintList = ColorStateList.valueOf(accentFg)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(2, dpInt(2f)))
+        }
+
+        val scrollDivider = View(this).apply {
+            setBackgroundColor(scrollDividerColor)
+            alpha = 0f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (amoled) maxOf(2, dpInt(1.5f)) else maxOf(1, dpInt(1f))
+            )
         }
 
         fun checkCompleted(currentUrl: String?): Boolean {
@@ -978,7 +1196,7 @@ class HubActivity : ComponentActivity() {
             if (token != initialToken || landedOnNyt) {
                 completed = true
                 NytGamesSync.markSignedIn(applicationContext)
-                dismissNytLoginDialog()
+                closeNytLoginPage(animated = true, notifyJs = false)
                 val st = NytGamesSync.statusJson(applicationContext)
                 runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
                 triggerNytSyncAsync(force = true)
@@ -989,9 +1207,11 @@ class HubActivity : ComponentActivity() {
 
         val wv = WebView(this).apply {
             setBackgroundColor(pageBg)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                val dark = GamePrefs.darkPages(this@HubActivity) && !light
-                runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, dark) }
+                runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, !light) }
             }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -1007,12 +1227,44 @@ class HubActivity : ComponentActivity() {
                 runCatching {
                     WebViewCompat.addDocumentStartJavaScript(
                         this,
-                        NytGamesSync.HIDE_GOOGLE_SSO_JS,
+                        themeScript,
                         setOf("https://myaccount.nytimes.com", "https://*.nytimes.com")
                     )
                 }
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                    val targetAlpha = if (scrollY > dpInt(4f)) 1f else 0f
+                    if (scrollDivider.alpha != targetAlpha) {
+                        scrollDivider.animate().alpha(targetAlpha).setDuration(160L).start()
+                    }
+                }
+            }
             webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val uri = request?.url ?: return null
+                    val path = uri.path.orEmpty()
+                    if (path.startsWith(NytGamesSync.DAILIES_FONT_PATH_PREFIX)) {
+                        val fileName = path.removePrefix(NytGamesSync.DAILIES_FONT_PATH_PREFIX)
+                        if (fileName == "GoogleSansFlex.woff2" || fileName == "GoogleSansFlex-LatinExt.woff2") {
+                            return runCatching {
+                                WebResourceResponse(
+                                    "font/woff2",
+                                    null,
+                                    200,
+                                    "OK",
+                                    mapOf(
+                                        "Access-Control-Allow-Origin" to "*",
+                                        "Cache-Control" to "public, max-age=31536000, immutable"
+                                    ),
+                                    assets.open("fonts/$fileName")
+                                )
+                            }.getOrNull()
+                        }
+                    }
+                    return null
+                }
+
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
                     val scheme = uri.scheme?.lowercase(Locale.US)
@@ -1020,8 +1272,6 @@ class HubActivity : ComponentActivity() {
                     if (scheme != "https") return true
                     val host = uri.host?.lowercase(Locale.US).orEmpty()
                     if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
-                        subtitleView.text = "Enter your NYT email below (password or one-time code)"
-                        subtitleView.setTextColor(accentFg)
                         return true
                     }
                     if (checkCompleted(uri.toString())) return true
@@ -1032,12 +1282,12 @@ class HubActivity : ComponentActivity() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     progressBar.visibility = View.VISIBLE
                     if (checkCompleted(url)) return
-                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                    view?.evaluateJavascript(themeScript, null)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     progressBar.visibility = View.GONE
-                    view?.evaluateJavascript(NytGamesSync.HIDE_GOOGLE_SSO_JS, null)
+                    view?.evaluateJavascript(themeScript, null)
                     checkCompleted(url)
                 }
 
@@ -1055,102 +1305,127 @@ class HubActivity : ComponentActivity() {
         }
         nytLoginWebView = wv
 
-        val closeBtn = TextView(this).apply {
-            text = "✕"
-            contentDescription = "Close"
-            gravity = Gravity.CENTER
-            setTextColor(pillFg)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = Typeface.DEFAULT_BOLD
+        val backBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_bar_back)
+            imageTintList = ColorStateList.valueOf(backBtnIconColor)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Back"
             background = GradientDrawable().apply {
-                cornerRadius = dpInt(999f).toFloat()
-                setColor(pillBg)
+                shape = GradientDrawable.OVAL
+                setColor(backBtnBg)
+                if (backBtnBorderColor != Color.TRANSPARENT) {
+                    setStroke(maxOf(1, dpInt(1f)), backBtnBorderColor)
+                }
             }
-            layoutParams = LinearLayout.LayoutParams(dpInt(36f), dpInt(36f))
-            setOnClickListener { dismissNytLoginDialog() }
+            layoutParams = LinearLayout.LayoutParams(dpInt(38f), dpInt(38f))
+            setOnClickListener {
+                if (wv.canGoBack()) wv.goBack() else closeNytLoginPage(animated = true)
+            }
         }
 
-        val titleCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val screenWidthDp = resources.configuration.screenWidthDp
+        val titleView = TextView(this).apply {
+            text = "Sign in to NYT Games"
+            setTextColor(titleFg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (screenWidthDp in 1..379) 18f else 20f)
+            typeface = googleSansBold
+            letterSpacing = -0.02f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dpInt(12f)
+                marginStart = dpInt(10f)
             }
-            addView(TextView(this@HubActivity).apply {
-                text = "Sign in to NYT Games"
-                setTextColor(titleFg)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            })
-            addView(subtitleView)
+            if (gold || ruby) {
+                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    val w = v.width.toFloat()
+                    if (w > 0f) {
+                        val stops = when {
+                            ruby && light -> intArrayOf(
+                                Color.rgb(120, 4, 26),
+                                Color.rgb(184, 11, 44),
+                                Color.rgb(102, 2, 21)
+                            )
+                            ruby -> intArrayOf(
+                                Color.rgb(255, 232, 237),
+                                Color.rgb(255, 107, 136),
+                                Color.rgb(255, 143, 166)
+                            )
+                            light -> intArrayOf(
+                                Color.rgb(110, 80, 16),
+                                Color.rgb(158, 119, 32),
+                                Color.rgb(92, 66, 11)
+                            )
+                            else -> intArrayOf(
+                                Color.rgb(255, 245, 214),
+                                Color.rgb(223, 184, 88),
+                                Color.rgb(242, 213, 126)
+                            )
+                        }
+                        paint.shader = LinearGradient(
+                            0f, 0f, w, 0f,
+                            stops,
+                            floatArrayOf(0f, 0.55f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                        invalidate()
+                    }
+                }
+            }
         }
 
+        val topPx = dpInt(lastTopInsetDp.toFloat())
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(barBg)
-            setPadding(dpInt(12f), dpInt(8f), dpInt(14f), dpInt(8f))
-            addView(closeBtn)
-            addView(titleCol)
-        }
-
-        val divider = View(this).apply {
-            setBackgroundColor(dividerColor)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                if (amoled) maxOf(2, dpInt(1.5f)) else maxOf(1, dpInt(1f))
-            )
-        }
-
-        val rootLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
             setBackgroundColor(pageBg)
-            addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(divider)
+            setPadding(dpInt(16f), topPx, dpInt(16f), 0)
+            addView(backBtn)
+            addView(titleView)
+        }
+        nytLoginTopBar = topBar
+
+        val pageLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
+            setBackgroundColor(pageBg)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, nytBackCornerRadiusPx)
+                }
+            }
+            addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, topPx + dpInt(52f)))
+            addView(scrollDivider)
             addView(progressBar)
             addView(wv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        nytLoginPage = pageLayout
+        applyNytPageInsets()
 
-        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
-            WindowInsetsCompat.CONSUMED
+        pageLayout.alpha = 0f
+        pageLayout.translationX = dpFloat(24f)
+        val coverIdx = launchCover?.let { scaffoldRoot.indexOfChild(it) } ?: -1
+        if (coverIdx >= 0) {
+            scaffoldRoot.addView(
+                pageLayout,
+                coverIdx,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+        } else {
+            scaffoldRoot.addView(
+                pageLayout,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
         }
+        nytLoginBackCallback.isEnabled = true
 
-        dlg.setContentView(rootLayout)
-        dlg.window?.let { w ->
-            WindowCompat.setDecorFitsSystemWindows(w, false)
-            @Suppress("DEPRECATION")
-            w.statusBarColor = Color.TRANSPARENT
-            @Suppress("DEPRECATION")
-            w.navigationBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                w.isNavigationBarContrastEnforced = false
-            }
-            WindowCompat.getInsetsController(w, w.decorView).apply {
-                isAppearanceLightStatusBars = light
-                isAppearanceLightNavigationBars = light
-            }
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            @Suppress("DEPRECATION")
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
-        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (wv.canGoBack()) wv.goBack() else dismissNytLoginDialog()
-            }
-        })
-        dlg.setOnDismissListener {
-            if (nytLoginDialog === dlg) {
-                dismissNytLoginDialog()
-                val st = NytGamesSync.statusJson(applicationContext)
-                runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
-            }
-        }
-        nytLoginDialog = dlg
-        runCatching { dlg.show() }
+        pageLayout.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(220L)
+            .setInterpolator(m3StandardInterpolator)
+            .start()
+
         wv.loadUrl(NytGamesSync.LOGIN_URL)
     }
 
@@ -1971,9 +2246,9 @@ class HubActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun openNytLogin() {
+        fun openNytLogin(themeJson: String?) {
             runOnUiThread {
-                if (!isFinishing && !isDestroyed) openNytLoginDialog()
+                if (!isFinishing && !isDestroyed) openNytLoginPage(themeJson)
             }
         }
 

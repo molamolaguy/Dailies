@@ -310,4 +310,27 @@ class NytGamesSyncTest {
         assertTrue(NytGamesSync.HIDE_GOOGLE_SSO_JS.contains("accounts.google.com"))
         assertTrue(NytGamesSync.HIDE_GOOGLE_SSO_JS.contains("credential_picker_container"))
     }
+
+    @Test
+    fun buildLoginThemeScript_appliesBundledFontAndThemeTokensSafely() {
+        val amoledOcean = NytGamesSync.buildLoginThemeScript(
+            """{"light":false,"amoled":true,"primary":"#7EC8FF","onPrimary":"#003354"}"""
+        )
+        assertTrue(amoledOcean.contains("GoogleSansFlex.woff2"))
+        assertTrue(amoledOcean.contains("#000000"))
+        assertTrue(amoledOcean.contains("1.5px"))
+        assertTrue(amoledOcean.contains("#7EC8FF"))
+        assertTrue(amoledOcean.contains(":not([class*=\\\"HiddenInput\\\"])"))
+
+        val goldDark = NytGamesSync.buildLoginThemeScript("""{"gold":true}""")
+        assertTrue(goldDark.contains("#F2D57E"))
+        assertTrue(goldDark.contains("#1F1605"))
+
+        val untrusted = NytGamesSync.buildLoginThemeScript(
+            """{"surface":"red; } body { display:none","light":true}"""
+        )
+        assertFalse(untrusted.contains("red;"))
+        assertTrue(untrusted.contains("#FEF7FF"))
+    }
 }
+
