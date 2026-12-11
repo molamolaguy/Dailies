@@ -159,6 +159,28 @@ object SafeHttp {
     }
 
     /**
+     * UI-thread-safe host check for [android.webkit.WebViewClient.shouldOverrideUrlLoading].
+     * Never performs DNS resolution (which throws `NetworkOnMainThreadException` on Android's UI
+     * thread), while still rejecting localhost, local TLDs, single-label hosts, IPv6 literals, and
+     * non-public or non-canonical IPv4 literals.
+     */
+    fun isAllowedWebNavigationHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        if (allowPrivateHostsForTests) return true
+        val h = host.trim('[', ']').lowercase(Locale.US).trimEnd('.')
+        if (isLocalHostname(h) || h.contains(':')) return false
+        if (Regex("^[0-9a-fx.]+$").matches(h) && h.split('.').all { Regex("^(0x[0-9a-f]*|[0-9]+)$").matches(it) }) {
+            val parts = h.split('.')
+            val canonical = parts.size == 4 &&
+                parts.all { it.length in 1..3 && (it == "0" || !it.startsWith("0")) && it.toInt() <= 255 }
+            if (!canonical) return false
+            val raw = ByteArray(4) { idx -> parts[idx].toInt().toByte() }
+            return runCatching { isPublicAddress(InetAddress.getByAddress(raw)) }.getOrDefault(false)
+        }
+        return h.contains('.')
+    }
+
+    /**
      * Whether [host] may be fetched through a proxy: never a local name, single-label hostname,
      * or a literal non-public address; a name the phone can resolve must resolve only to public
      * addresses; a multi-label public-TLD name only the proxy can resolve is left to the proxy.

@@ -1,0 +1,2 @@
+- Fixed NYT Games email verification codes not sending in-app (including Google-linked accounts creating a password) by keeping WebView navigation checks zero-DNS on the UI thread, cleaning WebView User-Agent markers, and repairing NYT's missing OTP flow requests.
+- Styled NYT Welcome Back, email verification, one-time login code, toast notifications, and wrong-code error messages with Dailies' active theme, Google Sans Flex font, and clean multi-line wrapping.

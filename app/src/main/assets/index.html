@@ -1528,7 +1528,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.14.1';
+    const APP_VERSION = '1.14.2';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5177,6 +5177,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.14.2': [
+        ['wrench', 'NYT Verification Codes & Sub-Menu Polish', 'Fixed NYT email verification codes not sending in-app (including Google-linked accounts switching to a password), and styled the Welcome Back screen, one-time code flows, floating status toasts, and wrong-code error alerts to match your Dailies theme and font cleanly.']
+      ],
       '1.14.1': [
         ['palette', 'NYT Games Sign-In AMOLED & Theme Polish', 'Fixed the in-app NYT Games sign-in page in Pure Black (AMOLED), Star Ruby, Champagne Gold, Dark, and Light modes — clearing inner white form surfaces, sizing the rounded card cleanly above the footer, sharpening input borders and validation alerts, and keeping Apple / SSO buttons and icons high-contrast.']
       ],
