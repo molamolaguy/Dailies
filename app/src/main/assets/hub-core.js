@@ -715,6 +715,11 @@
   const FAILED_FRACTION_RE = /(?<![0-9A-Za-z_/])x[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}(?![0-9/])/i;
   const FAILED_PHRASE_RE = /(?<![A-Za-z0-9_])(?:next time|better luck|not solved|unsolved|did not solve|didn[’']t (?:solve|get it)|couldn[’']t (?:get|find|solve)|failed(?![ \t\u00A0]+to(?![A-Za-z]))|result[ \t\u00A0]*:[ \t\u00A0]*lost|surrendered|beat me|out of (?:guesses|tries|lives|layers|swaps|moves|hearts)|missed the gambit|the dots got away|i gave up|i solved 0 puzzles|0[ \t\u00A0]+of[ \t\u00A0]+[1-9][0-9]*[ \t\u00A0]+(?:stones|words|puzzles|rounds)|you lost|game over|perdiste|has perdido|perdu|echec|échec|verloren|leider nicht|hai perso|não conseguiu)(?![A-Za-z0-9_])|(?:^|\n)[ \t\u00A0]*0[ \t\u00A0]*⭐|[·\/][ \t\u00A0]*❌|·[ \t\u00A0]*revealed\b/i;
   const GROUP_SQUARES = new Set(['\u{1F7E8}', '\u{1F7E9}', '\u{1F7E6}', '\u{1F7EA}']); // yellow green blue purple
+  const CONNECTIONS_EXT_SQUARES = new Set(['\u{1F7E8}', '\u{1F7E9}', '\u{1F7E6}', '\u{1F7EA}', '\u{1F7E7}', '\u{1F7E5}']);
+  const CONNECTIONS_CIRCLES = new Set(['\u{1F7E1}', '\u{1F7E2}', '\u{1F535}', '\u{1F7E3}']); // yellow green blue purple circles (Sports Edition)
+  const CONNECTIONS_CONTEXT_RE = /\bconnections\b/i;
+  const CONNECTIONS_MISTAKES_FRAC_RE = /\bmistakes?(?:[ \t\u00A0]+(?:made|used))?[ \t\u00A0]*[:=#]?[ \t\u00A0]*([0-4])[ \t\u00A0]*\/[ \t\u00A0]*4\b/i;
+  const CONNECTIONS_FOUR_MISTAKES_RE = /(?<![0-9.])4[ \t\u00A0]+mistakes?(?![ \t\u00A0]+(?:left|remaining|allowed))\b|\bmistakes?(?:[ \t\u00A0]+(?:made|used))?[ \t\u00A0]*:[ \t\u00A0]*4\b/i;
   // Fraction games where higher N/M is better (Waffle stars, GeoGrid/PokeDoku/Immaculate Grid/NintenDoku/quiz/grid games).
   const HIGHER_FRACTION_CONTEXT_RE = /#waffle(?:\b|[0-9])|wafflegame|geogrid|boxofficega|moviegrid|immaculate\s*grid|pok[eé]doku|nintendoku|crossover|betweenle|historiaquest|statle|pricier|readthetape|freehand\.fun|futbolle\.com\/missing-xi|wordclips|quizingo|★|⭐|\bscore[ \t\u00A0]*:[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}\b|\bstars?\b|\brarity[ \t\u00A0]*:|\b[0-9]{1,2}[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{1,2}[ \t\u00A0]*(?:calls?|correct|found|words?|rungs?|legs?|categories|groups|players|puzzles?[ \t]+(?:solved|cleared))\b/i;
   // Leading date patterns ("Played 11/13", "Date: 11/13/2026", "the 11/13 puzzle", "11/13/2026") that should not masquerade as N/M scores.
@@ -781,6 +786,44 @@
     return kept.some((l) => l.trim()) ? kept.join('\n') : raw;
   }
 
+  function analyzeConnectionsGrid(text) {
+    const t = stripQuotedPromptLines(String(text || '')).trim();
+    if (!t || /\bstrands\b/i.test(t) || /💡/u.test(t)) return null;
+    const hasConnName = CONNECTIONS_CONTEXT_RE.test(t);
+    const lines = t.split(/\r?\n/);
+    const checkPalette = (palette) => {
+      let pureRows = 0;
+      let mixedRows = 0;
+      let otherTileRows = 0;
+      const seenColors = new Set();
+      for (const rawLine of lines) {
+        const trimmed = rawLine.replace(/[ \t\u00A0\uFE0F]/g, '');
+        if (!trimmed) continue;
+        const cells = Array.from(trimmed);
+        if (cells.length === 4 && cells.every((c) => palette.has(c))) {
+          cells.forEach((c) => seenColors.add(c));
+          if (new Set(cells).size === 1) pureRows += 1;
+          else mixedRows += 1;
+        } else if (/^[\u2B1B\u2B1C\u26AB\u26AA\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]+$/u.test(trimmed)) {
+          otherTileRows += 1;
+        }
+      }
+      if (otherTileRows > 0) return null;
+      const totalRows = pureRows + mixedRows;
+      if (totalRows < 4 || totalRows > 8) return null;
+      if (!hasConnName && seenColors.size < 3) return null;
+      if (!hasConnName && !(pureRows === 4 || mixedRows >= 4)) return null;
+      return { pureRows, mixedRows, totalRows };
+    };
+    const sq = checkPalette(hasConnName ? CONNECTIONS_EXT_SQUARES : GROUP_SQUARES);
+    if (sq) return sq;
+    if (hasConnName) {
+      const circ = checkPalette(CONNECTIONS_CIRCLES);
+      if (circ) return circ;
+    }
+    return null;
+  }
+
   function isFailedShareResult(text) {
     const t = stripQuotedPromptLines(String(text || '')).trim();
     if (!t) return false;
@@ -795,15 +838,22 @@
       const zMax = Number(zm[2]);
       if (zMax >= 3 && zMax <= 99 && !isHigherFractionResult(t, 0, zMax)) return true;
     }
+    if (CONNECTIONS_CONTEXT_RE.test(t)) {
+      const mf = CONNECTIONS_MISTAKES_FRAC_RE.exec(t);
+      if (mf && Number(mf[1]) >= 4) return true;
+      if (CONNECTIONS_FOUR_MISTAKES_RE.test(t)) return true;
+    }
+    const connGrid = analyzeConnectionsGrid(t);
+    if (connGrid && connGrid.mixedRows >= 4) return true;
     // Framed-style rows: every attempt red (🟥 / ❌) and no green or partial-credit colour anywhere,
     // and no positive N/100+ points score (e.g. Vowelless "7/100" with 🟨🟥🟥...).
     const cellsAll = Array.from(t);
     const reds = cellsAll.filter((c) => c === '\u{1F7E5}' || c === '❌').length;
-    const hasGreenOrPartial = cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅' || c === '\u{1F7E2}' || c === '\u{1F7E8}' || c === '\u{1F7E7}' || c === '\u{1F7E6}' || c === '\u{1F7EA}');
+    const hasGreenOrPartial = cellsAll.some((c) => c === '\u{1F7E9}' || c === '✅' || c === '\u{1F7E2}' || c === '\u{1F7E8}' || c === '\u{1F7E7}' || c === '\u{1F7E6}' || c === '\u{1F7EA}' || c === '\u{1F7E1}' || c === '\u{1F7E3}');
     if (reds >= 3 && !hasGreenOrPartial && !/[1-9][0-9]*[ \t\u00A0]*\/[ \t\u00A0]*[0-9]{3,}/.test(t)) return true;
     // Quordle / Octordle: each board is a keycap number, or 🟥 when it wasn't solved (never Coffee Golf holes).
     if (reds >= 1 && /(?:\u{1F51F}|[0-9]\uFE0F?\u20E3)/u.test(t) && !GOLF_CONTEXT_RE.test(t) && !/\u{1F7E6}\u{1F7E9}\u{1F7E8}\u{1F7E5}|\u{1F7E9}\u{1F7E8}\u{1F7E5}\u{1F7EA}/u.test(t)) return true;
-    // Connections-style grid: rows of four group colours; a mixed row is a mistake, four ends the game.
+    // Fallback for Connections-style mixed rows inside multi-section texts.
     let mixedRows = 0;
     t.split('\n').forEach((line) => {
       const cells = Array.from(line.replace(/[ \t\u00A0️]/g, ''));
@@ -829,6 +879,7 @@
       if (/#[ \t\u00A0]*$/.test(before)) continue;
       const max = Number(m[3]);
       if (!(max >= 3 && max <= 99)) continue;
+      if (max === 4 && CONNECTIONS_CONTEXT_RE.test(raw)) continue;
       const after = cleaned.slice(m.index + m[0].length);
       if (NON_OUTCOME_FRAC_BEFORE_RE.test(before) || NON_OUTCOME_FRAC_AFTER_RE.test(after)) continue;
       if (/^[ \t\u00A0]*(?:->|\u2192)/.test(after)) continue;
@@ -878,7 +929,9 @@
   const MINUTE_CRYPTIC_MEMBER_HINTS_RE = /\bhints[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,3})[ \t\u00A0]*,[ \t\u00A0]*letters[ \t\u00A0]+revealed[ \t\u00A0]*:[ \t\u00A0]*([0-9]{1,3})\b/i;
   const MINUTE_CRYPTIC_CONTEXT_RE = /\bminute[ \t\u00A0]*cryptic\b|\bminutecryptic\./i;
   const MINUTE_CRYPTIC_CIRCLE_LINE_RE = /^[ \t\u00A0]*(?:⚪\uFE0F?|🟡|🟣|🟪){3,}[ \t\u00A0]*$/u;
-  const ALWAYS_PRIMARY_COUNT_UNITS = new Set(['guesses', 'tries', 'attempts', 'strokes', 'shots', 'clues']);
+  const ALWAYS_PRIMARY_COUNT_UNITS = new Set(['guesses', 'tries', 'attempts', 'strokes', 'shots', 'clues', 'mistakes']);
+  const STRANDS_CONTEXT_RE = /\bstrands\b/i;
+  const STRANDS_GRID_LINE_RE = /^[ \t\u00A0]*(?:🔵|🟡|💡|\uFE0F)+[ \t\u00A0]*$/u;
   const INFINITY_GUESS_RE = /(?<![0-9.,\/#])([0-9]{1,4})[ \t\u00A0]*\/[ \t\u00A0]*\u221E/;
   const FIRST_TRY_RE = /(?<![A-Za-z0-9_])(?:on[ \t\u00A0]+the[ \t\u00A0]+first[ \t\u00A0]+try|solved[ \t\u00A0]+first[ \t\u00A0]+try)(?![A-Za-z0-9_])/i;
   const GRID_EQUALS_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}])\uFE0F?[ \t\u00A0]*=[ \t\u00A0]*([0-9]{1,4})(?![0-9])/u;
@@ -989,11 +1042,62 @@
     return null;
   }
 
+  function extractConnectionsMistakes(text) {
+    const grid = analyzeConnectionsGrid(text);
+    if (grid && grid.mixedRows < 4 && grid.pureRows >= 1) {
+      const n = grid.mixedRows;
+      return { kind: 'count', n, unit: 'mistakes', group: 'c:mistakes', rank: n, label: `${n} mistakes` };
+    }
+    if (CONNECTIONS_CONTEXT_RE.test(text)) {
+      const mf = CONNECTIONS_MISTAKES_FRAC_RE.exec(text);
+      if (mf) {
+        const n = Number(mf[1]);
+        if (n >= 0 && n <= 3) {
+          return { kind: 'count', n, unit: 'mistakes', group: 'c:mistakes', rank: n, label: `${n} mistakes` };
+        }
+      }
+    }
+    return null;
+  }
+
+  function extractStrandsHints(text) {
+    const t = stripQuotedPromptLines(String(text || '')).trim();
+    if (!t) return null;
+    const hasStrandsName = STRANDS_CONTEXT_RE.test(t);
+    const lines = t.split(/\r?\n/);
+    let blueCount = 0;
+    let yellowCount = 0;
+    let hintCount = 0;
+    let gridLines = 0;
+    let otherTileLines = 0;
+    for (const rawLine of lines) {
+      if (STRANDS_GRID_LINE_RE.test(rawLine)) {
+        gridLines += 1;
+        blueCount += (rawLine.match(/🔵/gu) || []).length;
+        yellowCount += (rawLine.match(/🟡/gu) || []).length;
+        hintCount += (rawLine.match(/💡/gu) || []).length;
+      } else if (/^[ \t\u00A0]*[\u2B1B\u2B1C\u26AB\u26AA\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\uFE0F]+[ \t\u00A0]*$/u.test(rawLine)) {
+        otherTileLines += 1;
+      }
+    }
+    if (gridLines === 0 || otherTileLines > 0) return null;
+    if (hasStrandsName) {
+      if (blueCount + yellowCount + hintCount < 1) return null;
+    } else {
+      if (yellowCount !== 1 || blueCount < 3) return null;
+    }
+    return { kind: 'count', n: hintCount, unit: 'hints', group: 'c:hints', rank: hintCount, label: `${hintCount} hints` };
+  }
+
   function parseResultValue(text) {
     const rawOrig = String(text || '');
     if (!rawOrig.trim()) return null;
     if (isFailedShareResult(rawOrig)) return null;
     const stripped = stripQuotedPromptLines(rawOrig);
+    const connMistakes = extractConnectionsMistakes(stripped);
+    if (connMistakes) return connMistakes;
+    const strandsHints = extractStrandsHints(stripped);
+    if (strandsHints) return strandsHints;
     const t = normalizeKeycapDigits(stripped);
     const cleaned = stripNonScoreDates(t).replace(COMPARISON_PCT_RE, ' ');
     let rankFallback = null;
@@ -1907,7 +2011,13 @@
         return;
       }
       const v = parseResultValue(text);
-      if (!v) return;
+      if (!v) {
+        const cg = analyzeConnectionsGrid(text);
+        if ((cg && cg.mixedRows >= 4) || (CONNECTIONS_CONTEXT_RE.test(text) && isFailedShareResult(text))) {
+          parsed.push({ kind: 'count:mistakes' });
+        }
+        return;
+      }
       if (v.kind === 'time') parsed.push({ kind: 'time' });
       else if (v.kind === 'points') parsed.push({ kind: 'points' });
       else if (v.kind === 'count') parsed.push({ kind: `count:${v.unit}` });

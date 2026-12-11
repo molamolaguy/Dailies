@@ -1528,7 +1528,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.14.2';
+    const APP_VERSION = '1.14.3';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1845,15 +1845,36 @@
           const known = KnownGames.find(norm.url);
           const knownFmt = known && typeof known.maxTries === 'string' ? known.maxTries.trim() : '';
           const curFmt = String(norm.maxTries || '').trim();
+          const isLegacyKnownFmt = (known && known.url === 'https://www.minutecryptic.com' && /^fastest time$/i.test(curFmt))
+            || (/^fewest mistakes$/i.test(knownFmt) && /^4 mistakes$/i.test(curFmt))
+            || (/^fewest hints$/i.test(knownFmt) && /^find all theme words$/i.test(curFmt));
           if (knownFmt && !/^daily puzzle$/i.test(knownFmt) && norm.scoreFormatDeclined !== knownFmt
-            && (!curFmt || /^daily puzzle$/i.test(curFmt)
-              || (known.url === 'https://www.minutecryptic.com' && /^fastest time$/i.test(curFmt)))) {
+            && (!curFmt || /^daily puzzle$/i.test(curFmt) || isLegacyKnownFmt)) {
             norm.maxTries = knownFmt;
           }
         }
         seenIds.add(norm.id);
         validGames.push(norm);
       });
+      // Re-evaluate any legacy Connections log that had 4 mistakes saved as Completed before Sports Edition / text-mistake detection.
+      const gamesById = new Map(validGames.map((g) => [g.id, g]));
+      const dirtyConnGames = new Set();
+      logs.forEach((l) => {
+        if (!l || l.outcome !== 'Completed' || !l.score) return;
+        const g = l.gameId ? gamesById.get(l.gameId) : validGames.find((x) => x.name === l.gameName);
+        const titleCtx = `${(g && g.name) || ''} ${l.gameName || ''}`;
+        if (!/\bconnections\b/i.test(titleCtx)) return;
+        if (HubCore.isFailedShareResult(l.score)) {
+          l.outcome = 'Failed';
+          l.streak = 0;
+          if (g && HubCore.DATE_KEY_RE.test(String(l.date || ''))) {
+            if (!g.dayHistory || typeof g.dayHistory !== 'object') g.dayHistory = {};
+            g.dayHistory[l.date] = 'failed';
+            dirtyConnGames.add(g);
+          }
+        }
+      });
+      dirtyConnGames.forEach((g) => recomputeGameStatsFromHistory(g));
       return {
         schemaVersion: STATE_SCHEMA_VERSION,
         activeFilter: 'all',
@@ -3272,7 +3293,16 @@
         if ((g.streak || 0) > topStreak) topStreak = g.streak || 0;
       }
 
-      document.getElementById('kpiReadyCount').textContent = String(readyCount);
+      const allDone = total > 0 && doneCount === total;
+      const readyBtn = document.getElementById('btnHeaderReady');
+      const readyCountEl = document.getElementById('kpiReadyCount');
+      const readyLabelEl = readyBtn ? readyBtn.querySelector('.ready-label') : null;
+      if (readyBtn) {
+        readyBtn.classList.toggle('all-done', allDone);
+        readyBtn.setAttribute('aria-label', allDone ? 'All done! Go to Daily Hub' : `${readyCount} ready — Go to Daily Hub`);
+      }
+      if (readyCountEl) readyCountEl.textContent = allDone ? 'All done!' : String(readyCount);
+      if (readyLabelEl) readyLabelEl.classList.toggle('hidden', allDone);
       document.getElementById('kpiDoneCount').textContent = `${doneCount} / ${total}`;
       document.getElementById('kpiTopStreak').textContent = `${topStreak}d`;
     }
@@ -3294,13 +3324,17 @@
       jumps: 'jump', clicks: 'click'
     };
 
+    function formatScoreLabel(rawLabel) {
+      return String(rawLabel || '').replace(/^1 ([a-z]+)$/i, (full, u) => {
+        const sing = SINGULAR_COUNT_UNITS[u.toLowerCase()];
+        return sing ? `1 ${sing}` : full;
+      });
+    }
+
     function summarizeCardResult(g, rawScore) {
       const parsed = HubCore.parseResultValue(rawScore);
       if (parsed && parsed.label) {
-        return String(parsed.label).replace(/^1 ([a-z]+)$/i, (full, u) => {
-          const sing = SINGULAR_COUNT_UNITS[u.toLowerCase()];
-          return sing ? `1 ${sing}` : full;
-        });
+        return formatScoreLabel(parsed.label);
       }
       const name = String((g && g.name) || '').trim();
       const line = historyPreviewLine(rawScore);
@@ -4266,6 +4300,7 @@
       refresh();
       btn.addEventListener('click', () => {
         hideTitleSuggestions();
+        if (settingsScrollTimer) { clearTimeout(settingsScrollTimer); settingsScrollTimer = 0; }
         if (themedSelectOpen) { themedSelectOpen.close(); return; }
         const menu = document.createElement('div');
         menu.className = 'tsel-menu';
@@ -4299,6 +4334,8 @@
         const on = menu.querySelector('.tsel-item.on');
         if (on) on.scrollIntoView({ block: 'nearest' });
         let closed = false;
+        const openScrollY = window.scrollY;
+        const openedAt = performance.now();
         const close = () => {
           if (closed) return;
           closed = true;
@@ -4309,8 +4346,15 @@
           if (themedSelectOpen && themedSelectOpen.close === close) themedSelectOpen = null;
           syncBackInterceptState();
         };
-        // Scrolling the page closes it (scrolling the list itself doesn't).
-        const onScroll = (e) => { if (!menu.contains(e.target)) close(); };
+        // Scrolling the page closes it (scrolling the list itself or <6px residual momentum right at open doesn't).
+        const onScroll = (e) => {
+          if (menu.contains(e.target)) return;
+          if ((e.target === document || e.target === document.documentElement || e.target === window)
+            && performance.now() - openedAt < 180 && Math.abs(window.scrollY - openScrollY) < 6) {
+            return;
+          }
+          close();
+        };
         const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
         menu.addEventListener('click', (e) => {
           const it = e.target.closest('.tsel-item');
@@ -4352,7 +4396,7 @@
     // 1.8.5: a page being drawn ahead (shown at 0.4% opacity for a moment) is moved aside the moment a
     // finger lands. The screen's next frames waited for that drawing, so a swipe or the hub's stretch
     // right after the app opened looked choppy for a second or two. It's drawn again when idle.
-    window.addEventListener('touchstart', () => { if (typeof Pager !== 'undefined') Pager.stopDrawing(); }, { passive: true, capture: true });
+    ['touchstart', 'pointerdown'].forEach((t) => window.addEventListener(t, () => { if (typeof Pager !== 'undefined') Pager.stopDrawing(); }, { passive: true, capture: true }));
     const foldDirty = new Map();
     /** Renders a folded card's contents now if it's open, else when idle (and again when it opens). */
     function renderWhenShown(fold, fn) {
@@ -5177,6 +5221,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.14.3': [
+        ['trophy', 'Connections Mistakes & Strands Hint Scoring', 'Connections now tracks mistakes (0–3 mistakes = Completed, 4 mistakes = Failed; fewer is better) and Strands tracks 💡 hints used (0 hints, 1 hint…; fewer is better) across Today\'s result, Score History, averages, and personal bests.'],
+        ['sparkle', '"All done!" Header Badge & Faster Tab Taps', 'Completing every game for the day switches the top header ready pill to "All done!" in your active theme accent, and fast taps right after swiping or switching tabs now respond on the very first click.'],
+        ['palette', 'Apple SSO, Work/School SSO & Sign-In Polish', 'Continue with Apple and Continue with work or school in NYT Sign-In now adapt cleanly across Light, Dark, and Pure Black (AMOLED) themes, and the sign-in back arrow circle matches the rest of the app without a colored ring.']
+      ],
       '1.14.2': [
         ['wrench', 'NYT Verification Codes & Sub-Menu Polish', 'Fixed NYT email verification codes not sending in-app (including Google-linked accounts switching to a password), and styled the Welcome Back screen, one-time code flows, floating status toasts, and wrong-code error alerts to match your Dailies theme and font cleanly.']
       ],
@@ -6992,6 +7041,12 @@
       else if (outcome === 'missed') chips.push('<span class="day-chip bad"><span class="ico ico-close" aria-hidden="true"></span>Missed</span>');
       else chips.push('<span class="day-chip">Not played</span>');
       if (row) {
+        if (outcome === 'completed' && row.score) {
+          const pv = HubCore.parseResultValue(row.score);
+          if (pv && pv.label) chips.push(`<span class="day-chip">${escapeHtml(formatScoreLabel(pv.label))}</span>`);
+        } else if (outcome === 'failed' && /\bconnections\b/i.test(`${game.name || ''} ${row.score || ''}`)) {
+          chips.push('<span class="day-chip">4 mistakes</span>');
+        }
         const time = normalizeLogTimeLabel(row.localTime);
         if (time) chips.push(`<span class="day-chip">${escapeHtml(time)}</span>`);
         if (Number(row.timeMs) > 0) chips.push(`<span class="day-chip">${escapeHtml(HubCore.formatDuration(row.timeMs))}</span>`);
@@ -7022,12 +7077,12 @@
       }
       const head = [`<span><strong>${st.winRate}%</strong> win rate</span>`];
       if (st.avg !== null) head.splice(1, 0, `<span><strong>${st.avg}</strong> average (of ${st.max})</span>`);
-      else if (st.avgText) head.splice(1, 0, `<span><strong>${escapeHtml(st.avgText)}</strong> ${st.scoreKind === 'time' ? 'average time' : 'average'}</span>`);
+      else if (st.avgText) head.splice(1, 0, `<span><strong>${escapeHtml(formatScoreLabel(st.avgText))}</strong> ${st.scoreKind === 'time' ? 'average time' : 'average'}</span>`);
       // The fastest time is the ⚡ chip below; only the average is listed here (1.8.3).
       if (st.fastestMs) head.push(`<span>average <strong>${HubCore.formatDuration(st.avgMs)}</strong></span>`);
       const pb = HubCore.personalBests(rows, Math.max(Number(game.bestStreak) || 0, Number(game.streak) || 0));
       const bests = [];
-      if (pb.bestScore) bests.push(`<span class="pb-chip">★ Best ${escapeHtml(pb.bestScore)}</span>`);
+      if (pb.bestScore) bests.push(`<span class="pb-chip">★ Best ${escapeHtml(formatScoreLabel(pb.bestScore))}</span>`);
       if (pb.fastestMs) bests.push(`<span class="pb-chip">⚡ ${escapeHtml(HubCore.formatDuration(pb.fastestMs))}</span>`);
       if (pb.bestStreak) bests.push(`<span class="pb-chip">🔥 ${escapeHtml(plural(pb.bestStreak, 'day'))}</span>`);
       el.innerHTML = `<p class="text-xs font-bold text-white mb-0.5">Score stats</p><p class="score-head">${head.join('<span aria-hidden="true">·</span>')}</p>`
@@ -7256,6 +7311,11 @@
           ${meta ? `<span class="hist-meta">${meta}</span>` : ''}
         </span>`;
       if (!score) return `<div class="hist-row" aria-label="${escapeHtml(label)}"><div class="hist-sum">${head}</div></div>`;
+      const parsedHist = ok ? HubCore.parseResultValue(score) : null;
+      const scoreTag = parsedHist && parsedHist.label
+        ? formatScoreLabel(parsedHist.label)
+        : (isFailed && /\bconnections\b/i.test(`${name} ${score}`) ? '4 mistakes' : '');
+      const whenParts = [scoreTag, time ? `Logged ${time}` : ''].filter(Boolean).map(escapeHtml).join(' · ');
       const open = qWords.length && qWords.some((w) => score.toLowerCase().includes(w));
       return `
         <details class="hist-row"${open ? ' open' : ''}>
@@ -7263,7 +7323,7 @@
           <div class="hist-body">
             <pre class="hist-score">${highlightHistoryText(score, qWords)}</pre>
             <div class="hist-actions">
-              <span class="hist-when">${time ? `Logged ${escapeHtml(time)}` : ''}</span>
+              <span class="hist-when">${whenParts}</span>
               <button type="button" class="hist-copy icon-label" data-copy-game="${escapeHtml(item.gameId || '')}" data-copy-name="${escapeHtml(item.gameName || '')}" data-copy-date="${escapeHtml(item.date || '')}"><span class="ico ico-paste" aria-hidden="true"></span>Copy</button>
             </div>
           </div>
@@ -8493,8 +8553,23 @@
         const slope = Math.min(3, toward * ms / left);
         return { ms, ease: `cubic-bezier(0.333, ${(slope / 3).toFixed(3)}, 0.667, 1)`, start: dx + Math.sign(d) * ahead };
       },
+      _activeFinish: null,
+      finishNow() {
+        const fn = this._activeFinish;
+        if (fn) fn();
+      },
+      activateIncomingHitTest(cur, n) {
+        if (!n || !n.el) return;
+        n.el.__inertToken = (n.el.__inertToken || 0) + 1;
+        if (n.el.inert) n.el.inert = false;
+        n.el.setAttribute('aria-hidden', 'false');
+        n.el.classList.add('tab-settling');
+        n.el.style.pointerEvents = 'auto';
+        if (cur && cur !== n.el) cur.style.pointerEvents = 'none';
+      },
       /** Glides to the neighbour (go) or back (stay), starting at `dx` with release velocity `v` px/ms. */
       settle(dx, v, go, onDone) {
+        if (this._activeFinish) this.finishNow();
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
         const n = this.neighbour;
         const w = this.width();
@@ -8504,6 +8579,7 @@
         // The page moved at a fifth of the finger's speed while it stretched at the first or last page.
         const { ms, ease, start } = this.settleCurve(dx, target, n ? (v || 0) : (v || 0) * 0.2, w);
         tabAnimating = true;
+        if (go && n) this.activateIncomingHitTest(cur, n);
         // 1.8.9: the glide starts where the page would be a frame after the finger lifts (it used to wait a
         // frame in place) and at the finger's speed (it used to set off at up to 3.6x that, or from a stop).
         if (start !== dx) {
@@ -8518,10 +8594,19 @@
         // The highlight glides to the tab the page lands on, with the same timing.
         if (n) NavIndicator.set(activeTab, n.tab, go ? 1 : 0, ms, ease); else NavIndicator.set(activeTab, activeTab, 0, ms, ease);
         let finished = false;
+        const watchEl = (go && n) ? n.el : cur;
+        let timerId = 0;
+        const onTrEnd = (ev) => {
+          if (!ev || (ev.target === watchEl && ev.propertyName === 'transform')) finish();
+        };
         const finish = () => {
           if (finished) return;
           finished = true;
-          if (cur) { cur.style.transition = ''; cur.style.transform = ''; }
+          if (this._activeFinish === finish) this._activeFinish = null;
+          if (timerId) { clearTimeout(timerId); timerId = 0; }
+          if (watchEl) watchEl.removeEventListener('transitionend', onTrEnd);
+          if (cur) { cur.style.transition = ''; cur.style.transform = ''; cur.style.pointerEvents = ''; }
+          if (n && n.el) n.el.classList.remove('tab-settling');
           if (go && n) {
             this.neighbour = null;
             n.el.style.cssText = '';
@@ -8531,9 +8616,25 @@
           }
           tabAnimating = false;
         };
-        setTimeout(finish, ms + 30);
+        this._activeFinish = finish;
+        if (watchEl) watchEl.addEventListener('transitionend', onTrEnd);
+        timerId = setTimeout(finish, ms + 30);
       }
     };
+
+    let pendingTabSlideTarget = '';
+    let pendingTabSlideFlush = null;
+    const finalizeActiveTabTransition = (e) => {
+      if (pendingTabSlideFlush && (!e || !e.target || !e.target.closest || !e.target.closest('#bottomNavWrapper'))) {
+        pendingTabSlideFlush();
+      }
+      if (Pager._activeFinish) {
+        Pager.finishNow();
+      }
+    };
+    ['pointerdown', 'touchstart'].forEach((evName) => {
+      window.addEventListener(evName, finalizeActiveTabTransition, { passive: true, capture: true });
+    });
 
     /** Renders `tab`'s page so it is ready before it becomes visible. */
     function prepareTab(tab) {
@@ -8582,19 +8683,46 @@
       const normalized = (targetView === 'notifications' || targetView === 'settings')
         ? 'settings'
         : (targetView === 'stats' ? 'stats' : 'dashboard');
-      // A second tap in the frame or two before a slide starts would attach another page mid-setup.
-      if (tabSlidePending && !(anim && anim.settled)) return;
+      if (!(anim && anim.settled)) {
+        if (tabSlidePending) {
+          if (pendingTabSlideTarget === normalized) return;
+          if (pendingTabSlideFlush) pendingTabSlideFlush();
+        }
+        if (Pager._activeFinish) Pager.finishNow();
+      }
       const previous = activeTab;
       // A tap on another tab slides the pages too (a swipe has already slid them).
       if (previous !== normalized && !(anim && anim.settled) && !REDUCED_MOTION && !tabAnimating) {
         const dir = TAB_ORDER.indexOf(normalized) > TAB_ORDER.indexOf(previous) ? 1 : -1;
         if (Pager.attach(normalized, dir)) {
+          const curEl = document.getElementById(TAB_VIEW_IDS[previous]);
+          const attached = Pager.neighbour;
+          Pager.activateIncomingHitTest(curEl, attached);
           // Start the slide a frame later: the next frame lays out and paints the new page (still off
           // to the side), which on a phone can take longer than a frame. Started together, that slow
           // frame swallowed the start of the slide and the page jumped instead of gliding in.
           tabSlidePending = true;
-          requestAnimationFrame(() => requestAnimationFrame(() => {
+          pendingTabSlideTarget = normalized;
+          let cancelledPending = false;
+          pendingTabSlideFlush = () => {
+            if (cancelledPending) return;
+            cancelledPending = true;
             tabSlidePending = false;
+            pendingTabSlideTarget = '';
+            pendingTabSlideFlush = null;
+            if (curEl) curEl.style.pointerEvents = '';
+            if (attached && attached.el) {
+              attached.el.classList.remove('tab-settling');
+              attached.el.style.cssText = '';
+            }
+            Pager.neighbour = null;
+            switchNavigation(normalized, { settled: true, prepared: true, scroll: attached ? attached.scroll : 0 });
+          };
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (cancelledPending) return;
+            tabSlidePending = false;
+            pendingTabSlideTarget = '';
+            pendingTabSlideFlush = null;
             Pager.settle(0, 0, true, (tab, scroll) => switchNavigation(tab, { settled: true, prepared: true, scroll }));
           }));
           return;
@@ -8618,6 +8746,7 @@
         if (views[k]) {
           const off = k !== normalized;
           views[k].classList.toggle('hidden', off);
+          views[k].classList.remove('tab-settling');
           if (!off && views[k].classList.contains('parked')) {
             if (Pager.drawing && Pager.drawing.el === views[k]) Pager.drawing = null;
             views[k].classList.remove('parked'); views[k].__parkToken = (views[k].__parkToken || 0) + 1; views[k].__parked = null;
@@ -8705,6 +8834,7 @@
       el.style.transformOrigin = '';
       el.style.borderRadius = '';
       el.style.opacity = '';
+      el.style.pointerEvents = '';
     }
 
     window.onBackGestureStart = function (swipeEdge) {
@@ -8854,6 +8984,7 @@
         backGestureState.active = false;
         backGestureState.pageId = '';
         const endTx = (edge === 1 ? -1 : 1) * 72;
+        el.style.pointerEvents = 'none';
         el.style.transition = 'transform 165ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease';
         el.style.transform = `translate3d(${endTx}px, 0, 0) scale(0.88)`;
         el.style.opacity = '0';
@@ -10427,6 +10558,8 @@
         const rootEl = document.documentElement;
         const cs = window.getComputedStyle ? window.getComputedStyle(rootEl) : null;
         const tok = (k) => (cs ? String(cs.getPropertyValue(k) || '').trim() : '');
+        const sampleBackBtn = document.getElementById('btnCloseAddModal') || document.getElementById('btnCloseAchievements');
+        const btnCs = (sampleBackBtn && window.getComputedStyle) ? window.getComputedStyle(sampleBackBtn) : null;
         const themePayload = JSON.stringify({
           light: rootEl.getAttribute('data-theme') === 'light',
           amoled: rootEl.getAttribute('data-amoled') === 'true',
@@ -10441,7 +10574,9 @@
           onPrimary: tok('--md-on-primary'),
           primaryContainer: tok('--md-primary-container'),
           tertiary: tok('--md-tertiary'),
-          outline: tok('--md-outline')
+          outline: tok('--md-outline'),
+          backBtnBg: btnCs ? String(btnCs.backgroundColor || '').trim() : '',
+          backBtnBorder: btnCs ? String(btnCs.borderTopColor || '').trim() : ''
         });
         try { window.AndroidBridge.openNytLogin(themePayload); } catch (e) {}
       });

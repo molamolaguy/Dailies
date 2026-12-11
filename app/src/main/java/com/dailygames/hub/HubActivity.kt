@@ -1074,6 +1074,8 @@ class HubActivity : ComponentActivity() {
         if (nytLoginClosing) return
         nytLoginClosing = true
         nytLoginBackCallback.isEnabled = false
+        page.isClickable = false
+        nytLoginWebView?.isEnabled = false
         val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
         page.animate().cancel()
         page.animate()
@@ -1129,26 +1131,47 @@ class HubActivity : ComponentActivity() {
             ?: if (light) Color.rgb(88, 70, 170) else Color.rgb(188, 178, 255)
         val primaryContainerColor = ThemePrefs.parseColor(themeObj?.optString("primaryContainer"))
             ?: savedColors["primaryContainer"]
-        val backBtnBg = when {
-            amoled -> {
-                val base = Color.rgb(11, 11, 16)
-                val tint = primaryContainerColor ?: accentFg
-                val weight = if (primaryContainerColor != null) 0.26f else 0.14f
-                Color.rgb(
-                    (Color.red(base) * (1f - weight) + Color.red(tint) * weight).toInt().coerceIn(0, 255),
-                    (Color.green(base) * (1f - weight) + Color.green(tint) * weight).toInt().coerceIn(0, 255),
-                    (Color.blue(base) * (1f - weight) + Color.blue(tint) * weight).toInt().coerceIn(0, 255)
-                )
+        val backBtnBg = ThemePrefs.parseColor(themeObj?.optString("backBtnBg"))
+            ?.takeIf { Color.alpha(it) > 0 }
+            ?: when {
+                amoled -> {
+                    val base = Color.rgb(11, 11, 16)
+                    val tint = primaryContainerColor ?: accentFg
+                    val weight = if (primaryContainerColor != null) 0.26f else 0.14f
+                    Color.rgb(
+                        (Color.red(base) * (1f - weight) + Color.red(tint) * weight).toInt().coerceIn(0, 255),
+                        (Color.green(base) * (1f - weight) + Color.green(tint) * weight).toInt().coerceIn(0, 255),
+                        (Color.blue(base) * (1f - weight) + Color.blue(tint) * weight).toInt().coerceIn(0, 255)
+                    )
+                }
+                else -> ThemePrefs.parseColor(themeObj?.optString("containerHigh"))
+                    ?: if (light) Color.rgb(236, 230, 242) else Color.rgb(38, 35, 48)
             }
-            else -> ThemePrefs.parseColor(themeObj?.optString("containerHigh"))
-                ?: if (light) Color.rgb(236, 230, 242) else Color.rgb(38, 35, 48)
-        }
         val backBtnIconColor = if (light) Color.rgb(73, 69, 79) else Color.rgb(214, 218, 227)
         val backBtnBorderColor = when {
             amoled && !highContrast -> Color.TRANSPARENT
-            amoled && highContrast -> Color.argb(166, 255, 255, 255)
-            else -> ThemePrefs.parseColor(themeObj?.optString("outline"))
-                ?: if (light) Color.argb(56, 73, 69, 79) else Color.argb(38, 255, 255, 255)
+            amoled && highContrast -> Color.argb(173, 255, 255, 255)
+            else -> {
+                val rawBorder = ThemePrefs.parseColor(themeObj?.optString("backBtnBorder"))
+                    ?: ThemePrefs.parseColor(themeObj?.optString("outline"))
+                if (rawBorder == null) {
+                    if (highContrast) {
+                        if (light) Color.argb(122, 28, 27, 31) else Color.argb(107, 255, 255, 255)
+                    } else {
+                        if (light) Color.argb(41, 73, 69, 79) else Color.argb(38, 255, 255, 255)
+                    }
+                } else if (Color.alpha(rawBorder) == 0) {
+                    Color.TRANSPARENT
+                } else {
+                    val maxAlpha = if (highContrast) 128 else if (light) 56 else 51
+                    Color.argb(
+                        Color.alpha(rawBorder).coerceAtMost(maxAlpha),
+                        Color.red(rawBorder),
+                        Color.green(rawBorder),
+                        Color.blue(rawBorder)
+                    )
+                }
+            }
         }
         val scrollDividerColor = if (amoled) {
             Color.argb(
@@ -1219,7 +1242,33 @@ class HubActivity : ComponentActivity() {
             return false
         }
 
-        val wv = WebView(this).apply {
+        fun canvasBgForUrl(url: String?): Int {
+            val host = url?.toUri()?.host?.lowercase(Locale.US).orEmpty()
+            if (host.isEmpty() || NytGamesSync.isNytLireHost(host)) return pageBg
+            return when {
+                light -> Color.WHITE
+                amoled -> Color.BLACK
+                else -> pageBg
+            }
+        }
+
+        val wvContext = object : android.view.ContextThemeWrapper(
+            this,
+            if (light) R.style.Theme_Dailies_Light else R.style.Theme_Dailies
+        ) {
+            init {
+                val cfg = android.content.res.Configuration(this@HubActivity.resources.configuration)
+                val nightBits = if (light) {
+                    android.content.res.Configuration.UI_MODE_NIGHT_NO
+                } else {
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                }
+                cfg.uiMode = (cfg.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
+                applyOverrideConfiguration(cfg)
+            }
+        }
+
+        val wv = runCatching { WebView(wvContext) }.getOrElse { WebView(this) }.apply {
             setBackgroundColor(pageBg)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -1242,7 +1291,7 @@ class HubActivity : ComponentActivity() {
                     WebViewCompat.addDocumentStartJavaScript(
                         this,
                         themeScript,
-                        setOf("https://myaccount.nytimes.com", "https://*.nytimes.com")
+                        setOf("*")
                     )
                 }
             }
@@ -1287,7 +1336,9 @@ class HubActivity : ComponentActivity() {
                     }
                     if (scheme != "https") return true
                     val host = uri.host?.lowercase(Locale.US).orEmpty()
-                    if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
+                    if ((host == "accounts.google.com" || host.endsWith(".accounts.google.com")) &&
+                        NytGamesSync.isNytLireHost(view?.url?.toUri()?.host)
+                    ) {
                         return true
                     }
                     if (checkCompleted(uri.toString())) return true
@@ -1308,12 +1359,14 @@ class HubActivity : ComponentActivity() {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     progressBar.visibility = View.VISIBLE
+                    view?.setBackgroundColor(canvasBgForUrl(url))
                     if (checkCompleted(url)) return
                     view?.evaluateJavascript(themeScript, null)
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
+                    view?.setBackgroundColor(canvasBgForUrl(url))
                     if (!checkCompleted(url)) {
                         view?.evaluateJavascript(themeScript, null)
                     }
@@ -1321,6 +1374,7 @@ class HubActivity : ComponentActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     progressBar.visibility = View.GONE
+                    view?.setBackgroundColor(canvasBgForUrl(url))
                     view?.evaluateJavascript(themeScript, null)
                     checkCompleted(url)
                 }

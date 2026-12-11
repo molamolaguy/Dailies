@@ -128,9 +128,26 @@ if(!window.__dailiesNytFetchPatched&&typeof window.fetch==='function'){
     }
   }"""
 
+    /**
+     * True when [host] is NYT's first-party Lire authentication UI (`myaccount.nytimes.com` and
+     * `myaccount-*.nytimes.com`), as opposed to NYT's Auth0 B2B Work/School SSO (`sso.nytimes.com`)
+     * or game pages (`www.nytimes.com`).
+     */
+    fun isNytLireHost(host: String?): Boolean {
+        val h = host?.trim()?.lowercase(Locale.US)?.trimEnd('.').orEmpty()
+        return h == "myaccount.nytimes.com" ||
+            (h.startsWith("myaccount") && h.endsWith(".nytimes.com"))
+    }
+
+    /** True when [host] is NYT's Auth0 Work/School Single Sign-On domain (`sso.nytimes.com`). */
+    fun isNytWorkSsoHost(host: String?): Boolean {
+        val h = host?.trim()?.lowercase(Locale.US)?.trimEnd('.').orEmpty()
+        return h == "sso.nytimes.com" || h.endsWith(".sso.nytimes.com")
+    }
+
     const val HIDE_GOOGLE_SSO_JS: String = """(function(){try{
-var h=String(location&&location.hostname||'').toLowerCase();
-if(h.indexOf('nytimes.com')<0)return;
+var h=String(location&&location.hostname||'').toLowerCase().replace(/\.$/,'');
+if(h.indexOf('nytimes.com')<0||h==='sso.nytimes.com'||/\.sso\.nytimes\.com$/.test(h))return;
 var sid='dailies-hide-google-sso';
 var css='[data-testid*="google" i]:not([data-testid^="welcome-back"]),[id*="google-login" i],[id*="google_login" i],[id*="google-sso" i],' +
   'button[aria-label*="Google" i],a[aria-label*="Google" i],a[href*="accounts.google.com"],' +
@@ -1163,9 +1180,106 @@ footer *, [class*="PageFooter"] *, [class*="Footer"] * {
 """.trimIndent()
 
         val jsCssLiteral = JSONObject.quote(css)
+        val extDarkSurfaceLiteral = JSONObject.quote(surface)
+        val extInvAmount = if (amoled) "1" else "0.928"
+        val isLightLiteral = if (light) "true" else "false"
         return """(function(){try{
-var h=String(location&&location.hostname||'').toLowerCase();
-if(h.indexOf('nytimes.com')<0)return;
+var h=String(location&&location.hostname||'').toLowerCase().replace(/\.$/,'');
+if(!h)return;
+var isLire=h==='myaccount.nytimes.com'||/^myaccount[-.].*\.nytimes\.com$/.test(h);
+if(!isLire){
+  var isLight=$isLightLiteral;
+  var darkSurface=$extDarkSurfaceLiteral;
+  var isTop=true;
+  try{isTop=window===window.top;}catch(e){isTop=false;}
+  var extId='dailies-ext-sso-theme';
+  var mediaSel='video,canvas,img:not([id*="logo" i]):not([class*="logo" i]):not([alt*="logo" i]):not([alt*="New York Times" i]):not([src$=".svg" i])';
+  var parseRgba=function(str){
+    var m=/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([0-9.]+))?\s*\)/i.exec(String(str||''));
+    if(!m)return null;
+    return{r:+m[1],g:+m[2],b:+m[3],a:m[4]===undefined?1:+m[4]};
+  };
+  var lumOf=function(c){return 0.2126*c.r+0.7152*c.g+0.0722*c.b;};
+  var setExtCss=function(nextCss){
+    var root=document.head||document.documentElement;
+    if(!root)return;
+    var st=document.getElementById(extId);
+    if(!st){
+      st=document.createElement('style');
+      st.id=extId;
+      st.textContent=nextCss;
+      root.appendChild(st);
+    }else if(st.textContent!==nextCss){
+      st.textContent=nextCss;
+    }
+  };
+  var hasNativeDark=function(){
+    var de=document.documentElement;
+    if(!de)return false;
+    var st=document.getElementById(extId);
+    if(st)st.disabled=true;
+    try{
+      var metas=document.querySelectorAll('meta[name="color-scheme" i]');
+      for(var i=0;i<metas.length;i++){
+        var mc=String(metas[i].getAttribute('content')||'');
+        if(/\bdark\b/i.test(mc))return true;
+      }
+      var rcs=window.getComputedStyle(de);
+      if(/\bdark\b/i.test(String(rcs&&rcs.colorScheme||'')))return true;
+      var rBg=parseRgba(rcs&&rcs.backgroundColor);
+      if(rBg&&rBg.a>0.2&&lumOf(rBg)<110)return true;
+      var body=document.body;
+      if(body){
+        var bcs=window.getComputedStyle(body);
+        if(/\bdark\b/i.test(String(bcs&&bcs.colorScheme||'')))return true;
+        var bBg=parseRgba(bcs&&bcs.backgroundColor);
+        if(bBg&&bBg.a>0.2&&lumOf(bBg)<110)return true;
+        if((!rBg||rBg.a<=0.2)&&(!bBg||bBg.a<=0.2)){
+          var bFg=parseRgba(bcs&&bcs.color);
+          if(bFg&&bFg.a>0.4&&lumOf(bFg)>165)return true;
+        }
+      }
+      return false;
+    }finally{
+      if(st)st.disabled=false;
+    }
+  };
+  var applyExt=function(){
+    if(isLight){
+      if(isTop){
+        setExtCss(':root,html{color-scheme:light;background-color:#FFFFFF;}:where(body){background-color:#FFFFFF;}');
+      }else{
+        var old=document.getElementById(extId);
+        if(old&&old.parentNode)old.parentNode.removeChild(old);
+      }
+      return;
+    }
+    if(!isTop){
+      setExtCss(mediaSel+'{filter:invert(1) hue-rotate(180deg)!important;}');
+      return;
+    }
+    if(hasNativeDark()){
+      setExtCss(':root,html{color-scheme:dark;background-color:'+darkSurface+';}');
+    }else{
+      setExtCss(
+        'html{background-color:#FFFFFF!important;color-scheme:light!important;min-height:100%!important;' +
+        'filter:invert($extInvAmount) hue-rotate(180deg)!important;}' +
+        ':where(body){background-color:#FFFFFF;}' +
+        mediaSel+'{filter:invert(1) hue-rotate(180deg)!important;}'
+      );
+    }
+  };
+  applyExt();
+  if(!window.__dailiesExtSsoBound){
+    window.__dailiesExtSsoBound=true;
+    document.addEventListener('DOMContentLoaded',function(){
+      applyExt();
+      setTimeout(applyExt,250);
+    },{once:true});
+    window.addEventListener('load',applyExt,{once:true});
+  }
+  return;
+}
 var sid='dailies-nyt-menu-theme';
 var css=$jsCssLiteral;
 var applyStyle=function(){
