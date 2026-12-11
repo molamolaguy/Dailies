@@ -289,7 +289,7 @@ test('1.3.0: times, points and counts are scored like with like', () => {
   assert.equal(v('Dove 4,250m').label, '4,250m');
   const kr = v('Krillion #117 🦐\n60\n\n⬛⬛🫧🫧🫧🐟⬛');
   assert.deepEqual([kr.kind, kr.value, kr.label], ['points', 60, '60']); // not the puzzle number
-  assert.equal(v('Strands #200\n🔵🟡'), null);
+  assert.deepEqual([v('Strands #200\n🔵🟡').kind, v('Strands #200\n🔵🟡').n, v('Strands #200\n🔵🟡').label], ['count', 0, '0 hints']);
 
   // Points: higher is better; times: lower is better.
   const pts = [{ outcome: 'Completed', score: 'Krillion #117\n60' }, { outcome: 'Completed', score: 'Krillion #118\n85' },
@@ -1803,5 +1803,82 @@ test('NYT Account Syncing: URL matching, Eastern evening cycle mapping, and exis
   assert.equal(row10.timeMs, 41000);
   assert.equal(row10.streak, 3);
 });
+
+test('1.14.3: Connections mistakes (0-3 completed, 4 failed) and Strands lightbulb hints (fewer is better)', () => {
+  const known = require(path.join(__dirname, '../../main/assets/known-games.js'));
+  assert.equal(known.find('https://www.nytimes.com/games/connections').maxTries, 'Fewest mistakes');
+  assert.equal(known.find('https://www.nytimes.com/athletic/connections-sports-edition').maxTries, 'Fewest mistakes');
+  assert.equal(known.find('https://www.nytimes.com/games/strands').maxTries, 'Fewest hints');
+
+  // Connections: 0, 1, 2, 3 mistakes -> Completed with mistakes count; 4 mistakes -> Failed
+  const conn0 = 'Connections\nPuzzle #912\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪';
+  const conn1 = 'Connections\nPuzzle #913\n🟨🟨🟨🟩\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪';
+  const conn3 = 'Connections\nPuzzle #914\n🟨🟨🟨🟩\n🟦🟦🟪🟦\n🟩🟨🟩🟩\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟦🟦\n🟪🟪🟪🟪';
+  const connFail4 = 'Connections\nPuzzle #915\n🟨🟨🟨🟩\n🟦🟦🟪🟦\n🟩🟨🟩🟩\n🟪🟪🟦🟪';
+  const connFailWithSolved = 'Connections\nPuzzle #916\n🟨🟨🟨🟨\n🟩🟩🟩🟩\n🟦🟦🟪🟦\n🟦🟪🟦🟦\n🟪🟪🟦🟪\n🟦🟦🟪🟪';
+
+  assert.equal(core.isFailedShareResult(conn0), false);
+  assert.equal(core.isFailedShareResult(conn1), false);
+  assert.equal(core.isFailedShareResult(conn3), false);
+  assert.equal(core.isFailedShareResult(connFail4), true);
+  assert.equal(core.isFailedShareResult(connFailWithSolved), true);
+  assert.equal(core.isFailedShareResult('Connections\nPuzzle #917\n4 mistakes'), true);
+  assert.equal(core.isFailedShareResult('Connections #917\nMistakes: 4/4'), true);
+
+  assert.deepEqual(core.parseResultValue(conn0), { kind: 'count', n: 0, unit: 'mistakes', group: 'c:mistakes', rank: 0, label: '0 mistakes' });
+  assert.deepEqual(core.parseResultValue(conn1), { kind: 'count', n: 1, unit: 'mistakes', group: 'c:mistakes', rank: 1, label: '1 mistakes' });
+  assert.deepEqual(core.parseResultValue(conn3), { kind: 'count', n: 3, unit: 'mistakes', group: 'c:mistakes', rank: 3, label: '3 mistakes' });
+  assert.equal(core.parseResultValue(connFail4), null);
+  assert.equal(core.parseResultValue(connFailWithSolved), null);
+  assert.deepEqual(
+    core.parseResultValue('Connections #900\nMistakes: 2/4\n🟨🟨🟨🟨\n🟩🟩🟩🟩'),
+    { kind: 'count', n: 2, unit: 'mistakes', group: 'c:mistakes', rank: 2, label: '2 mistakes' }
+  );
+
+  // Connections: Sports Edition (circle rows)
+  const sports1 = 'Connections: Sports Edition\nPuzzle #80\n🟡🟡🟢🟡\n🟡🟡🟡🟡\n🟢🟢🟢🟢\n🔵🔵🔵🔵\n🟣🟣🟣🟣';
+  const sportsFail = 'Connections: Sports Edition\nPuzzle #81\n🟡🟡🟢🟡\n🟢🔵🟢🟢\n🔵🟣🔵🔵\n🟣🟡🟣🟣';
+  assert.equal(core.isFailedShareResult(sports1), false);
+  assert.deepEqual(core.parseResultValue(sports1), { kind: 'count', n: 1, unit: 'mistakes', group: 'c:mistakes', rank: 1, label: '1 mistakes' });
+  assert.equal(core.isFailedShareResult(sportsFail), true);
+  assert.equal(core.parseResultValue(sportsFail), null);
+
+  // Connections stats, personal bests, new records & learned format (fewer mistakes is better)
+  const connRows = [
+    { date: '2026-12-08', outcome: 'Completed', score: conn3 },
+    { date: '2026-12-09', outcome: 'Failed', score: connFail4 },
+    { date: '2026-12-10', outcome: 'Completed', score: conn1 }
+  ];
+  const connStats = core.scoreStats(connRows);
+  assert.equal(connStats.played, 3);
+  assert.equal(connStats.won, 2);
+  assert.equal(connStats.failed, 1);
+  assert.equal(connStats.max, null);
+  assert.equal(connStats.avgText, '2 mistakes');
+  assert.equal(core.personalBests(connRows, 2).bestScore, '1 mistakes');
+  assert.deepEqual(core.newRecords(connRows, { outcome: 'Completed', score: conn0 }, 2).map((r) => r.value), ['0 mistakes']);
+  assert.deepEqual(core.learnScoreFormat(connRows), { kind: 'count', label: 'Fewest mistakes' });
+
+  // Strands: counts 💡 lightbulbs in grid while ignoring quoted clues (fewer hints is better)
+  const strands0 = 'Strands #281\n“Bright idea 💡 3/4”\n🟡🔵🔵🔵\n🔵🔵🔵';
+  const strands1 = 'Strands #282\n“All aboard!”\n🔵💡🔵🟡\n🔵🔵🔵';
+  const strands3 = 'Strands #283\n“On the move”\n💡🔵💡🔵\n💡🟡🔵🔵';
+  assert.deepEqual(core.parseResultValue(strands0), { kind: 'count', n: 0, unit: 'hints', group: 'c:hints', rank: 0, label: '0 hints' });
+  assert.deepEqual(core.parseResultValue(strands1), { kind: 'count', n: 1, unit: 'hints', group: 'c:hints', rank: 1, label: '1 hints' });
+  assert.deepEqual(core.parseResultValue(strands3), { kind: 'count', n: 3, unit: 'hints', group: 'c:hints', rank: 3, label: '3 hints' });
+
+  const strandsRows = [
+    { date: '2026-12-08', outcome: 'Completed', score: strands3 },
+    { date: '2026-12-09', outcome: 'Completed', score: strands1 }
+  ];
+  assert.equal(core.scoreStats(strandsRows).avgText, '2 hints');
+  assert.equal(core.personalBests(strandsRows, 2).bestScore, '1 hints');
+  assert.deepEqual(core.newRecords(strandsRows, { outcome: 'Completed', score: strands0 }, 2).map((r) => r.value), ['0 hints']);
+  assert.deepEqual(
+    core.learnScoreFormat([...strandsRows, { date: '2026-12-10', outcome: 'Completed', score: strands0 }]),
+    { kind: 'count', label: 'Fewest hints' }
+  );
+});
+
 
 
