@@ -523,7 +523,7 @@ class GameActivity : ComponentActivity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
-        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+        settings.userAgentString = NytGamesSync.cleanWebViewUserAgent(settings.userAgentString)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = object : WebViewClient() {
@@ -850,7 +850,7 @@ class GameActivity : ComponentActivity() {
         child.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         child.settings.allowFileAccess = false
         child.settings.allowContentAccess = false
-        child.settings.userAgentString = child.settings.userAgentString.replace("; wv", "")
+        child.settings.userAgentString = NytGamesSync.cleanWebViewUserAgent(child.settings.userAgentString)
         CookieManager.getInstance().setAcceptThirdPartyCookies(child, true)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {

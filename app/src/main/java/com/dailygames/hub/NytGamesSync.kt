@@ -47,6 +47,8 @@ object NytGamesSync {
 
     const val DAILIES_FONT_PATH_PREFIX = "/__dailies_assets/fonts/"
     private val SAFE_CSS_TOKEN_RE = Regex("^[#a-zA-Z0-9(),.%\\s/_+-]{1,120}$")
+    private val WEBVIEW_TOKEN_RE = Regex(";\\s*wv\\b")
+    private val WEBVIEW_VERSION_RE = Regex("\\s+Version/\\d+\\.\\d+(?=\\s+Chrome/)")
 
     internal fun sanitizeCssToken(raw: String?, fallback: String): String {
         val v = raw?.trim().orEmpty()
@@ -54,15 +56,83 @@ object NytGamesSync {
     }
 
     /**
+     * Strips Android WebView markers (`; wv` and `Version/4.0`) so NYT's `/svc/lire_ui/` endpoints
+     * and anti-abuse protection treat the in-app sign-in WebView as standard mobile Chrome.
+     */
+    fun cleanWebViewUserAgent(rawUa: String?): String {
+        val base = rawUa?.trim().takeUnless { it.isNullOrEmpty() } ?: BROWSER_UA
+        return base
+            .replace(WEBVIEW_TOKEN_RE, "")
+            .replace(WEBVIEW_VERSION_RE, "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    /**
      * Injected into `myaccount.nytimes.com` and `auth.nytimes.com` inside [GameActivity] so the
      * "Continue with Google" SSO button and Google One Tap overlay — which Google blocks inside
      * Android WebViews (`403 disallowed_useragent`) — are hidden silently without gaps.
      */
+    private const val NYT_OTP_FLOW_BRIDGE_JS: String = """
+if(!window.__dailiesNytFetchPatched&&typeof window.fetch==='function'){
+  window.__dailiesNytFetchPatched=true;
+  var origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    try{
+      var u=typeof input==='string'?input:(input&&input.url?String(input.url):'');
+      var isReqCode=u.indexOf('/svc/lire_ui/request-new-code')>=0&&u.indexOf('/register')<0;
+      var isRedeem=u.indexOf('/svc/lire_ui/redeem-otc-code')>=0;
+      if((isReqCode||isRedeem)&&init&&typeof init.body==='string'){
+        var parsed=JSON.parse(init.body);
+        if(parsed&&typeof parsed==='object'&&!parsed.flow_name){
+          var flow=window.__dailiesResolvedOtpFlow||'new-regilite-flow';
+          var copy1=Object.assign({},init,{body:JSON.stringify(Object.assign({},parsed,{flow_name:flow}))});
+          if(isReqCode){
+            return origFetch(input,copy1).then(function(res){
+              if(res&&res.ok){
+                window.__dailiesResolvedOtpFlow=flow;
+                return res;
+              }
+              if(flow==='new-regilite-flow'){
+                var alt='forgot-password-verification-code-flow';
+                var copy2=Object.assign({},init,{body:JSON.stringify(Object.assign({},parsed,{flow_name:alt}))});
+                return origFetch(input,copy2).then(function(res2){
+                  if(res2&&res2.ok)window.__dailiesResolvedOtpFlow=alt;
+                  return res2;
+                });
+              }
+              return res;
+            });
+          }
+          return origFetch(input,copy1);
+        }
+      }
+    }catch(e){}
+    return origFetch(input,init);
+  };
+  document.addEventListener('click',function(ev){
+    try{
+      var t=ev&&ev.target&&ev.target.closest?ev.target.closest('[data-testid="welcome-back-page"] [data-testid="create-password-button"],button.black-button[data-testid="create-password-button"]'):null;
+      if(t)window.__dailiesPendingWelcomeOtp=Date.now();
+    }catch(e){}
+  },true);
+}"""
+
+    private const val NYT_OTP_SWEEP_JS: String = """
+  if(window.__dailiesPendingWelcomeOtp&&(Date.now()-window.__dailiesPendingWelcomeOtp)<15000){
+    var vForm=document.querySelector('[data-testid="enter-email-verification-form"]');
+    var rBtn=vForm&&vForm.querySelector('[data-testid="re-enter-email-address-link"]');
+    if(vForm&&rBtn&&!rBtn.disabled&&!rBtn.classList.contains('disabled')){
+      window.__dailiesPendingWelcomeOtp=0;
+      setTimeout(function(){try{rBtn.click();}catch(e){}},60);
+    }
+  }"""
+
     const val HIDE_GOOGLE_SSO_JS: String = """(function(){try{
 var h=String(location&&location.hostname||'').toLowerCase();
 if(h.indexOf('nytimes.com')<0)return;
 var sid='dailies-hide-google-sso';
-var css='[data-testid*="google" i],[id*="google-login" i],[id*="google_login" i],[id*="google-sso" i],' +
+var css='[data-testid*="google" i]:not([data-testid^="welcome-back"]),[id*="google-login" i],[id*="google_login" i],[id*="google-sso" i],' +
   'button[aria-label*="Google" i],a[aria-label*="Google" i],a[href*="accounts.google.com"],' +
   'iframe[src*="accounts.google.com"],#credential_picker_container,#credential_picker_iframe,' +
   '[class*="g_id_signin"]{display:none!important;}';
@@ -74,7 +144,7 @@ var addStyle=function(){
   st.id=sid;
   st.textContent=css;
   root.appendChild(st);
-};
+};$NYT_OTP_FLOW_BRIDGE_JS
 var sweep=function(){
   addStyle();
   if(!document.body)return;
@@ -90,7 +160,7 @@ var sweep=function(){
         p.style.setProperty('display','none','important');
       }
     }
-  }
+  }$NYT_OTP_SWEEP_JS
 };
 addStyle();
 sweep();
@@ -232,6 +302,10 @@ if(!window.__dailiesGoogleSweepObs){
             else -> onPrimary
         }
         val errorFg = if (light) "#B3261E" else "#FDA4AF"
+        val errorBg = if (light) "rgba(179, 38, 30, 0.08)" else "rgba(244, 63, 94, 0.14)"
+        val errorBorder = if (light) "rgba(179, 38, 30, 0.28)" else "rgba(251, 113, 133, 0.34)"
+        val successBg = if (light) "rgba(22, 101, 52, 0.08)" else "rgba(16, 185, 129, 0.14)"
+        val successBorder = if (light) "rgba(22, 101, 52, 0.26)" else "rgba(52, 211, 153, 0.34)"
         val scheme = if (light) "light" else "dark"
 
         val css = """
@@ -271,17 +345,24 @@ html, body, #myAccountAuth, #myaccount-auth, #app, main, .full-page {
   letter-spacing: normal !important;
   -webkit-tap-highlight-color: transparent !important;
 }
+[class*="NoWrap"],
+[class*="Nobr"],
+[class*="noWrap"] {
+  white-space: normal !important;
+}
 header, [role="banner"], [data-testid="masthead"], [class*="PageHeader"], [class*="Masthead"] {
   display: none !important;
 }
-[data-testid*="google" i], [id*="google-login" i], [id*="google_login" i], [id*="google-sso" i],
+[data-testid*="google" i]:not([data-testid^="welcome-back"]),
+[id*="google-login" i], [id*="google_login" i], [id*="google-sso" i],
 #js-google-oauth-login, button[aria-label*="Google" i], a[aria-label*="Google" i],
 a[href*="accounts.google.com"], iframe[src*="accounts.google.com"],
 #credential_picker_container, #credential_picker_iframe, [class*="g_id_signin"] {
   display: none !important;
 }
 #myAccountAuth > div,
-[class*="Container"]:not([class*="Button"]) {
+.edabiy60,
+[class$="-Container"] {
   flex: 0 0 auto !important;
   height: auto !important;
   min-height: 0 !important;
@@ -304,27 +385,37 @@ a[href*="accounts.google.com"], iframe[src*="accounts.google.com"],
   border: $borderPx solid $cardBorder !important;
   border-radius: 24px !important;
   box-shadow: none !important;
+  overflow-x: hidden !important;
 }
 [data-testid="main-page-body"] form,
 [data-testid="main-page-body"] fieldset,
-[data-testid="main-page-body"] div:not([class*="FieldBox"]) {
+[data-testid="main-page-body"] div:where(:not([class*="FieldBox"], [class*="ErrorContainer"], [data-testid="unified-error"], [data-testid="api-error"], [data-testid="top-level-error"], [class*="emailContainer"], [class*="Banner"])) {
   background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;
   height: auto !important;
   min-height: 0 !important;
 }
-[class*="FormBox"], [class*="StyledForm"] {
+[class*="FormBox"],
+[class*="StyledForm"],
+[data-testid="welcome-back-page"],
+[class*="containerStyle"] {
   background: transparent !important;
   background-color: transparent !important;
   height: auto !important;
   min-height: 0 !important;
   max-width: none !important;
+  width: 100% !important;
   flex: 0 0 auto !important;
   padding: 0 !important;
   margin: 0 !important;
 }
-h1, h2, h3 {
+h1, h2,
+[data-testid="email-verification-headline"],
+[data-testid="create-password-headline"],
+[data-testid="create-password-title"],
+[data-testid="account-ready-headline"],
+[data-testid="locked-account-heading"] {
   font-size: 18px !important;
   font-weight: 750 !important;
   line-height: 1.32 !important;
@@ -333,22 +424,107 @@ h1, h2, h3 {
   text-align: left !important;
   margin: 0 0 8px 0 !important;
   padding: 0 !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
 }
-p, [class*="Subheader"], [class*="Description"], [class*="Subtitle"], [class*="HelperText"] {
+h3,
+p,
+[class*="RegiliteBody"],
+[class*="LoginSubheader"],
+[class*="Subheader"],
+[class*="Subhead"],
+[class*="Description"],
+[class*="Subtitle"],
+[class*="HelperText"],
+[data-testid="welcome-back-subheading"],
+[data-testid="create-password-text"],
+[data-testid="create-password-contact-us"],
+[data-testid="email-verification-body"],
+[data-testid="email-verification-subheading"],
+[data-testid="create-password-explanation"],
+[data-testid="account-ready-explanation"] {
+  color: $textMuted !important;
+  font-size: 13px !important;
+  font-weight: 450 !important;
+  line-height: 1.5 !important;
+  text-align: left !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  margin: 0 !important;
+}
+button + p,
+[class*="buttonWrapper"] + p,
+[data-testid^="switch-to-"] + p {
+  margin-top: 14px !important;
+}
+[data-testid="welcome-back-subheading"],
+[data-testid="email-verification-body"],
+[data-testid="email-verification-subheading"],
+[data-testid="create-password-explanation"],
+[data-testid="account-ready-explanation"] {
+  padding-top: 4px !important;
+  padding-bottom: 8px !important;
+}
+[data-testid="create-password-text"],
+[data-testid="create-password-contact-us"] {
+  padding-top: 14px !important;
+}
+h3 #email,
+h3 strong,
+h3 b,
+p #email,
+p strong,
+p b,
+[data-testid="verify-email-address"] {
+  color: $textPrimary !important;
+  font-weight: 650 !important;
+  overflow-wrap: anywhere !important;
+}
+[class*="emailContainer"],
+[data-testid="main-page-body"] [class*="emailContainer"],
+[class*="Banner"],
+[data-testid="main-page-body"] [class*="Banner"] {
+  background: $inputBg !important;
+  background-color: $inputBg !important;
+  border: 1px solid $inputBorder !important;
+  border-radius: 16px !important;
+  padding: 14px !important;
+  margin: 12px 0 !important;
+  width: 100% !important;
+}
+[class*="checkInboxHeading"] {
+  color: $textPrimary !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+}
+[class*="emailMessage"] {
   color: $textMuted !important;
   font-size: 12.5px !important;
   line-height: 1.48 !important;
+}
+[aria-label="Email icon"] path {
+  fill: $linkColor !important;
 }
 [class*="FieldHolder"] {
   padding-top: 12px !important;
   border: 0 !important;
 }
-label:not([aria-hidden="true"]) {
+label:not([aria-hidden="true"]),
+[class*="VerificationLabel"] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
   color: $labelColor !important;
   font-size: 12.5px !important;
   font-weight: 650 !important;
   line-height: 1.35 !important;
-  margin-bottom: 6px !important;
+  margin: 0 0 6px 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
 }
 fieldset[type="hidden"],
 [class*="FieldBox"]:has(> input[type="hidden"]),
@@ -427,6 +603,38 @@ input:not([class*="InputBox"]):not([type="hidden"]):not([type="checkbox"]):not([
   border-color: $linkColor !important;
   box-shadow: 0 0 0 1px $linkColor !important;
 }
+[class*="VerificationInputsContainer"],
+[data-testid="email-verification-inputs"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  align-items: stretch !important;
+  margin-top: 8px !important;
+}
+[class*="VerificationInputs"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+input[data-testid^="verification-"],
+input[name="verificationCode"],
+input[class*="VerificationInput"],
+input[class*="VerificationCodeInput"] {
+  width: 100% !important;
+  height: 48px !important;
+  min-height: 48px !important;
+  border-radius: 16px !important;
+  text-align: center !important;
+  font-size: 19px !important;
+  font-weight: 750 !important;
+  letter-spacing: 0.24em !important;
+  padding: 0 12px !important;
+}
+[data-testid="email-verification-inputs"]:has([class*="ErrorContainer"]) input[data-testid^="verification-"],
+form:has([data-testid="unified-error"]:not(:empty):not([class*="-hidden"])) input[data-testid="verification-code"],
+input[data-testid="verification-code"][aria-invalid="true"] {
+  border-color: $errorFg !important;
+}
 input[type="checkbox"] {
   accent-color: $primary !important;
   color-scheme: $scheme !important;
@@ -460,6 +668,7 @@ input[maxlength="1"]:not([class*="HiddenInput"]) {
   text-align: center !important;
   font-size: 18px !important;
   font-weight: 750 !important;
+  letter-spacing: normal !important;
 }
 [class*="WidgetButton"],
 button[data-testid="edit-email"],
@@ -485,14 +694,80 @@ button[data-testid*="toggle" i] {
 [class*="WidgetButton"] * {
   color: $linkColor !important;
 }
+.black-button,
+button.black-button,
+a.black-button,
+button.black-button[data-testid="create-password-button"],
+button[data-testid="re-enter-email-address-link"],
+a[data-testid="re-enter-email-address-link"],
+[class*="resendLink"],
+[class*="resendMessageText"] a {
+  display: inline !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: $linkColor !important;
+  font-size: inherit !important;
+  font-weight: 700 !important;
+  line-height: inherit !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px !important;
+  vertical-align: baseline !important;
+}
+.black-button.disabled,
+.black-button:disabled,
+[class*="disabledSpan"] {
+  color: $textMuted !important;
+  opacity: 0.72 !important;
+  text-decoration: none !important;
+  font-weight: 500 !important;
+}
+button[class*="backButton"],
+[class*="moreLoginOptions"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 32px !important;
+  padding: 4px 0 !important;
+  margin: 0 0 10px 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: $linkColor !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+button[class*="backButton"] *,
+[class*="moreLoginOptions"] * {
+  color: $linkColor !important;
+  text-decoration: none !important;
+}
+button[class*="backButton"] svg path,
+[class*="moreLoginOptions"] svg path {
+  fill: $linkColor !important;
+}
 [class*="buttonWrapper"] {
   padding-top: 16px !important;
+  width: 100% !important;
 }
 button[type="submit"],
 button[class*="primaryButton"],
 button[data-testid*="submit"],
 button[data-testid="register-button"],
-button[data-testid="login-button"] {
+button[data-testid="login-button"],
+button[data-testid="continue-button"],
+button[data-testid="resend-email"],
+button[data-testid="account-ready-button"] {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -507,6 +782,7 @@ button[data-testid="login-button"] {
   padding: 0 20px !important;
   font-size: 14px !important;
   font-weight: 750 !important;
+  text-decoration: none !important;
   box-shadow: none !important;
   transition: transform 140ms ease, border-radius 140ms ease, filter 140ms ease !important;
 }
@@ -514,8 +790,16 @@ button[type="submit"] *,
 button[class*="primaryButton"] *,
 button[data-testid*="submit"] *,
 button[data-testid="register-button"] *,
-button[data-testid="login-button"] * {
+button[data-testid="login-button"] *,
+button[data-testid="continue-button"] *,
+button[data-testid="resend-email"] *,
+button[data-testid="account-ready-button"] * {
   color: $primaryBtnText !important;
+  text-decoration: none !important;
+}
+button[type="submit"] svg path,
+button[class*="primaryButton"] svg path {
+  fill: $primaryBtnText !important;
 }
 button[type="submit"]:active,
 button[class*="primaryButton"]:active,
@@ -531,6 +815,7 @@ button[data-testid*="submit"]:active {
 }
 [data-testid$="-sso-button"],
 [data-testid="b2b-sso"],
+[data-testid^="switch-to-"],
 [class*="ButtonContainer"] button,
 button[class*="secondaryButton"],
 button[class*="SecondaryButton"],
@@ -552,6 +837,7 @@ button.css-1g8ewsb-Button {
   padding: 0 18px !important;
   font-size: 13.5px !important;
   font-weight: 650 !important;
+  text-decoration: none !important;
   box-shadow: none !important;
   transition: transform 140ms ease, border-radius 140ms ease !important;
 }
@@ -560,12 +846,14 @@ button[class*="MagicLink"] {
 }
 [data-testid$="-sso-button"] *,
 [data-testid="b2b-sso"] *,
+[data-testid^="switch-to-"] *,
 [class*="ButtonContainer"] button *,
 button[class*="secondaryButton"] *,
 button[class*="SecondaryButton"] *,
 button[class*="MagicLink"] *,
 button.css-1g8ewsb-Button * {
   color: $textPrimary !important;
+  text-decoration: none !important;
   position: static !important;
   margin-top: 0 !important;
 }
@@ -580,6 +868,7 @@ button.css-1g8ewsb-Button * {
 }
 [data-testid$="-sso-button"]:active,
 [data-testid="b2b-sso"]:active,
+[data-testid^="switch-to-"]:active,
 [class*="ButtonContainer"] button:active,
 button[class*="secondaryButton"]:active,
 button[class*="MagicLink"]:active {
@@ -607,10 +896,18 @@ a {
 [class*="ConsentChildren"],
 [class*="ConsentChildren"] *,
 [class*="CheckBox"] label,
-[class*="Consent"] label {
+[class*="Consent"] label,
+#email-verification-help-container,
+#email-verification-help-container * {
   color: $textMuted !important;
   font-size: 11.5px !important;
   line-height: 1.5 !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+#email-verification-help-container a {
+  color: $linkColor !important;
+  font-weight: 650 !important;
 }
 .legal-disclaimer,
 .legal-disclaimer p,
@@ -627,6 +924,27 @@ a {
 [class*="collapseSsoLegal"] {
   margin-top: 18px !important;
 }
+[class*="resendMessageContainer"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  align-items: stretch !important;
+  padding-top: 12px !important;
+}
+[class*="resendMessageText"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 14px 0 0 0 !important;
+  padding: 0 !important;
+  color: $textMuted !important;
+  font-size: 12.5px !important;
+  font-weight: 450 !important;
+  line-height: 1.48 !important;
+  text-align: center !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
 hr, [class*="Divider"], [class*="Separator"] {
   border-color: $cardBorder !important;
   color: $textMuted !important;
@@ -636,21 +954,27 @@ hr, [class*="Divider"], [class*="Separator"] {
   color: $textMuted !important;
   font-size: 11.5px !important;
 }
+img[class*="errorImage"],
+[class*="ErrorIconContainer"] img,
+[data-testid="error-icon"] {
+  ${if (!light) "filter: brightness(1.35) saturate(1.1) !important;" else ""}
+}
 img[class*="errorImage"] {
   margin-top: 7px !important;
-  ${if (!light) "filter: brightness(1.35) saturate(1.1) !important;" else ""}
 }
 [data-testid="error-message"] {
   background: transparent !important;
   color: $errorFg !important;
   font-size: 12px !important;
   font-weight: 600 !important;
-  line-height: 1.4 !important;
+  line-height: 1.42 !important;
   margin-top: 6px !important;
   padding-top: 0 !important;
   padding-right: 0 !important;
   padding-bottom: 0 !important;
   border: 0 !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
 }
 img[class*="errorImage"] + [data-testid="error-message"] {
   padding-left: 22px !important;
@@ -660,18 +984,150 @@ img[class*="errorImage"] + [data-testid="error-message"] {
   color: $errorFg !important;
   font-size: 12px !important;
   font-weight: 600 !important;
-  line-height: 1.4 !important;
+  line-height: 1.42 !important;
   padding: 0 !important;
   border: 0 !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
 }
-[data-testid="api-error"]:not(:empty) {
+[class*="ErrorContainer"],
+[data-testid="main-page-body"] [class*="ErrorContainer"] {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  margin: 10px 0 6px 0 !important;
+  padding: 10px 12px !important;
+  background: $errorBg !important;
+  background-color: $errorBg !important;
+  border: 1px solid $errorBorder !important;
+  border-radius: 14px !important;
+}
+[class*="ErrorIconContainer"] {
+  flex: 0 0 auto !important;
+  padding-top: 1px !important;
+  margin: 0 !important;
+}
+[class*="ErrorMessage"] {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
   color: $errorFg !important;
   font-size: 12.5px !important;
   font-weight: 600 !important;
-  margin-top: 8px !important;
+  line-height: 1.44 !important;
+  text-align: left !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
 }
-[data-testid="api-error"] span:not(:empty) {
+[data-testid="unified-error"]:empty,
+[data-testid="unified-error"][class*="-hidden"],
+[data-testid="api-error"]:empty,
+[data-testid="api-error"][class*="-hidden"],
+[data-testid="top-level-error"]:empty,
+[data-testid="top-level-error"][class*="-hidden"] {
+  display: none !important;
+}
+[data-testid="unified-error"]:not(:empty):not([class*="-hidden"]),
+[data-testid="main-page-body"] [data-testid="unified-error"]:not(:empty):not([class*="-hidden"]),
+[data-testid="api-error"]:not(:empty):not([class*="-hidden"]),
+[data-testid="main-page-body"] [data-testid="api-error"]:not(:empty):not([class*="-hidden"]),
+[data-testid="top-level-error"]:not(:empty):not([class*="-hidden"]),
+[data-testid="main-page-body"] [data-testid="top-level-error"]:not(:empty):not([class*="-hidden"]) {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+  background: $errorBg !important;
+  background-color: $errorBg !important;
+  background-image: none !important;
+  border: 1px solid $errorBorder !important;
+  border-radius: 14px !important;
+  padding: 10px 12px !important;
+  margin: 10px 0 6px 0 !important;
   color: $errorFg !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.44 !important;
+  text-align: left !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+[data-testid="unified-error"] *,
+[data-testid="api-error"] *,
+[data-testid="top-level-error"] * {
+  color: $errorFg !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.44 !important;
+  max-height: none !important;
+  white-space: normal !important;
+  overflow-wrap: break-word !important;
+}
+[data-testid="unified-error"] a,
+[data-testid="api-error"] a,
+[data-testid="top-level-error"] a,
+[data-testid="unified-error"] a strong,
+[data-testid="api-error"] a strong,
+[data-testid="top-level-error"] a strong {
+  color: $textPrimary !important;
+  text-decoration: underline !important;
+  text-underline-offset: 2px !important;
+  white-space: normal !important;
+}
+[class*="ErrorModalBackdrop"],
+[class*="SuccessModalBackdrop"] {
+  position: fixed !important;
+  bottom: 24px !important;
+  left: 16px !important;
+  right: 16px !important;
+  width: auto !important;
+  max-width: 428px !important;
+  margin: 0 auto !important;
+  background: $secondaryBg !important;
+  background-color: $secondaryBg !important;
+  border: $borderPx solid $errorBorder !important;
+  border-radius: 18px !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55) !important;
+  z-index: 9999 !important;
+}
+[class*="SuccessModalBackdrop"] {
+  border-color: $successBorder !important;
+  background: ${if (amoled) "color-mix(in srgb, #064E3B 26%, #0B0B10)" else secondaryBg} !important;
+}
+[class*="ModalBody"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  width: 100% !important;
+  padding: 12px 14px !important;
+}
+[class*="ModalText"],
+[class*="ModalText"] * {
+  color: $textPrimary !important;
+  font-size: 12.5px !important;
+  line-height: 1.42 !important;
+  margin: 0 !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
+[data-testid="close-icon"] {
+  flex: 0 0 auto !important;
+  ${if (!light) "filter: invert(1) opacity(0.82) !important;" else "opacity: 0.72 !important;"}
 }
 footer, [class*="PageFooter"], [class*="Footer"] {
   background: transparent !important;
@@ -724,7 +1180,7 @@ var applyStyle=function(){
   }else if(st.textContent!==css){
     st.textContent=css;
   }
-};
+};$NYT_OTP_FLOW_BRIDGE_JS
 var sweep=function(){
   applyStyle();
   if(!document.body)return;
@@ -740,7 +1196,7 @@ var sweep=function(){
         p.style.setProperty('display','none','important');
       }
     }
-  }
+  }$NYT_OTP_SWEEP_JS
 };
 applyStyle();
 sweep();

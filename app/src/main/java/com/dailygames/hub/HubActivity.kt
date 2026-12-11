@@ -1208,6 +1208,7 @@ class HubActivity : ComponentActivity() {
             val landedOnNyt = host == "www.nytimes.com" || host == "nytimes.com"
             if (token != initialToken || landedOnNyt) {
                 completed = true
+                runCatching { CookieManager.getInstance().flush() }
                 NytGamesSync.markSignedIn(applicationContext)
                 closeNytLoginPage(animated = true, notifyJs = false)
                 val st = NytGamesSync.statusJson(applicationContext)
@@ -1233,7 +1234,7 @@ class HubActivity : ComponentActivity() {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.userAgentString = settings.userAgentString.replace("; wv", "")
+            settings.userAgentString = NytGamesSync.cleanWebViewUserAgent(settings.userAgentString)
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -1281,14 +1282,27 @@ class HubActivity : ComponentActivity() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
                     val scheme = uri.scheme?.lowercase(Locale.US)
-                    if (scheme == "about" || scheme == "javascript") return false
+                    if (scheme == "about" || scheme == "javascript" || scheme == "blob" || scheme == "data") {
+                        return false
+                    }
                     if (scheme != "https") return true
                     val host = uri.host?.lowercase(Locale.US).orEmpty()
                     if (host == "accounts.google.com" || host.endsWith(".accounts.google.com")) {
                         return true
                     }
                     if (checkCompleted(uri.toString())) return true
-                    if (!SafeHttp.isAllowedForScrape(uri.toString())) return true
+                    if (!SafeHttp.isAllowedWebNavigationHost(host)) return true
+                    val path = uri.path?.lowercase(Locale.US).orEmpty()
+                    val isExternalHelpOrLegal = host == "help.nytimes.com" ||
+                        ((host == "www.nytimes.com" || host == "nytimes.com") &&
+                            (path.startsWith("/privacy") ||
+                                path.startsWith("/content/help") ||
+                                path.startsWith("/help") ||
+                                path.startsWith("/membercenter")))
+                    if (isExternalHelpOrLegal && request.isForMainFrame && request.hasGesture()) {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        return true
+                    }
                     return false
                 }
 
@@ -1296,6 +1310,13 @@ class HubActivity : ComponentActivity() {
                     progressBar.visibility = View.VISIBLE
                     if (checkCompleted(url)) return
                     view?.evaluateJavascript(themeScript, null)
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (!checkCompleted(url)) {
+                        view?.evaluateJavascript(themeScript, null)
+                    }
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
