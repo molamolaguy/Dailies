@@ -361,6 +361,38 @@ class NytGamesSyncTest {
         )
         assertFalse(untrusted.contains("red;"))
         assertTrue(untrusted.contains("#FEF7FF"))
+
+        // Sub-menu, OTP error container, toast portal, and flow_name auto-repair assertions
+        assertTrue(amoledRuby.contains(".black-button"))
+        assertTrue(amoledRuby.contains("[data-testid=\\\"welcome-back-subheading\\\"]"))
+        assertTrue(amoledRuby.contains("[class*=\\\"ErrorContainer\\\"]"))
+        assertTrue(amoledRuby.contains("[data-testid=\\\"unified-error\\\"]"))
+        assertTrue(amoledRuby.contains("[class*=\\\"ErrorModalBackdrop\\\"]"))
+        assertTrue(amoledRuby.contains("[class*=\\\"NoWrap\\\"]"))
+        assertTrue(amoledRuby.contains("new-regilite-flow"))
+        assertTrue(amoledRuby.contains("forgot-password-verification-code-flow"))
+    }
+
+    @Test
+    fun cleanWebViewUserAgent_stripsWvAndVersionMarkersWhilePreservingChromeUa() {
+        val rawWvUa =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UQ1A.240205.004; wv) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36"
+        val cleaned = NytGamesSync.cleanWebViewUserAgent(rawWvUa)
+        assertFalse(cleaned.contains("; wv"))
+        assertFalse(cleaned.contains("Version/4.0"))
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UQ1A.240205.004) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.135 Mobile Safari/537.36",
+            cleaned
+        )
+
+        val plainChromeUa =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        assertEquals(plainChromeUa, NytGamesSync.cleanWebViewUserAgent(plainChromeUa))
+        assertTrue(NytGamesSync.cleanWebViewUserAgent(null).contains("Chrome/"))
+        assertTrue(NytGamesSync.cleanWebViewUserAgent("   ").contains("Chrome/"))
     }
 }
+
 
