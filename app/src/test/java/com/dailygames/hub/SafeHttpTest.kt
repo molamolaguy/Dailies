@@ -166,5 +166,50 @@ class SafeHttpTest {
             dest.stop(0)
         }
     }
+
+    @Test
+    fun webNavigationHostCheckIsZeroDnsAndRefusesLocalAndPrivateLiterals() {
+        val prevPrivate = SafeHttp.allowPrivateHostsForTests
+        SafeHttp.allowPrivateHostsForTests = false
+        try {
+            listOf(
+                "myaccount.nytimes.com",
+                "www.nytimes.com",
+                "geo.captcha-delivery.com",
+                "appleid.apple.com",
+                "8.8.8.8",
+                "1.1.1.1"
+            ).forEach {
+                assertTrue(it, SafeHttp.isAllowedWebNavigationHost(it))
+            }
+            listOf(
+                null,
+                "",
+                "localhost",
+                "localhost.",
+                "intranet",
+                "printer.local",
+                "box.corp",
+                "router.lan",
+                "127.0.0.1",
+                "10.0.0.1",
+                "172.16.5.4",
+                "192.168.1.1",
+                "169.254.169.254",
+                "100.64.0.1",
+                "0177.0.0.1",
+                "0x7f.0.0.1",
+                "127.1",
+                "[::1]",
+                "::1",
+                "[2606:4700:4700::1111]"
+            ).forEach {
+                assertFalse(it ?: "<null>", SafeHttp.isAllowedWebNavigationHost(it))
+            }
+        } finally {
+            SafeHttp.allowPrivateHostsForTests = prevPrivate
+        }
+    }
 }
+
 

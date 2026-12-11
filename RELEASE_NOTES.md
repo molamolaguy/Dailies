@@ -1,3 +1,17 @@
+# Dailies 1.14.2
+
+Fixed **New York Times Games** email verification codes not being delivered through the in-app sign-in flow (including Google-linked accounts switching to a password), and styled every NYT sign-in sub-menu, one-time verification screen, status toast, and wrong-code error banner to match your active Dailies theme and **Google Sans Flex** typography with clean multi-line wrapping. It installs over 1.14.1 and keeps everything, every setting included. If you're on 1.14.1, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **NYT verification code delivery fix.** Replaced a DNS-resolving host check inside the NYT Sign-In `WebView` navigation handler with a zero-DNS UI-thread-safe check (`SafeHttp.isAllowedWebNavigationHost`) so security/verification frames are never blocked on Android's main thread, stripped Android `WebView` `Version/4.0` User-Agent markers alongside `; wv`, and added an automatic one-time-code bridge for NYT's `Welcome back` → `create a password` flow (which previously navigated to email verification without requesting a code or supplying `flow_name`).
+- **NYT Sign-In sub-menus & verification error formatting.** Fixed typography hierarchy, inline `.black-button` action links (`create a password`, `request a new one`), and padding across **Welcome back** (Google-linked accounts), **Verify your email address**, **Log in with code**, **Set a new password**, and **Check your email** sub-views; restyled wrong-code inline alerts (`ErrorContainer` / `unified-error`) and floating status toasts (`ErrorModalBackdrop` / `SuccessModalBackdrop`) with Dailies' theme palette, **Google Sans Flex** font, and full-width multi-line wrapping instead of clipped `21px` containers or `nowrap` overflow.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.14.1
 
 Polished the in-app **New York Times Games Sign-In** page across **Pure Black (AMOLED)**, **Star Ruby**, **Champagne Gold**, **Dark**, and **Light** themes so every form surface, rounded input box, validation message, and SSO button renders cleanly with zero white boxes or clipped borders. It installs over 1.14.0 and keeps everything, every setting included. If you're on 1.14.0, you can install it from **Settings → About → Check now**.
