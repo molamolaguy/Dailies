@@ -1,3 +1,16 @@
+# Dailies 1.14.1
+
+Polished the in-app **New York Times Games Sign-In** page across **Pure Black (AMOLED)**, **Star Ruby**, **Champagne Gold**, **Dark**, and **Light** themes so every form surface, rounded input box, validation message, and SSO button renders cleanly with zero white boxes or clipped borders. It installs over 1.14.0 and keeps everything, every setting included. If you're on 1.14.0, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **NYT Games Sign-In AMOLED & Star Ruby visual fix.** Cleared NYT's inner white form containers (`FormBox` / `StyledForm`), applied `border-box` card sizing so the `24px` rounded sign-in card sits cleanly inset above the page footer instead of stretching across the bottom of the screen, styled NYT's `FieldBox` wrappers directly as `16px` rounded theme-tinted obsidian inputs (eliminating outer `3px` corner artifacts, hidden honeypot input bars, and boxy alert pills while keeping Step 2 `Edit` / `Show` controls sharp), restored high-contrast text and Apple icon fills inside **Continue with Apple**, **Continue with work or school single sign-on**, and **Log in without password** buttons, themed registration consent checkboxes and labels, disabled WebView algorithmic darkening interference, and hardened `DOCUMENT_START_SCRIPT` injection so styles apply before first paint across every step.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.14.0
 
 **New York Times Games Account Syncing** in a new **Settings → Account Syncing** section — sign in directly to your NYT account on a full-screen themed sign-in page with Android predictive back, pick which NYT games to sync, add them straight to your **Daily Hub**, auto-sync new solves on app open and right before streak reminders, and backfill your historical NYT solves and share grids. It installs over 1.13.2 and keeps everything, every setting included. If you're on 1.13.2, you can install it from **Settings → About → Check now**.

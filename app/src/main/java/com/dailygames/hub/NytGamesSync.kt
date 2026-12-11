@@ -96,9 +96,13 @@ addStyle();
 sweep();
 if(!window.__dailiesGoogleSweepObs){
   window.__dailiesGoogleSweepObs=true;
-  var obs=new MutationObserver(function(){sweep();});
-  obs.observe(document.documentElement,{childList:true,subtree:true});
   document.addEventListener('DOMContentLoaded',sweep,{once:true});
+  window.addEventListener('load',sweep,{once:true});
+  var target=document.documentElement||document;
+  if(target){
+    var obs=new MutationObserver(function(){sweep();});
+    obs.observe(target,{childList:true,subtree:true});
+  }
 }
 }catch(e){}})();"""
 
@@ -114,38 +118,40 @@ if(!window.__dailiesGoogleSweepObs){
         }.getOrNull()
         val light = obj?.optBoolean("light", false) ?: false
         val amoled = !light && (obj?.optBoolean("amoled", false) ?: false)
+        val highContrast = obj?.optBoolean("highContrast", false) ?: false
         val gold = obj?.optBoolean("gold", false) ?: false
         val ruby = obj?.optBoolean("ruby", false) ?: false
 
-        val surface = if (amoled) {
-            "#000000"
-        } else {
-            sanitizeCssToken(obj?.optString("surface"), if (light) "#FEF7FF" else "#121118")
-        }
-        val cardBg = if (amoled) {
-            "#000000"
-        } else {
-            sanitizeCssToken(obj?.optString("container"), if (light) "#F5EFFA" else "#1D1B24")
-        }
-        val inputBg = if (amoled) {
-            "#08080C"
-        } else {
-            sanitizeCssToken(obj?.optString("containerLow"), if (light) "#FFFFFF" else "#17151F")
-        }
-        val secondaryBg = if (amoled) {
-            "#0C0C12"
-        } else {
-            sanitizeCssToken(obj?.optString("containerHigh"), if (light) "#ECE6F2" else "#262330")
-        }
         val primary = sanitizeCssToken(
             obj?.optString("primary"),
             when {
-                ruby && light -> "#B80B2C"
-                ruby -> "#FF6B88"
+                ruby && light -> "#B00B2B"
+                ruby -> "#E01A41"
                 gold && light -> "#8A6616"
-                gold -> "#E5C165"
+                gold -> "#DFB858"
                 light -> "#5846AA"
                 else -> "#BCB2FF"
+            }
+        )
+        val primaryContainer = sanitizeCssToken(
+            obj?.optString("primaryContainer"),
+            when {
+                ruby && light -> "#FFDCE3"
+                ruby -> "#420B18"
+                gold && light -> "#F8E7B9"
+                gold -> "#3D2E0A"
+                light -> "#E6DEFF"
+                else -> "#3F2E88"
+            }
+        )
+        val linkColor = sanitizeCssToken(
+            obj?.optString("tertiary")?.takeIf { ruby || gold },
+            when {
+                ruby && light -> "#B00B2B"
+                ruby -> "#FF758F"
+                gold && light -> "#8A6616"
+                gold -> "#F0D58C"
+                else -> primary
             }
         )
         val onPrimary = sanitizeCssToken(
@@ -158,26 +164,52 @@ if(!window.__dailiesGoogleSweepObs){
                 else -> "#231769"
             }
         )
+        val surface = if (amoled) {
+            "#000000"
+        } else {
+            sanitizeCssToken(obj?.optString("surface"), if (light) "#FEF7FF" else "#121118")
+        }
+        val cardBg = if (amoled) {
+            "#000000"
+        } else {
+            sanitizeCssToken(obj?.optString("container"), if (light) "#F5EFFA" else "#1D1B24")
+        }
+        val inputBg = if (amoled) {
+            "color-mix(in srgb, $primaryContainer 20%, #08080C)"
+        } else {
+            sanitizeCssToken(obj?.optString("containerLow"), if (light) "#FFFFFF" else "#17151F")
+        }
+        val secondaryBg = if (amoled) {
+            "color-mix(in srgb, $primaryContainer 26%, #0B0B10)"
+        } else {
+            sanitizeCssToken(obj?.optString("containerHigh"), if (light) "#ECE6F2" else "#262330")
+        }
         val outline = sanitizeCssToken(
             obj?.optString("outline"),
             if (light) "rgba(73, 69, 79, 0.22)" else "rgba(255, 255, 255, 0.14)"
         )
         val textPrimary = if (light) "#1C1B1F" else "#F4EFFA"
-        val labelColor = if (light) "#322F37" else "#CBD5E1"
+        val labelColor = if (light) "#322F37" else "#D5DCE6"
         val textMuted = if (light) "#605D66" else "#94A3B8"
         val placeholderColor = if (light) "#8A8593" else "#64748B"
         val borderPx = if (amoled) "1.5px" else "1px"
-        val cardBorder = if (amoled) {
-            "color-mix(in srgb, $primary 60%, rgba(255, 255, 255, 0.26))"
-        } else {
-            outline
+        val cardBorder = when {
+            amoled && highContrast -> "rgba(255, 255, 255, 0.65)"
+            amoled -> "color-mix(in srgb, $primary 60%, rgba(255, 255, 255, 0.26))"
+            highContrast && light -> "rgba(28, 27, 31, 0.48)"
+            highContrast -> "rgba(255, 255, 255, 0.45)"
+            else -> outline
         }
-        val inputBorder = if (amoled) {
-            "color-mix(in srgb, $primary 52%, rgba(255, 255, 255, 0.22))"
-        } else if (light) {
-            "rgba(73, 69, 79, 0.30)"
-        } else {
-            "rgba(255, 255, 255, 0.18)"
+        val inputBorder = when {
+            amoled && highContrast -> "rgba(255, 255, 255, 0.58)"
+            amoled -> "color-mix(in srgb, $primary 50%, rgba(255, 255, 255, 0.22))"
+            light -> "rgba(73, 69, 79, 0.30)"
+            else -> "rgba(255, 255, 255, 0.18)"
+        }
+        val secondaryBorder = when {
+            amoled && highContrast -> "1.5px solid rgba(255, 255, 255, 0.58)"
+            amoled -> "1px solid color-mix(in srgb, $primary 34%, rgba(255, 255, 255, 0.14))"
+            else -> "$borderPx solid $cardBorder"
         }
         val primaryBtnBg = when {
             ruby && light -> "linear-gradient(135deg, #C40E31 0%, #8F051F 100%)"
@@ -186,13 +218,19 @@ if(!window.__dailiesGoogleSweepObs){
             gold -> "linear-gradient(135deg, #F2D57E 0%, #C89938 100%)"
             else -> primary
         }
+        val primaryBtnBorder = when {
+            ruby && light -> "1px solid rgba(176, 11, 43, 0.34)"
+            ruby -> "1px solid rgba(255, 194, 206, 0.34)"
+            gold && light -> "1px solid rgba(138, 102, 22, 0.34)"
+            gold -> "1px solid rgba(255, 236, 179, 0.38)"
+            else -> "0"
+        }
         val primaryBtnText = when {
             ruby -> "#FFFFFF"
             gold && !light -> "#1F1605"
             gold -> "#FFFFFF"
             else -> onPrimary
         }
-        val errorBg = if (light) "rgba(179, 38, 30, 0.09)" else "rgba(244, 63, 94, 0.14)"
         val errorFg = if (light) "#B3261E" else "#FDA4AF"
         val scheme = if (light) "light" else "dark"
 
@@ -216,30 +254,51 @@ if(!window.__dailiesGoogleSweepObs){
 :root, html {
   color-scheme: $scheme !important;
   background-color: $surface !important;
+  height: auto !important;
 }
-html, body, #myaccount-auth, #app, main {
+html, body, #myAccountAuth, #myaccount-auth, #app, main, .full-page {
   background: $surface !important;
   color: $textPrimary !important;
   font-family: 'Google Sans Flex', 'Google Sans', Roboto, system-ui, sans-serif !important;
   -webkit-font-smoothing: antialiased;
+  height: auto !important;
+  min-height: 0 !important;
 }
 *, *::before, *::after {
+  box-sizing: border-box !important;
   font-family: 'Google Sans Flex', 'Google Sans', Roboto, system-ui, sans-serif !important;
+  font-optical-sizing: auto;
+  letter-spacing: normal !important;
   -webkit-tap-highlight-color: transparent !important;
 }
-header, [data-testid="masthead"], [class*="Masthead"] {
+header, [role="banner"], [data-testid="masthead"], [class*="PageHeader"], [class*="Masthead"] {
   display: none !important;
 }
 [data-testid*="google" i], [id*="google-login" i], [id*="google_login" i], [id*="google-sso" i],
-button[aria-label*="Google" i], a[aria-label*="Google" i], a[href*="accounts.google.com"],
-iframe[src*="accounts.google.com"], #credential_picker_container, #credential_picker_iframe,
-[class*="g_id_signin"] {
+#js-google-oauth-login, button[aria-label*="Google" i], a[aria-label*="Google" i],
+a[href*="accounts.google.com"], iframe[src*="accounts.google.com"],
+#credential_picker_container, #credential_picker_iframe, [class*="g_id_signin"] {
   display: none !important;
+}
+#myAccountAuth > div,
+[class*="Container"]:not([class*="Button"]) {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
 }
 [data-testid="main-page-body"] {
   max-width: 460px !important;
   width: calc(100% - 32px) !important;
-  margin: 8px auto 20px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  margin: 10px auto 16px !important;
   padding: 20px 18px !important;
   background: $cardBg !important;
   border: $borderPx solid $cardBorder !important;
@@ -247,34 +306,114 @@ iframe[src*="accounts.google.com"], #credential_picker_container, #credential_pi
   box-shadow: none !important;
 }
 [data-testid="main-page-body"] form,
-[data-testid="main-page-body"] > div {
+[data-testid="main-page-body"] fieldset,
+[data-testid="main-page-body"] div:not([class*="FieldBox"]) {
   background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+[class*="FormBox"], [class*="StyledForm"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
 }
 h1, h2, h3 {
-  font-size: 17px !important;
+  font-size: 18px !important;
   font-weight: 750 !important;
-  line-height: 1.3 !important;
-  letter-spacing: -0.01em !important;
+  line-height: 1.32 !important;
+  letter-spacing: -0.015em !important;
   color: $textPrimary !important;
   text-align: left !important;
-  margin: 0 0 14px 0 !important;
+  margin: 0 0 8px 0 !important;
+  padding: 0 !important;
 }
 p, [class*="Subheader"], [class*="Description"], [class*="Subtitle"], [class*="HelperText"] {
   color: $textMuted !important;
   font-size: 12.5px !important;
   line-height: 1.48 !important;
 }
+[class*="FieldHolder"] {
+  padding-top: 12px !important;
+  border: 0 !important;
+}
 label:not([aria-hidden="true"]) {
   color: $labelColor !important;
-  font-size: 12px !important;
+  font-size: 12.5px !important;
   font-weight: 650 !important;
+  line-height: 1.35 !important;
   margin-bottom: 6px !important;
 }
-input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):not([aria-hidden="true"]) {
+fieldset[type="hidden"],
+[class*="FieldBox"]:has(> input[type="hidden"]),
+[class*="HiddenInput"],
+input[type="hidden"] {
+  display: none !important;
+  max-height: 0 !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+[class*="FieldBox"],
+[class*="FieldBox"][disabled] {
+  display: flex !important;
+  align-items: center !important;
+  opacity: 1 !important;
+  background: $inputBg !important;
+  background-color: $inputBg !important;
+  border: $borderPx solid $inputBorder !important;
+  border-radius: 16px !important;
+  overflow: hidden !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease !important;
+}
+[class*="FieldBox"]:focus-within {
+  border-color: $linkColor !important;
+  box-shadow: 0 0 0 1px $linkColor !important;
+  outline: none !important;
+}
+[class*="FieldBox"]:has(input[aria-invalid="true"]) {
+  border-color: $errorFg !important;
+}
+[class*="FieldBox"] input[class*="InputBox"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: $textPrimary !important;
+  caret-color: $linkColor !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 0 14px !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+[class*="FieldBox"] input[class*="InputBox"]:disabled,
+[class*="FieldBox"] input[class*="InputBox"][readonly] {
+  opacity: 1 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: $textMuted !important;
+  -webkit-text-fill-color: $textMuted !important;
+}
+input:not([class*="InputBox"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):not([aria-hidden="true"]) {
+  background: $inputBg !important;
   background-color: $inputBg !important;
   color: $textPrimary !important;
-  caret-color: $primary !important;
+  caret-color: $linkColor !important;
   border: $borderPx solid $inputBorder !important;
   border-radius: 16px !important;
   padding: 12px 14px !important;
@@ -283,11 +422,27 @@ input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class
   font-weight: 500 !important;
   box-shadow: none !important;
   outline: none !important;
-  transition: border-color 150ms ease, box-shadow 150ms ease !important;
 }
-input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):focus {
-  border-color: $primary !important;
-  box-shadow: 0 0 0 1px $primary !important;
+input:not([class*="InputBox"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([class*="HiddenInput"]):focus {
+  border-color: $linkColor !important;
+  box-shadow: 0 0 0 1px $linkColor !important;
+}
+input[type="checkbox"] {
+  accent-color: $primary !important;
+  color-scheme: $scheme !important;
+}
+input[type="checkbox"][class*="CheckBox"] {
+  background: $inputBg !important;
+  background-color: $inputBg !important;
+  border: $borderPx solid $inputBorder !important;
+  border-radius: 5px !important;
+}
+input[type="checkbox"][class*="CheckBox"]:checked {
+  background: $primaryBtnBg !important;
+  border-color: transparent !important;
+}
+[class*="IconCheckHolder"] svg path {
+  fill: $primaryBtnText !important;
 }
 input::placeholder {
   color: $placeholderColor !important;
@@ -296,7 +451,7 @@ input::placeholder {
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0 40px $inputBg inset !important;
+  -webkit-box-shadow: 0 0 0 40px ${if (amoled) "#0D080C" else if (light) "#FFFFFF" else "#17151F"} inset !important;
   -webkit-text-fill-color: $textPrimary !important;
 }
 input[maxlength="1"]:not([class*="HiddenInput"]) {
@@ -306,19 +461,61 @@ input[maxlength="1"]:not([class*="HiddenInput"]) {
   font-size: 18px !important;
   font-weight: 750 !important;
 }
+[class*="WidgetButton"],
+button[data-testid="edit-email"],
+button[data-testid="show-password"],
+button[aria-label*="password" i],
+button[data-testid*="show" i],
+button[data-testid*="toggle" i] {
+  opacity: 1 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  color: $linkColor !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  padding: 0 14px !important;
+  min-height: 36px !important;
+  height: auto !important;
+  width: auto !important;
+  flex-shrink: 0 !important;
+}
+[class*="WidgetButton"] * {
+  color: $linkColor !important;
+}
+[class*="buttonWrapper"] {
+  padding-top: 16px !important;
+}
 button[type="submit"],
 button[class*="primaryButton"],
-button[data-testid*="submit"] {
+button[data-testid*="submit"],
+button[data-testid="register-button"],
+button[data-testid="login-button"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
   background: $primaryBtnBg !important;
   color: $primaryBtnText !important;
-  border: 0 !important;
+  border: $primaryBtnBorder !important;
   border-radius: 9999px !important;
-  min-height: 44px !important;
-  padding: 10px 20px !important;
-  font-size: 13.5px !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  line-height: 1.2 !important;
+  padding: 0 20px !important;
+  font-size: 14px !important;
   font-weight: 750 !important;
   box-shadow: none !important;
   transition: transform 140ms ease, border-radius 140ms ease, filter 140ms ease !important;
+}
+button[type="submit"] *,
+button[class*="primaryButton"] *,
+button[data-testid*="submit"] *,
+button[data-testid="register-button"] *,
+button[data-testid="login-button"] * {
+  color: $primaryBtnText !important;
 }
 button[type="submit"]:active,
 button[class*="primaryButton"]:active,
@@ -326,50 +523,109 @@ button[data-testid*="submit"]:active {
   border-radius: 14px !important;
   transform: scale(0.985) !important;
 }
+[class*="ButtonsMainContainer"] {
+  padding-top: 6px !important;
+}
+[class*="ButtonContainer"] {
+  padding-top: 10px !important;
+}
 [data-testid$="-sso-button"],
 [data-testid="b2b-sso"],
-[class*="ButtonContainer"] > button,
-button[class*="secondaryButton"] {
+[class*="ButtonContainer"] button,
+button[class*="secondaryButton"],
+button[class*="SecondaryButton"],
+button[class*="MagicLink"],
+button.css-1g8ewsb-Button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  width: 100% !important;
   background: $secondaryBg !important;
+  background-color: $secondaryBg !important;
   color: $textPrimary !important;
-  border: $borderPx solid $cardBorder !important;
+  border: $secondaryBorder !important;
   border-radius: 9999px !important;
-  min-height: 42px !important;
-  padding: 10px 18px !important;
-  font-size: 13px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  line-height: 1.25 !important;
+  padding: 0 18px !important;
+  font-size: 13.5px !important;
   font-weight: 650 !important;
   box-shadow: none !important;
   transition: transform 140ms ease, border-radius 140ms ease !important;
 }
+button[class*="MagicLink"] {
+  margin-top: 10px !important;
+}
+[data-testid$="-sso-button"] *,
+[data-testid="b2b-sso"] *,
+[class*="ButtonContainer"] button *,
+button[class*="secondaryButton"] *,
+button[class*="SecondaryButton"] *,
+button[class*="MagicLink"] *,
+button.css-1g8ewsb-Button * {
+  color: $textPrimary !important;
+  position: static !important;
+  margin-top: 0 !important;
+}
+[class*="ButtonIcon"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin-right: 0 !important;
+}
+[class*="ButtonText"] {
+  margin-left: 2px !important;
+}
 [data-testid$="-sso-button"]:active,
 [data-testid="b2b-sso"]:active,
-[class*="ButtonContainer"] > button:active,
-button[class*="secondaryButton"]:active {
+[class*="ButtonContainer"] button:active,
+button[class*="secondaryButton"]:active,
+button[class*="MagicLink"]:active {
   border-radius: 14px !important;
   transform: scale(0.985) !important;
 }
-[data-testid$="-sso-button"] svg,
-[data-testid$="-sso-button"] svg path,
-[class*="ButtonContainer"] > button svg,
-[class*="ButtonContainer"] > button svg path {
-  fill: currentColor !important;
-}
-button[aria-label*="password" i],
-button[data-testid*="show" i],
-button[data-testid*="toggle" i],
-button[class*="Show"],
-button[class*="Edit"] {
-  background: transparent !important;
-  color: $primary !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
+[data-provider="apple"] svg path,
+[data-testid$="-sso-button"] svg path[fill="black"],
+[data-testid$="-sso-button"] svg path[fill="#000"],
+[data-testid$="-sso-button"] svg path[fill="#000000"],
+[class*="ButtonContainer"] button svg path[fill="black"] {
+  fill: $textPrimary !important;
 }
 a {
-  color: $primary !important;
+  color: $linkColor !important;
   text-decoration: none !important;
-  font-weight: 600 !important;
+  font-weight: 650 !important;
+}
+.legal-disclaimer,
+.legal-disclaimer p,
+[class*="legalDisclaimer"],
+[class*="legalDisclaimer"] p,
+[class*="legaleseLinks"],
+[class*="legaleseLinks"] span,
+[class*="ConsentChildren"],
+[class*="ConsentChildren"] *,
+[class*="CheckBox"] label,
+[class*="Consent"] label {
+  color: $textMuted !important;
+  font-size: 11.5px !important;
+  line-height: 1.5 !important;
+}
+.legal-disclaimer,
+.legal-disclaimer p,
+[class*="legalDisclaimer"],
+[class*="legalDisclaimer"] p {
+  text-align: center !important;
+}
+.legal-disclaimer a,
+[class*="legalDisclaimer"] a,
+[class*="legaleseLinks"] a {
+  color: $linkColor !important;
+  font-weight: 650 !important;
+}
+[class*="collapseSsoLegal"] {
+  margin-top: 18px !important;
 }
 hr, [class*="Divider"], [class*="Separator"] {
   border-color: $cardBorder !important;
@@ -380,25 +636,72 @@ hr, [class*="Divider"], [class*="Separator"] {
   color: $textMuted !important;
   font-size: 11.5px !important;
 }
-[data-testid="api-error"]:not(:empty),
-[role="alert"]:not(:empty) {
-  background: $errorBg !important;
+img[class*="errorImage"] {
+  margin-top: 7px !important;
+  ${if (!light) "filter: brightness(1.35) saturate(1.1) !important;" else ""}
+}
+[data-testid="error-message"] {
+  background: transparent !important;
   color: $errorFg !important;
-  border-radius: 14px !important;
-  padding: 10px 12px !important;
   font-size: 12px !important;
   font-weight: 600 !important;
+  line-height: 1.4 !important;
+  margin-top: 6px !important;
+  padding-top: 0 !important;
+  padding-right: 0 !important;
+  padding-bottom: 0 !important;
   border: 0 !important;
 }
-footer, [class*="Footer"] {
+img[class*="errorImage"] + [data-testid="error-message"] {
+  padding-left: 22px !important;
+}
+[data-testid="error-message"] span {
+  background: transparent !important;
+  color: $errorFg !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+[data-testid="api-error"]:not(:empty) {
+  color: $errorFg !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  margin-top: 8px !important;
+}
+[data-testid="api-error"] span:not(:empty) {
+  color: $errorFg !important;
+}
+footer, [class*="PageFooter"], [class*="Footer"] {
   background: transparent !important;
   border-top: 0 !important;
   color: $textMuted !important;
-  padding: 4px 16px 24px !important;
+  margin: 4px auto 0 !important;
+  padding: 4px 20px 24px !important;
 }
-footer *, [class*="Footer"] * {
+[class*="footerItems"] {
+  max-width: 440px !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px 14px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+[class*="footerItems"] li {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+footer *, [class*="PageFooter"] *, [class*="Footer"] * {
   color: $textMuted !important;
   font-size: 11px !important;
+  line-height: 1.4 !important;
+  margin: 0 !important;
+  padding: 0 !important;
   background: transparent !important;
 }
 """.trimIndent()
@@ -443,9 +746,13 @@ applyStyle();
 sweep();
 if(!window.__dailiesNytThemeObs){
   window.__dailiesNytThemeObs=true;
-  var obs=new MutationObserver(function(){sweep();});
-  obs.observe(document.documentElement,{childList:true,subtree:true});
   document.addEventListener('DOMContentLoaded',sweep,{once:true});
+  window.addEventListener('load',sweep,{once:true});
+  var target=document.documentElement||document;
+  if(target){
+    var obs=new MutationObserver(function(){sweep();});
+    obs.observe(target,{childList:true,subtree:true});
+  }
 }
 }catch(e){}})();"""
     }
