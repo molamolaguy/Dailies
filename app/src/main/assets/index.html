@@ -1528,7 +1528,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.14.0';
+    const APP_VERSION = '1.14.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5177,6 +5177,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.14.1': [
+        ['palette', 'NYT Games Sign-In AMOLED & Theme Polish', 'Fixed the in-app NYT Games sign-in page in Pure Black (AMOLED), Star Ruby, Champagne Gold, Dark, and Light modes — clearing inner white form surfaces, sizing the rounded card cleanly above the footer, sharpening input borders and validation alerts, and keeping Apple / SSO buttons and icons high-contrast.']
+      ],
       '1.14.0': [
         ['refresh', 'New York Times Games Account Syncing', 'Sign in to your NYT account under Settings → Account Syncing to choose which NYT games to sync, add them to your Daily Hub, and automatically mark daily solves completed on app open and before streak reminders.'],
         ['calendar', 'NYT Historical Data Import', 'Backfill 30 days, 90 days, 1 year, or your full NYT history across Wordle, Connections, Strands, Mini Crossword, The Midi, The Crossword, Spelling Bee, and NYT Sudoku while keeping existing Dailies logs intact.'],
@@ -10433,6 +10436,8 @@
           containerHigh: tok('--md-container-high'),
           primary: tok('--md-primary'),
           onPrimary: tok('--md-on-primary'),
+          primaryContainer: tok('--md-primary-container'),
+          tertiary: tok('--md-tertiary'),
           outline: tok('--md-outline')
         });
         try { window.AndroidBridge.openNytLogin(themePayload); } catch (e) {}

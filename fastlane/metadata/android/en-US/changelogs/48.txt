@@ -1,0 +1,1 @@
+- Fixed the in-app NYT Games sign-in page in Pure Black (AMOLED), Star Ruby, Champagne Gold, Dark, and Light modes: removed inner white form boxes, sized the rounded card cleanly above the footer, sharpened rounded input fields and validation messages, and fixed Apple / SSO button text and icon contrast across all sign-in steps.
