@@ -313,18 +313,48 @@ class NytGamesSyncTest {
 
     @Test
     fun buildLoginThemeScript_appliesBundledFontAndThemeTokensSafely() {
+        val amoledRubyPayload = """{
+            "light":false,
+            "amoled":true,
+            "ruby":true,
+            "surface":"#000000",
+            "containerHigh":"#2E2227",
+            "primary":"#E01A41",
+            "onPrimary":"#FFFFFF",
+            "primaryContainer":"#420B18",
+            "tertiary":"#FF758F",
+            "outline":"rgba(240, 72, 104, 0.20)"
+        }"""
+        val amoledRuby = NytGamesSync.buildLoginThemeScript(amoledRubyPayload)
+        assertTrue(amoledRuby.contains("GoogleSansFlex.woff2"))
+        assertTrue(amoledRuby.contains("#000000"))
+        assertTrue(amoledRuby.contains("1.5px"))
+        assertTrue(amoledRuby.contains("#E01A41"))
+        assertTrue(amoledRuby.contains("#FF758F"))
+        assertTrue(amoledRuby.contains("#420B18"))
+        assertTrue(amoledRuby.contains("[class*=\\\"FormBox\\\"]"))
+        assertTrue(amoledRuby.contains("[class*=\\\"FieldBox\\\"]"))
+        assertTrue(amoledRuby.contains("fieldset[type=\\\"hidden\\\"]"))
+        assertTrue(amoledRuby.contains("[class*=\\\"HiddenInput\\\"]"))
+        assertTrue(amoledRuby.contains("[data-testid$=\\\"-sso-button\\\"] *"))
+        assertTrue(amoledRuby.contains("[data-provider=\\\"apple\\\"] svg path"))
+
         val amoledOcean = NytGamesSync.buildLoginThemeScript(
             """{"light":false,"amoled":true,"primary":"#7EC8FF","onPrimary":"#003354"}"""
         )
-        assertTrue(amoledOcean.contains("GoogleSansFlex.woff2"))
-        assertTrue(amoledOcean.contains("#000000"))
-        assertTrue(amoledOcean.contains("1.5px"))
         assertTrue(amoledOcean.contains("#7EC8FF"))
         assertTrue(amoledOcean.contains(":not([class*=\\\"HiddenInput\\\"])"))
 
-        val goldDark = NytGamesSync.buildLoginThemeScript("""{"gold":true}""")
-        assertTrue(goldDark.contains("#F2D57E"))
-        assertTrue(goldDark.contains("#1F1605"))
+        val goldAmoled = NytGamesSync.buildLoginThemeScript(
+            """{"light":false,"amoled":true,"gold":true,"primary":"#DFB858","primaryContainer":"#3D2E0A","tertiary":"#F0D58C"}"""
+        )
+        assertTrue(goldAmoled.contains("#F2D57E"))
+        assertTrue(goldAmoled.contains("#1F1605"))
+        assertTrue(goldAmoled.contains("#F0D58C"))
+
+        val lightIris = NytGamesSync.buildLoginThemeScript("""{"light":true}""")
+        assertTrue(lightIris.contains("#FEF7FF"))
+        assertTrue(lightIris.contains("#1C1B1F"))
 
         val untrusted = NytGamesSync.buildLoginThemeScript(
             """{"surface":"red; } body { display:none","light":true}"""

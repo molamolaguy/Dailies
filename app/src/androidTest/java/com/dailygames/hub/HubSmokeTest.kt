@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -173,11 +172,7 @@ class HubSmokeTest {
             sx = loc[0] + cx * density
             sy = loc[1] + cy * density
         }
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val t = SystemClock.uptimeMillis()
-        inst.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, sx, sy, 0))
-        inst.sendPointerSync(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, sx, sy, 0))
-        inst.waitForIdleSync()
+        DeviceInput.tapScreen(this, sx, sy)
         Thread.sleep(600)
     }
 
@@ -194,15 +189,7 @@ class HubSmokeTest {
             x1 = loc[0] + wv.width * toX
             y = loc[1] + wv.height * atY
         }
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val t = SystemClock.uptimeMillis()
-        inst.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x0, y, 0))
-        for (i in 1..steps) {
-            inst.sendPointerSync(MotionEvent.obtain(t, t + i * 16L, MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / steps, y, 0))
-            Thread.sleep(16)
-        }
-        inst.sendPointerSync(MotionEvent.obtain(t, t + (steps + 1) * 16L, MotionEvent.ACTION_UP, x1, y, 0))
-        inst.waitForIdleSync()
+        DeviceInput.swipeScreen(this, x0, x1, y, steps, stepSleepMs = 16L, syntheticStepDeltaMs = 16L)
     }
 
     /** True once a slide has finished: no page or the bar's highlight still moving, and every page at rest. */

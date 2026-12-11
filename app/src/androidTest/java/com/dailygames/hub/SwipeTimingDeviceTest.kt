@@ -1,8 +1,6 @@
 package com.dailygames.hub
 
-import android.os.SystemClock
 import android.util.Log
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -61,15 +59,7 @@ class SwipeTimingDeviceTest {
             x1 = loc[0] + wv.width * toX
             y = loc[1] + wv.height * atY
         }
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val t = SystemClock.uptimeMillis()
-        inst.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x0, y, 0))
-        for (i in 1..steps) {
-            val now = SystemClock.uptimeMillis()
-            inst.sendPointerSync(MotionEvent.obtain(t, now, MotionEvent.ACTION_MOVE, x0 + (x1 - x0) * i / steps, y, 0))
-            Thread.sleep(stepMs)
-        }
-        inst.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x1, y, 0))
+        DeviceInput.swipeScreen(this, x0, x1, y, steps, stepSleepMs = stepMs)
     }
 
     // Records every frame from now: [ms since start, interval, current page's left, scrollY], plus each
