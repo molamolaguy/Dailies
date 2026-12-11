@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -277,11 +276,7 @@ class GamePlayerTest {
             sx = loc[0] + cx * scale
             sy = loc[1] + cy * scale
         }
-        val inst = InstrumentationRegistry.getInstrumentation()
-        val t = SystemClock.uptimeMillis()
-        inst.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, sx, sy, 0))
-        inst.sendPointerSync(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, sx, sy, 0))
-        inst.waitForIdleSync()
+        DeviceInput.tapScreen(this, sx, sy)
     }
 
     /** The page's width in CSS pixels (the player may zoom a page, so it isn't always width / density). */
