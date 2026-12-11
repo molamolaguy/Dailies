@@ -308,26 +308,30 @@ object StreakReminders {
     }
 
     /** Posts any due reminder (merging with unread shade items), and arms the next check. */
-    fun run(ctx: Context, nowMs: Long = System.currentTimeMillis()) = synchronized(ScheduleLock) {
-        val leadMs = leadMinutes(ctx) * 60_000L
-        val games = GameStore.load(ctx)
-        val planner = StreakReminderPlanner()
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val due = planner.due(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
-        val stillOpen = planner.openDue(games, nowMs, leadMs)
-        var minAtMs = 0L
-        if (due.isNotEmpty()) {
-            val inShade = activeReminderItems(ctx).orEmpty()
-            val merged = mergeShadeItems(inShade, due, stillOpen).ifEmpty { due }
-            if (post(ctx, planner.message(merged, leadMs), merged)) {
-                prefs.edit(commit = true) { due.forEach { putString(REMINDED_PREFIX + it.id, it.cycleKey) } }
+    fun run(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
+        runCatching { NytGamesSync.syncBeforeReminderCheck(ctx, nowMs) }
+        runCatching { HubActivity.notifyNytPendingIfAlive() }
+        synchronized(ScheduleLock) {
+            val leadMs = leadMinutes(ctx) * 60_000L
+            val games = GameStore.load(ctx)
+            val planner = StreakReminderPlanner()
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val due = planner.due(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
+            val stillOpen = planner.openDue(games, nowMs, leadMs)
+            var minAtMs = 0L
+            if (due.isNotEmpty()) {
+                val inShade = activeReminderItems(ctx).orEmpty()
+                val merged = mergeShadeItems(inShade, due, stillOpen).ifEmpty { due }
+                if (post(ctx, planner.message(merged, leadMs), merged)) {
+                    prefs.edit(commit = true) { due.forEach { putString(REMINDED_PREFIX + it.id, it.cycleKey) } }
+                } else {
+                    minAtMs = nowMs + 15 * 60_000L
+                }
             } else {
-                minAtMs = nowMs + 15 * 60_000L
+                reconcileActiveReminder(ctx, planner, stillOpen, leadMs)
             }
-        } else {
-            reconcileActiveReminder(ctx, planner, stillOpen, leadMs)
+            scheduleLocked(ctx, games, nowMs, leadMs, minAtMs)
         }
-        scheduleLocked(ctx, games, nowMs, leadMs, minAtMs)
     }
 
     /** Re-plans after the games list or the setting changes. Updates or clears an active shade reminder. */
