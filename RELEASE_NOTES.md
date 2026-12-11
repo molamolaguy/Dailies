@@ -1,3 +1,19 @@
+# Dailies 1.14.3
+
+Added mistake-based and hint-based score tracking for **Connections** (`0–3` mistakes = Completed, `4` mistakes = Failed) and **Strands** (`💡` hints used, fewer is better), a theme-colored **"All done!"** header badge when every game is completed for the day, instant first-tap response during tab transitions, and full **Light**, **Dark**, and **Pure Black (AMOLED)** theme support across **Continue with Apple**, **Continue with work or school**, and the NYT Sign-In back button. It installs over 1.14.2 and keeps everything, every setting included. If you're on 1.14.2, you can install it from **Settings → About → Check now**.
+
+## Changes
+- **Connections mistake & Strands hint scoring.** **Connections** (and **Connections: Sports Edition**) is now categorized under **Fewest mistakes** and logs `0 mistakes`–`3 mistakes` for completed grids (fewer is better) while categorizing `4` mistakes as **Failed** across **Today's result**, **Score History**, averages, and personal bests. **Strands** is now categorized under **Fewest hints** and counts `💡` lightbulb emojis in share grids (`0 hints`, `1 hint`, `2 hints`…; fewer is better). Existing added games and past logged results update automatically.
+- **"All done!" top header badge.** When every added non-archived game is marked **Completed** for the current day, the green `N ready` pill in the top bar switches to **"All done!"** styled in your active theme accent (including Dynamic Wallpaper, Champagne Gold, Star Ruby, Light, Dark, and AMOLED palettes).
+- **Instant fast-click response across tab & page transitions.** Incoming tab pages (**Daily Hub**, **My Results**, and **Settings**) now accept pointer hit-testing immediately as soon as a swipe or bottom-dock switch commits and finalize cleanly on `pointerdown` / `touchstart`, so a fast tap right after scrolling from **My Results** to **Settings** (or into any other tab, themed dropdown, or closing full-screen sheet) opens on the first click.
+- **NYT Sign-In Apple SSO, Work or School SSO & back button polish.** Scoped NYT Lire custom CSS strictly to `myaccount.nytimes.com`, added adaptive **Light**, **Dark**, and **Pure Black (AMOLED)** rendering across **Continue with Apple** (`appleid.apple.com` / `account.apple.com` / `idmsa.apple.com`) and **Continue with work or school** (`sso.nytimes.com` Auth0 & downstream identity providers), and preserved translucent RGBA border alpha in `ThemePrefs.parseColor` so the **Sign in to NYT Games** back arrow circle matches every other back button in the app without a colored ring.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.14.2
 
 Fixed **New York Times Games** email verification codes not being delivered through the in-app sign-in flow (including Google-linked accounts switching to a password), and styled every NYT sign-in sub-menu, one-time verification screen, status toast, and wrong-code error banner to match your active Dailies theme and **Google Sans Flex** typography with clean multi-line wrapping. It installs over 1.14.1 and keeps everything, every setting included. If you're on 1.14.1, you can install it from **Settings → About → Check now**.

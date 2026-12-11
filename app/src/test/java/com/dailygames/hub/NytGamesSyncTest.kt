@@ -393,6 +393,67 @@ class NytGamesSyncTest {
         assertTrue(NytGamesSync.cleanWebViewUserAgent(null).contains("Chrome/"))
         assertTrue(NytGamesSync.cleanWebViewUserAgent("   ").contains("Chrome/"))
     }
+
+    @Test
+    fun isNytLireHostAndExternalSsoScript_supportLightDarkAndAmoledModesWithoutPollutingAuth0OrApple() {
+        assertTrue(NytGamesSync.isNytLireHost("myaccount.nytimes.com"))
+        assertTrue(NytGamesSync.isNytLireHost("MYACCOUNT-STG.NYTIMES.COM."))
+        assertFalse(NytGamesSync.isNytLireHost("sso.nytimes.com"))
+        assertFalse(NytGamesSync.isNytLireHost("www.nytimes.com"))
+        assertFalse(NytGamesSync.isNytLireHost("appleid.apple.com"))
+        assertFalse(NytGamesSync.isNytLireHost(null))
+
+        assertTrue(NytGamesSync.isNytWorkSsoHost("sso.nytimes.com"))
+        assertTrue(NytGamesSync.isNytWorkSsoHost("tenant.sso.nytimes.com."))
+        assertFalse(NytGamesSync.isNytWorkSsoHost("myaccount.nytimes.com"))
+
+        // HIDE_GOOGLE_SSO_JS skips sso.nytimes.com so Work/School Google Workspace IdP flows work
+        assertTrue(NytGamesSync.HIDE_GOOGLE_SSO_JS.contains("sso.nytimes.com"))
+
+        val lightScript = NytGamesSync.buildLoginThemeScript("""{"light":true}""")
+        val darkScript = NytGamesSync.buildLoginThemeScript("""{"light":false,"amoled":false,"surface":"#121118"}""")
+        val amoledScript = NytGamesSync.buildLoginThemeScript("""{"light":false,"amoled":true,"surface":"#000000"}""")
+
+        assertTrue(lightScript.contains("var isLight=true;"))
+        assertTrue(lightScript.contains("dailies-ext-sso-theme"))
+        assertTrue(lightScript.contains("color-scheme:light;background-color:#FFFFFF;"))
+
+        assertTrue(darkScript.contains("var isLight=false;"))
+        assertTrue(darkScript.contains("filter:invert(0.928) hue-rotate(180deg)"))
+        assertTrue(darkScript.contains("hasNativeDark"))
+        assertTrue(darkScript.contains("#121118"))
+
+        assertTrue(amoledScript.contains("var isLight=false;"))
+        assertTrue(amoledScript.contains("filter:invert(1) hue-rotate(180deg)"))
+        assertTrue(amoledScript.contains(":not([id*=\"logo\" i])"))
+    }
+
+    @Test
+    fun themePrefsParseColor_preservesTranslucentRgbaAndHex8AlphaForBackButtonBorders() {
+        assertEquals(0, ThemePrefs.parseColor("transparent"))
+        assertEquals(0, ThemePrefs.parseColor("rgba(0, 0, 0, 0)"))
+
+        val irisOutline = ThemePrefs.parseColor("rgba(211, 188, 255, 0.16)")
+        assertNotNull(irisOutline)
+        val alpha = (irisOutline!! ushr 24) and 0xFF
+        assertEquals(41, alpha)
+        assertEquals(211, (irisOutline ushr 16) and 0xFF)
+        assertEquals(188, (irisOutline ushr 8) and 0xFF)
+        assertEquals(255, irisOutline and 0xFF)
+
+        val slashPct = ThemePrefs.parseColor("rgb(240 72 104 / 20%)")
+        assertNotNull(slashPct)
+        assertEquals(51, (slashPct!! ushr 24) and 0xFF)
+
+        val opaqueRgb = ThemePrefs.parseColor("rgb(38, 35, 48)")
+        assertNotNull(opaqueRgb)
+        assertEquals(255, (opaqueRgb!! ushr 24) and 0xFF)
+
+        val hex8 = ThemePrefs.parseColor("#FF008020")
+        assertNotNull(hex8)
+        assertEquals(0x20, (hex8!! ushr 24) and 0xFF)
+        assertEquals(0xFF, (hex8 ushr 16) and 0xFF)
+    }
 }
 
 

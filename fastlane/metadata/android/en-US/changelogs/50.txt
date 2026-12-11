@@ -1,0 +1,4 @@
+- Connections & Strands scoring: Connections tracks mistakes (0-3 mistakes = Completed, 4 = Failed; fewer is better) and Strands tracks lightbulb hints used (0 hints, 1 hint...; fewer is better).
+- Top header ready pill switches to "All done!" in your active theme accent when all games are completed for today.
+- Fixed fast clicks being dropped right after swiping/switching tabs.
+- Fixed Continue with Apple, Work or School SSO & back button ring in NYT Sign-In across Light, Dark & AMOLED.

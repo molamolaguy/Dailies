@@ -58,16 +58,42 @@ object ThemePrefs {
         return out
     }
 
-    private val HEX_COLOR_RE = Regex("^#([0-9a-fA-F]{6})$")
-    private val RGB_COLOR_RE = Regex("^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})")
+    private val HEX_COLOR_RE = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+    private val RGB_COLOR_RE = Regex(
+        "^rgba?\\(\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3})(?:\\s*[,/]\\s*([0-9]*\\.?[0-9]+%?))?\\s*\\)"
+    )
 
-    /** "#RRGGBB" or "rgb(r, g, b)" (what getComputedStyle returns) to a colour, else null. */
+    /** "#RRGGBB", "#RRGGBBAA", or "rgb/rgba(r, g, b[, a])" (what getComputedStyle returns) to a colour, else null. */
     fun parseColor(v: String?): Int? {
         val s = v?.trim().orEmpty()
-        HEX_COLOR_RE.find(s)?.let { return (0xFF000000.toInt() or it.groupValues[1].toInt(16)) }
+        if (s.equals("transparent", ignoreCase = true)) return Color.TRANSPARENT
+        HEX_COLOR_RE.find(s)?.let { m ->
+            val hex = m.groupValues[1]
+            return if (hex.length == 6) {
+                0xFF000000.toInt() or hex.toInt(16)
+            } else {
+                val rgb = hex.substring(0, 6).toInt(16)
+                val a = hex.substring(6, 8).toInt(16)
+                (a shl 24) or rgb
+            }
+        }
         RGB_COLOR_RE.find(s)?.let { m ->
-            val (r, g, b) = m.destructured
-            if (listOf(r, g, b).all { it.toInt() <= 255 }) return Color.rgb(r.toInt(), g.toInt(), b.toInt())
+            val r = m.groupValues[1].toIntOrNull() ?: return null
+            val g = m.groupValues[2].toIntOrNull() ?: return null
+            val b = m.groupValues[3].toIntOrNull() ?: return null
+            if (r > 255 || g > 255 || b > 255) return null
+            val alphaRaw = m.groupValues[4].trim()
+            val alphaInt = if (alphaRaw.isEmpty()) {
+                255
+            } else {
+                val parsed = if (alphaRaw.endsWith("%")) {
+                    (alphaRaw.removeSuffix("%").toFloatOrNull() ?: return null) / 100f
+                } else {
+                    alphaRaw.toFloatOrNull() ?: return null
+                }
+                (parsed.coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255)
+            }
+            return ((alphaInt and 0xFF) shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
         }
         return null
     }

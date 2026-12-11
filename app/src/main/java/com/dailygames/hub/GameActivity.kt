@@ -534,8 +534,9 @@ class GameActivity : ComponentActivity() {
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "http" || scheme == "https") {
                     val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+                    val activeHost = pageHost ?: gameHost
                     if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
-                        isNytHost(pageHost ?: gameHost)
+                        isNytHost(activeHost) && !NytGamesSync.isNytWorkSsoHost(activeHost)
                     ) {
                         return true
                     }
@@ -877,8 +878,9 @@ class GameActivity : ComponentActivity() {
                 return false
             }
             val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+            val openerHost = pageHost ?: gameHost
             if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
-                isNytHost(pageHost ?: gameHost)
+                isNytHost(openerHost) && !NytGamesSync.isNytWorkSsoHost(openerHost)
             ) {
                 container.post { closePopup() }
                 return false
@@ -905,8 +907,9 @@ class GameActivity : ComponentActivity() {
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "http" || scheme == "https") {
                     val targetHost = uri.host?.lowercase(Locale.US).orEmpty()
+                    val activePopupHost = popupHost ?: pageHost ?: gameHost
                     if ((targetHost == "accounts.google.com" || targetHost.endsWith(".accounts.google.com")) &&
-                        (isNytHost(popupHost) || isNytHost(pageHost ?: gameHost))
+                        isNytHost(activePopupHost) && !NytGamesSync.isNytWorkSsoHost(activePopupHost)
                     ) {
                         return true
                     }
