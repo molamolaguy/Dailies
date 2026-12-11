@@ -1127,15 +1127,26 @@ class HubActivity : ComponentActivity() {
         val accentFg = ThemePrefs.parseColor(themeObj?.optString("primary"))
             ?: savedColors["primary"]
             ?: if (light) Color.rgb(88, 70, 170) else Color.rgb(188, 178, 255)
-        val backBtnBg = ThemePrefs.parseColor(themeObj?.optString("containerHigh"))
-            ?: when {
-                amoled -> Color.rgb(16, 16, 22)
-                light -> Color.rgb(236, 230, 242)
-                else -> Color.rgb(38, 35, 48)
+        val primaryContainerColor = ThemePrefs.parseColor(themeObj?.optString("primaryContainer"))
+            ?: savedColors["primaryContainer"]
+        val backBtnBg = when {
+            amoled -> {
+                val base = Color.rgb(11, 11, 16)
+                val tint = primaryContainerColor ?: accentFg
+                val weight = if (primaryContainerColor != null) 0.26f else 0.14f
+                Color.rgb(
+                    (Color.red(base) * (1f - weight) + Color.red(tint) * weight).toInt().coerceIn(0, 255),
+                    (Color.green(base) * (1f - weight) + Color.green(tint) * weight).toInt().coerceIn(0, 255),
+                    (Color.blue(base) * (1f - weight) + Color.blue(tint) * weight).toInt().coerceIn(0, 255)
+                )
             }
+            else -> ThemePrefs.parseColor(themeObj?.optString("containerHigh"))
+                ?: if (light) Color.rgb(236, 230, 242) else Color.rgb(38, 35, 48)
+        }
         val backBtnIconColor = if (light) Color.rgb(73, 69, 79) else Color.rgb(214, 218, 227)
         val backBtnBorderColor = when {
             amoled && !highContrast -> Color.TRANSPARENT
+            amoled && highContrast -> Color.argb(166, 255, 255, 255)
             else -> ThemePrefs.parseColor(themeObj?.optString("outline"))
                 ?: if (light) Color.argb(56, 73, 69, 79) else Color.argb(38, 255, 255, 255)
         }
@@ -1165,6 +1176,8 @@ class HubActivity : ComponentActivity() {
             put("primary", themeObj?.optString("primary")?.takeIf { it.isNotBlank() }
                 ?: String.format(Locale.US, "#%06X", 0xFFFFFF and accentFg))
             themeObj?.optString("onPrimary")?.takeIf { it.isNotBlank() }?.let { put("onPrimary", it) }
+            themeObj?.optString("primaryContainer")?.takeIf { it.isNotBlank() }?.let { put("primaryContainer", it) }
+            themeObj?.optString("tertiary")?.takeIf { it.isNotBlank() }?.let { put("tertiary", it) }
             themeObj?.optString("outline")?.takeIf { it.isNotBlank() }?.let { put("outline", it) }
         }.toString()
         val themeScript = NytGamesSync.buildLoginThemeScript(effectiveThemeJson)
@@ -1211,7 +1224,7 @@ class HubActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, !light) }
+                runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false) }
             }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
