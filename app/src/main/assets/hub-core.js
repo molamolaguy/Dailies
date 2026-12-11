@@ -2740,7 +2740,222 @@
     return Boolean(completed && hasLoggedResultForCycle(game, cycleKey, logs));
   }
 
+  // ---- New York Times Games Account Syncing (1.14.0) --------------------------------------
+  const NYT_SYNC_GAMES = Object.freeze([
+    Object.freeze({ key: 'wordle', name: 'Wordle', url: 'https://www.nytimes.com/games/wordle/index.html', path: '/games/wordle', easternAnchored: false }),
+    Object.freeze({ key: 'connections', name: 'Connections', url: 'https://www.nytimes.com/games/connections', path: '/games/connections', easternAnchored: false }),
+    Object.freeze({ key: 'strands', name: 'Strands', url: 'https://www.nytimes.com/games/strands', path: '/games/strands', easternAnchored: false }),
+    Object.freeze({ key: 'mini', name: 'Mini Crossword', url: 'https://www.nytimes.com/crosswords/game/mini', path: '/crosswords/game/mini', easternAnchored: true }),
+    Object.freeze({ key: 'midi', name: 'The Midi', url: 'https://www.nytimes.com/crosswords/game/midi', path: '/crosswords/game/midi', easternAnchored: true }),
+    Object.freeze({ key: 'crossword', name: 'The Crossword', url: 'https://www.nytimes.com/crosswords/game/daily', path: '/crosswords/game/daily', easternAnchored: true }),
+    Object.freeze({ key: 'spelling_bee', name: 'Spelling Bee', url: 'https://www.nytimes.com/puzzles/spelling-bee', path: '/puzzles/spelling-bee', easternAnchored: true }),
+    Object.freeze({ key: 'sudoku', name: 'NYT Sudoku', url: 'https://www.nytimes.com/puzzles/sudoku', path: '/puzzles/sudoku', easternAnchored: false })
+  ]);
+
+  const NYT_SYNC_BY_KEY = new Map(NYT_SYNC_GAMES.map((g) => [g.key, g]));
+
+  /** Matches a game URL against the 7 NYT account-synced games, returning its key or null. */
+  function matchNytSyncKey(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    let u;
+    try {
+      u = new URL(withScheme);
+    } catch (e) {
+      return null;
+    }
+    const host = asciiLower(u.hostname).replace(/\.+$/, '').replace(/^(?:www|m)\./, '');
+    if (host !== 'nytimes.com') return null;
+    const path = asciiLower(u.pathname || '/').replace(/\/+$/, '') || '/';
+    for (let i = 0; i < NYT_SYNC_GAMES.length; i++) {
+      const g = NYT_SYNC_GAMES[i];
+      if (path === g.path || path.startsWith(`${g.path}/`) || path.startsWith(`${g.path}.`)) {
+        return g.key;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Maps an NYT `print_date` (`YYYY-MM-DD`) onto Dailies' `cycleKey` for a game with `(resetTime, resetZone)`.
+   * Mirrors `NytGamesSync.cycleKeyForPrintDate` on Android so evening Eastern resets (`22:00 America/New_York`)
+   * map Friday's `print_date` onto Thursday night's cycle key across every device timezone.
+   */
+  function nytPrintDateToCycleKey(nytKey, printDate, resetTime, resetZone) {
+    const pd = String(printDate || '').trim();
+    if (!DATE_KEY_RE.test(pd)) return pd;
+    const meta = NYT_SYNC_BY_KEY.get(String(nytKey || '').trim().toLowerCase());
+    let noonInstant;
+    if (meta && meta.easternAnchored) {
+      noonInstant = resetInstantOnKey(pd, '12:00', 'America/New_York');
+    } else {
+      const z = normalizeZone(resetZone);
+      if (isNamedZone(z)) {
+        noonInstant = resetInstantOnKey(pd, '12:00', z);
+      } else {
+        const [y, m, d] = pd.split('-').map(Number);
+        noonInstant = z === 'utc'
+          ? new Date(Date.UTC(y, m - 1, d, 12, 0, 0, 0))
+          : new Date(y, m - 1, d, 12, 0, 0, 0);
+      }
+    }
+    return getCycleDateKey(resetTime, resetZone, noonInstant);
+  }
+
+  /**
+   * Merges NYT `SyncedRecord` entries into `games` and `historyLogs` while strictly preserving any
+   * existing `Completed` or `Failed` Dailies logs (only filling unlogged days or upgrading auto-marked
+   * `Missed` placeholders).
+   */
+  function mergeNytSyncedRecords(games, historyLogs, records, opts) {
+    const gs = Array.isArray(games) ? games : [];
+    const logs = Array.isArray(historyLogs) ? historyLogs : [];
+    const recs = Array.isArray(records) ? records : [];
+    const refDate = (opts && opts.refDate instanceof Date) ? opts.refDate : new Date();
+    const selectedSet = (opts && Array.isArray(opts.selectedKeys)) ? new Set(opts.selectedKeys) : null;
+    const formatTime = (opts && typeof opts.formatTime === 'function')
+      ? opts.formatTime
+      : () => 'NYT Sync';
+
+    const gamesByNytKey = new Map();
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      if (!g || typeof g !== 'object' || g.archived || g.nonDaily) continue;
+      let k = matchNytSyncKey(g.url);
+      if (!k && Array.isArray(g.altUrls)) {
+        for (let j = 0; j < g.altUrls.length && !k; j++) k = matchNytSyncKey(g.altUrls[j]);
+      }
+      if (!k) continue;
+      if (!gamesByNytKey.has(k)) gamesByNytKey.set(k, []);
+      gamesByNytKey.get(k).push(g);
+    }
+
+    const rowByGameDate = new Map();
+    const rowByNameDate = new Map();
+    for (let i = 0; i < logs.length; i++) {
+      const l = logs[i];
+      if (!l || typeof l.date !== 'string') continue;
+      if (l.gameId) {
+        const k = `${l.gameId}|${l.date}`;
+        if (!rowByGameDate.has(k)) rowByGameDate.set(k, l);
+      }
+      if (l.gameName) {
+        const nk = `${l.gameName}|${l.date}`;
+        if (!rowByNameDate.has(nk)) rowByNameDate.set(nk, l);
+      }
+    }
+
+    const isAutoMissed = (s) => !s || /^auto-marked missed\b/i.test(String(s).trim());
+    const touchedGames = new Set();
+    const updatedTodayGameNames = [];
+    const updatedTodaySeen = new Set();
+    let addedCount = 0;
+
+    for (let i = 0; i < recs.length; i++) {
+      const rec = recs[i];
+      if (!rec || typeof rec !== 'object') continue;
+      const nytKey = String(rec.nytKey || '').trim().toLowerCase();
+      const printDate = String(rec.printDate || '').trim();
+      const outcomeLabel = rec.outcome === 'Failed' ? 'Failed' : (rec.outcome === 'Completed' ? 'Completed' : '');
+      if (!nytKey || !DATE_KEY_RE.test(printDate) || !outcomeLabel) continue;
+      if (selectedSet && !selectedSet.has(nytKey)) continue;
+
+      const matched = gamesByNytKey.get(nytKey);
+      if (!matched || !matched.length) continue;
+
+      for (let m = 0; m < matched.length; m++) {
+        const g = matched[m];
+        const liveCycleKey = getCycleDateKey(g.resetTime, g.resetZone, refDate);
+        const cycleKey = nytPrintDateToCycleKey(nytKey, printDate, g.resetTime, g.resetZone);
+        if (!DATE_KEY_RE.test(cycleKey) || cycleKey > liveCycleKey) continue;
+
+        if (!g.dayHistory || typeof g.dayHistory !== 'object') g.dayHistory = {};
+        const curDay = g.dayHistory[cycleKey];
+        const existingRow = rowByGameDate.get(`${g.id}|${cycleKey}`) || rowByNameDate.get(`${g.name}|${cycleKey}`);
+
+        // Never overwrite an existing Completed or Failed Dailies entry.
+        if (curDay === 'completed' || curDay === 'failed') continue;
+        if (existingRow && (existingRow.outcome === 'Completed' || existingRow.outcome === 'Failed')) continue;
+        if (existingRow && existingRow.outcome === 'Missed' && !isAutoMissed(existingRow.score)) continue;
+
+        const dayStatus = outcomeLabel === 'Failed' ? 'failed' : 'completed';
+        const scoreText = String(rec.score || '').replace(/\r\n/g, '\n').trim();
+        const timeMs = Number(rec.timeMs) > 0 && Number.isFinite(Number(rec.timeMs)) ? Math.round(Number(rec.timeMs)) : 0;
+        const tsMs = Number(rec.timestampSec) > 0 && Number.isFinite(Number(rec.timestampSec))
+          ? Math.round(Number(rec.timestampSec) * 1000)
+          : 0;
+        const isCurrentCycle = cycleKey === liveCycleKey;
+        const recentStamp = tsMs > 0 && Math.abs(refDate.getTime() - tsMs) <= 48 * 3600000;
+
+        g.dayHistory[cycleKey] = dayStatus;
+        if (isCurrentCycle) {
+          g.lastCycleKey = liveCycleKey;
+          g.status = dayStatus;
+          g.todayScore = scoreText;
+        }
+
+        const timeDisplay = recentStamp ? formatTime(new Date(tsMs)) : 'NYT Sync';
+        if (existingRow) {
+          existingRow.gameId = g.id;
+          existingRow.gameName = g.name;
+          if (g.icon) existingRow.icon = g.icon;
+          existingRow.outcome = outcomeLabel;
+          existingRow.score = scoreText;
+          existingRow.localTime = timeDisplay;
+          existingRow.syncedFrom = 'nyt';
+          if (timeMs > 0) existingRow.timeMs = timeMs;
+          if (isCurrentCycle) existingRow.loggedAt = recentStamp ? tsMs : refDate.getTime();
+          rowByGameDate.set(`${g.id}|${cycleKey}`, existingRow);
+        } else {
+          const newRow = {
+            date: cycleKey,
+            localTime: timeDisplay,
+            gameId: g.id,
+            gameName: g.name,
+            icon: g.icon || '',
+            outcome: outcomeLabel,
+            score: scoreText,
+            streak: 0,
+            syncedFrom: 'nyt'
+          };
+          if (timeMs > 0) newRow.timeMs = timeMs;
+          if (isCurrentCycle) newRow.loggedAt = recentStamp ? tsMs : refDate.getTime();
+          logs.unshift(newRow);
+          rowByGameDate.set(`${g.id}|${cycleKey}`, newRow);
+          rowByNameDate.set(`${g.name}|${cycleKey}`, newRow);
+        }
+
+        addedCount += 1;
+        touchedGames.add(g);
+        if (isCurrentCycle && !updatedTodaySeen.has(g.id)) {
+          updatedTodaySeen.add(g.id);
+          updatedTodayGameNames.push(g.name);
+        }
+      }
+    }
+
+    if (touchedGames.size > 0) {
+      touchedGames.forEach((g) => {
+        recomputeGameStatsFromHistory(g, refDate);
+        recomputeLogStreaks(g, logs);
+      });
+      sortHistoryLogs(logs);
+    }
+
+    return {
+      addedCount,
+      updatedTodayGames: updatedTodayGameNames,
+      touchedGameIds: [...touchedGames].map((g) => g.id)
+    };
+  }
+
   return {
+    NYT_SYNC_GAMES,
+    matchNytSyncKey,
+    nytPrintDateToCycleKey,
+    mergeNytSyncedRecords,
     gameLinkKey,
     canonicalGameLink,
     canonicalUrlKey,
