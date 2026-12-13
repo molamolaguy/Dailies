@@ -44,7 +44,10 @@ object ReminderChannel {
  * The lead time is the app-wide setting unless the game sets its own `reminderMinutes`
  * (0 = never remind for this game; absent or -1 = use the app-wide setting).
  */
-class StreakReminderPlanner(private val localTimeZone: TimeZone = TimeZone.getDefault()) {
+class StreakReminderPlanner(
+    private val localTimeZone: TimeZone = TimeZone.getDefault(),
+    private val isNotificationSuppressed: (JSONObject) -> Boolean = { false }
+) {
     class Candidate(
         val id: String,
         val name: String,
@@ -56,6 +59,7 @@ class StreakReminderPlanner(private val localTimeZone: TimeZone = TimeZone.getDe
 
     /** This game's lead time: its own setting when it has one, else [defaultLeadMs] when reset alerts are enabled. */
     fun leadFor(g: JSONObject, defaultLeadMs: Long): Long {
+        if (isNotificationSuppressed(g)) return 0L
         val own = if (g.has("reminderMinutes")) g.optInt("reminderMinutes", -1) else -1
         return when {
             own < 0 -> if (g.optBoolean("notifyEnabled", true)) defaultLeadMs else 0L
@@ -308,13 +312,20 @@ object StreakReminders {
     }
 
     /** Posts any due reminder (merging with unread shade items), and arms the next check. */
+    private fun plannerFor(ctx: Context): StreakReminderPlanner {
+        val muteNyt = NytGamesSync.muteAlertsWithNytApp(ctx) && NytGamesSync.isNytAppInstalled(ctx)
+        return StreakReminderPlanner(
+            isNotificationSuppressed = { g -> muteNyt && NytGamesSync.isAnyNytGameUrl(g.optString("url")) }
+        )
+    }
+
     fun run(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
         runCatching { NytGamesSync.syncBeforeReminderCheck(ctx, nowMs) }
         runCatching { HubActivity.notifyNytPendingIfAlive() }
         synchronized(ScheduleLock) {
             val leadMs = leadMinutes(ctx) * 60_000L
             val games = GameStore.load(ctx)
-            val planner = StreakReminderPlanner()
+            val planner = plannerFor(ctx)
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val due = planner.due(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
             val stillOpen = planner.openDue(games, nowMs, leadMs)
@@ -338,7 +349,7 @@ object StreakReminders {
     fun schedule(ctx: Context, nowMs: Long = System.currentTimeMillis()) = synchronized(ScheduleLock) {
         val leadMs = leadMinutes(ctx) * 60_000L
         val games = GameStore.load(ctx)
-        val planner = StreakReminderPlanner()
+        val planner = plannerFor(ctx)
         val stillOpen = planner.openDue(games, nowMs, leadMs)
         reconcileActiveReminder(ctx, planner, stillOpen, leadMs)
         scheduleLocked(ctx, games, nowMs, leadMs)
@@ -386,7 +397,7 @@ object StreakReminders {
             return
         }
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val at = StreakReminderPlanner().nextCheck(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
+        val at = plannerFor(ctx).nextCheck(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
         if (at == null) { runCatching { am.cancel(pendingIntent(ctx)) }; return }
         val targetAt = if (minAtMs > 0L) maxOf(at, minAtMs) else at
         // A reminder minutes late is fine, so an inexact alarm is enough when exact ones aren't allowed.

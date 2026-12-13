@@ -463,9 +463,9 @@ class HubSmokeTest {
                     "state.settings.groupDone = false; state.settings.compactCards = false;" +
                     "switchNavigation('dashboard', { settled: true }); renderGamesGrid();" +
                     "const toggle = document.querySelector('[data-action=\"toggle-card-result\"][data-id=\"w-res\"]');" +
-                    "const panelBefore = document.getElementById('gcResult_w-res').classList.contains('hidden');" +
+                    "const panelBefore = !document.getElementById('gcResult_w-res').classList.contains('is-open');" +
                     "toggle.click();" +
-                    "const panelAfter = !document.getElementById('gcResult_w-res').classList.contains('hidden');" +
+                    "const panelAfter = document.getElementById('gcResult_w-res').classList.contains('is-open') && toggle.closest('.gc-result-wrap').classList.contains('is-open');" +
                     "const chipText = toggle.querySelector('.gc-result-chip').textContent;" +
                     "const preText = document.querySelector('#gcResult_w-res .gc-result-score').textContent;" +
                     "selectedCalendarGameId = 'w-res';" +
