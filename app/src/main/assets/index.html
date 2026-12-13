@@ -3401,6 +3401,14 @@
       });
     }
 
+    /** True when NYT Games auto-sync is turned on and actively manages this game's schedule and logs. */
+    function isNytSyncedGame(game) {
+      if (!game || typeof nytSyncUiState === 'undefined') return false;
+      if (!nytSyncUiState.signedIn || !nytSyncUiState.autoSync) return false;
+      const key = HubCore.matchNytSyncKey(game.url);
+      return Boolean(key && Array.isArray(nytSyncUiState.selectedGames) && nytSyncUiState.selectedGames.includes(key));
+    }
+
     function buildGameCardHtml(g, idx, totalVisible, isCompact) {
       const status = (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') ? g.status : 'ready';
       const statusLabel = STATUS_LABELS[status];
@@ -3413,7 +3421,8 @@
           <button type="button" data-action="move-up" data-id="${id}" ${isFirst ? 'disabled' : ''} class="icon-btn" aria-label="Move up">${img('up', '')}</button>
           <button type="button" data-action="move-down" data-id="${id}" ${isLast ? 'disabled' : ''} class="icon-btn" aria-label="Move down">${img('down', '')}</button>
         </div>`;
-      // A finished game with today's entry logged hides ✓; the entry is edited from the game's settings.
+      // A finished game with today's entry logged hides ✓; NYT-synced games also hide ✓ and settings.
+      const nytManaged = isNytSyncedGame(g);
       const todayRow = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
       const loggedToday = (status === 'completed' || status === 'failed') && Boolean(todayRow);
       const rawTodayScore = todayRow ? String(todayRow.score || '').trim() : '';
@@ -3438,26 +3447,30 @@
             <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
           </div>
         </div>` : '';
-      const logBtn = loggedToday ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
+      const logBtn = (loggedToday || nytManaged) ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
       const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
 
       if (isCompact) {
         const compactStatusMarker = status === 'completed'
           ? `<span data-role="card-status-pill" class="status-star status-completed" role="img" aria-label="${statusLabel}" title="${statusLabel}">★</span>`
           : `<span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>`;
+        const compactTitle = nytManaged
+          ? `<h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>`
+          : `<h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>`;
         return `
           <article data-card-game-id="${id}" class="glass-card game-card compact">
             <div class="m3-shape-avatar-compact m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-4 h-4')}</div>
-            <h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>
+            ${compactTitle}
             ${compactStatusMarker}
             <div class="gc-actions">${reorder}${logBtn}${playBtn}</div>
           </article>`;
       }
 
       // (1.9.0: no personal-best tag on the card; bests show on Streaks & Log, under the calendar.)
+      const editBtn = nytManaged ? '' : `<button type="button" data-action="edit" data-id="${id}" class="icon-btn ghost" aria-label="Edit game" title="Edit game">${img('settings', '')}</button>`;
       const actions = `
         ${logBtn}
-        <button type="button" data-action="edit" data-id="${id}" class="icon-btn ghost" aria-label="Edit game" title="Edit game">${img('settings', '')}</button>
+        ${editBtn}
         ${playBtn}`;
       const timerText = formatDurationHMS(getMsUntilNextReset(g.resetTime, g.resetZone));
       const localResetStr = formatLocalResetTime(g.resetTime, g.resetZone);
@@ -5078,12 +5091,13 @@
       document.getElementById('gameActionsTitle').textContent = g.name;
       document.getElementById('gameActionsSub').textContent = [g.category, `Resets ${formatLocalResetTime(g.resetTime, g.resetZone)}`, g.streak ? `🔥 ${g.streak}d` : ''].filter(Boolean).join(' · ');
       document.getElementById('gameActionsNotes').classList.add('hidden');
+      const nytManaged = isNytSyncedGame(g);
       const acts = [
         ['play', 'Play', ''],
-        g.status === 'ready' ? ['log', 'Log result', ''] : null,
+        (!nytManaged && g.status === 'ready') ? ['log', 'Log result', ''] : null,
         ['notes', g.notes ? 'Edit notes' : 'Add notes', ''],
         ['stats', 'Stats & calendar', ''],
-        ['reset', 'Change reset time', ''],
+        nytManaged ? null : ['reset', 'Change reset time', ''],
         IS_WEB ? null : ['alerts', g.notifyEnabled ? 'Mute alerts' : 'Turn alerts on', ''],
         ['copy', 'Copy link', ''],
         ['archive', 'Archive', ''],
@@ -7109,7 +7123,12 @@
       pre.classList.toggle('hidden', !score);
       document.getElementById('btnDayEntryCopy').classList.toggle('hidden', !score);
       document.getElementById('dayEntryEmpty').classList.toggle('hidden', Boolean(row || outcome));
-      document.getElementById('btnDayEntryEdit').textContent = row || outcome ? 'Edit' : 'Log result';
+      const editBtn = document.getElementById('btnDayEntryEdit');
+      if (editBtn) {
+        const nytManaged = isNytSyncedGame(game);
+        editBtn.classList.toggle('hidden', nytManaged);
+        editBtn.textContent = row || outcome ? 'Edit' : 'Log result';
+      }
       openModal('modalDayEntry');
     }
 
@@ -8963,7 +8982,10 @@
         r.getAttribute('data-amoled'), r.getAttribute('data-cards'), new Date().toDateString()].join('|');
     }
     function dashboardRenderKey() {
-      return [stateRev, state.activeFilter, doneSectionOpen, hubSortMode(), new Date().toDateString(), new Date().getHours()].join('|');
+      const nytKey = (typeof nytSyncUiState !== 'undefined' && nytSyncUiState.signedIn && nytSyncUiState.autoSync)
+        ? nytSyncUiState.selectedGames.join(',')
+        : '';
+      return [stateRev, state.activeFilter, doneSectionOpen, hubSortMode(), new Date().toDateString(), new Date().getHours(), nytKey].join('|');
     }
 
     function switchNavigation(targetView, anim) {
@@ -9564,6 +9586,7 @@
     let prevUrlInputValue = '';
 
     function openAddOrEditModal(prefillData, existingGame) {
+      if (existingGame && isNytSyncedGame(existingGame)) return;
       document.getElementById('modalAddTitle').textContent = existingGame ? `Edit ${existingGame.name}` : 'Add Daily Game';
       document.getElementById('editGameId').value = existingGame ? existingGame.id : '';
       const addPageEl = document.getElementById('modalAddGame');
@@ -9718,7 +9741,7 @@
       hideReturnPrompt();
       checkDailyRollovers({ silent: true });
       const game = state.games.find((g) => g.id === gameId);
-      if (!game) return;
+      if (!game || isNytSyncedGame(game)) return;
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
       const isPast = Boolean(wanted && wanted !== currentKey && HubCore.DATE_KEY_RE.test(wanted)
@@ -10411,6 +10434,7 @@
         if (sharedUrl) window.handleSharedUrl(sharedUrl);
       } catch (e) {}
 
+      refreshNytSyncStatusFromBridge('background');
       renderVisibleTab();
       flushSyncNativeNow();
       startLiveTickTimer();
