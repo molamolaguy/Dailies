@@ -205,7 +205,7 @@
         <h1 class="hub-title-text">Dailies</h1>
       </div>
       <div class="hub-topbar-actions">
-        <button id="btnHeaderReady" type="button" class="hero-pill hero-pill-ready" title="Go to Daily Hub"><span class="dot" aria-hidden="true"></span><strong id="kpiReadyCount">0</strong><span class="ready-label">ready</span></button>
+        <button id="btnHeaderReady" type="button" class="hero-pill hero-pill-ready" title="Go to Daily Hub"><span class="dot" aria-hidden="true"></span><span class="dot-star hidden" aria-hidden="true">★</span><strong id="kpiReadyCount">0</strong><span class="ready-label">ready</span></button>
         <button id="btnHeaderStreak" type="button" class="hero-pill hero-pill-streak" title="View My Results"><span aria-hidden="true">🔥</span><span class="sr-only">Top streak</span><strong id="kpiTopStreak">0d</strong></button>
         <button id="btnCopyToday" type="button" class="copy-today hidden shrink-0 icon-label" aria-label="Today's results: copy or share" title="Today's results"><span class="ico ico-paste" aria-hidden="true"></span><span class="copy-label">Results</span></button>
       </div>
@@ -3329,10 +3329,14 @@
       const readyBtn = document.getElementById('btnHeaderReady');
       const readyCountEl = document.getElementById('kpiReadyCount');
       const readyLabelEl = readyBtn ? readyBtn.querySelector('.ready-label') : null;
+      const readyDotEl = readyBtn ? readyBtn.querySelector('.dot') : null;
+      const readyStarEl = readyBtn ? readyBtn.querySelector('.dot-star') : null;
       if (readyBtn) {
         readyBtn.classList.toggle('all-done', allDone);
         readyBtn.setAttribute('aria-label', allDone ? 'All done! Go to Daily Hub' : `${readyCount} ready — Go to Daily Hub`);
       }
+      if (readyDotEl) readyDotEl.classList.toggle('hidden', allDone);
+      if (readyStarEl) readyStarEl.classList.toggle('hidden', !allDone);
       if (readyCountEl) readyCountEl.textContent = allDone ? 'All done!' : String(readyCount);
       if (readyLabelEl) readyLabelEl.classList.toggle('hidden', allDone);
       document.getElementById('kpiDoneCount').textContent = `${doneCount} / ${total}`;
@@ -3438,17 +3442,15 @@
       const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
 
       if (isCompact) {
-        const compactChip = scoreSummary.length <= 12 ? scoreSummary : 'Result';
-        const compactToggle = hasCompletedResult
-          ? `<button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-compact-btn" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}" aria-label="Today's result: ${escapeHtml(scoreSummary)}" title="Today's result"><span class="gc-result-chip">${escapeHtml(compactChip)}</span><span class="chev" aria-hidden="true"></span></button>`
-          : '';
+        const compactStatusMarker = status === 'completed'
+          ? `<span data-role="card-status-pill" class="status-star status-completed" role="img" aria-label="${statusLabel}" title="${statusLabel}">★</span>`
+          : `<span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>`;
         return `
-          <article data-card-game-id="${id}" class="glass-card game-card compact${hasCompletedResult ? ' has-result' : ''}">
+          <article data-card-game-id="${id}" class="glass-card game-card compact">
             <div class="m3-shape-avatar-compact m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-4 h-4')}</div>
             <h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>
-            <span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>
-            <div class="gc-actions">${reorder}${logBtn}${compactToggle}${playBtn}</div>
-            ${resultPanelHtml}
+            ${compactStatusMarker}
+            <div class="gc-actions">${reorder}${logBtn}${playBtn}</div>
           </article>`;
       }
 
