@@ -381,6 +381,9 @@ class HubActivity : ComponentActivity() {
     }
 
     @Volatile private var updateInProgress = false
+    private var startupNytSyncPending = false
+    private var startupNytSyncCompletedAt = 0L
+    private var launchedExternalNytApp = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -396,6 +399,28 @@ class HubActivity : ComponentActivity() {
         // write files, and the hub doesn't need to wait for it to appear.
         val appCtx = applicationContext
         val isFreshOpen = savedInstanceState == null
+        if (isFreshOpen && NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(appCtx)) {
+            startupNytSyncPending = true
+            Thread {
+                val outcome = runCatching { NytGamesSync.syncRecent(appCtx, force = true) }.getOrNull()
+                val json = outcome?.toJson {
+                    put("auto", true)
+                    put("fromStartup", true)
+                    put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    startupNytSyncCompletedAt = SystemClock.elapsedRealtime()
+                    if (json != null) {
+                        runJs("window.onNytSyncResult && window.onNytSyncResult(${jsSafeJson(json)})")
+                    }
+                    if (startupNytSyncPending) {
+                        startupNytSyncPending = false
+                        maybeRevealHub()
+                    }
+                }
+            }.start()
+        }
         Thread {
             runCatching { DailyRefreshWorker.refreshAndSchedule(appCtx) }
             runCatching { AutoBackup.schedule(appCtx) }
@@ -599,6 +624,12 @@ class HubActivity : ComponentActivity() {
         val queued = pendingJs.toList()
         pendingJs.clear()
         queued.forEach { webView.evaluateJavascript(it, null) }
+        maybeRevealHub()
+    }
+
+    /** Reveals the hub once the page is ready AND any startup NYT sync has finished (or timed out). */
+    private fun maybeRevealHub() {
+        if (!pageReady || startupNytSyncPending || isFinishing || isDestroyed) return
         revealHub()
     }
 
@@ -619,8 +650,12 @@ class HubActivity : ComponentActivity() {
                 return true
             }
         })
-        // Never more than this on the launch screen, whatever the page does.
-        content.postDelayed({ releaseLaunchScreen(); removeLaunchCover() }, MAX_LAUNCH_HOLD_MS)
+        // Never more than ~3s on the launch screen, even if startup NYT sync or the page is slow/offline.
+        content.postDelayed({
+            startupNytSyncPending = false
+            releaseLaunchScreen()
+            removeLaunchCover()
+        }, MAX_LAUNCH_HOLD_MS)
     }
 
     private fun releaseLaunchScreen() {
@@ -676,7 +711,11 @@ class HubActivity : ComponentActivity() {
         else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             prewarmer().onHubResumed()
-            runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+            val justSyncedAtStartup = startupNytSyncCompletedAt > 0L &&
+                (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
+            if (!justSyncedAtStartup) {
+                runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+            }
         }
     }
 
@@ -851,7 +890,16 @@ class HubActivity : ComponentActivity() {
                 pushNotificationStatus()
                 if (launchCover == null) {
                     prewarmer().onHubResumed()
-                    runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+                    if (launchedExternalNytApp) {
+                        launchedExternalNytApp = false
+                        if (NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
+                            triggerNytSyncAsync(force = true)
+                        } else {
+                            runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+                        }
+                    } else {
+                        runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
+                    }
                 }
             }
         }
@@ -1589,7 +1637,28 @@ class HubActivity : ComponentActivity() {
         if (pageReady && ::webView.isInitialized) webView.evaluateJavascript(js, null) else pendingJs.add(js)
     }
 
+    private fun launchInNytGamesApp(url: String): Boolean {
+        val deepLink = Intent(Intent.ACTION_VIEW, url.toUri())
+            .setPackage(NytGamesSync.NYT_APP_PACKAGE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { startActivity(deepLink) }.isSuccess) {
+            launchedExternalNytApp = true
+            return true
+        }
+        val launcher = packageManager?.getLaunchIntentForPackage(NytGamesSync.NYT_APP_PACKAGE)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ?: return false
+        if (runCatching { startActivity(launcher) }.isSuccess) {
+            launchedExternalNytApp = true
+            return true
+        }
+        return false
+    }
+
     private fun launchGame(gameId: String, name: String, url: String, lineup: String? = null, playAll: Boolean = false) {
+        if (!playAll && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
+            return
+        }
         val loggedFromLineup = lineup?.let { json ->
             runCatching {
                 val arr = JSONArray(json)
@@ -2331,6 +2400,21 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun setNytSyncPrefs(autoSync: Boolean, selectedGamesJson: String) {
             NytGamesSync.savePrefs(applicationContext, autoSync, selectedGamesJson)
+        }
+
+        @JavascriptInterface
+        fun setNytMuteAlertsWithApp(enabled: Boolean): String {
+            val appCtx = applicationContext
+            NytGamesSync.setMuteAlertsWithNytApp(appCtx, enabled)
+            Thread { runCatching { DailyRefreshWorker.scheduleNextReset(appCtx) } }.start()
+            return NytGamesSync.statusJson(appCtx)
+        }
+
+        @JavascriptInterface
+        fun setNytOpenInApp(enabled: Boolean): String {
+            val appCtx = applicationContext
+            NytGamesSync.setOpenInNytApp(appCtx, enabled)
+            return NytGamesSync.statusJson(appCtx)
         }
 
         @JavascriptInterface

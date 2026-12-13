@@ -167,6 +167,7 @@ class GameActivity : ComponentActivity() {
     /** True when the active game was already completed with a logged result before entering. */
     private var currentGameLoggedResult = false
     private var shareHookScriptHandler: androidx.webkit.ScriptHandler? = null
+    private var darkPagesScriptHandler: androidx.webkit.ScriptHandler? = null
     /** Marks the page hook's messages as the app's own; the page can't read it (see share-hook.js). */
     private val pageKey: String = UUID.randomUUID().toString().replace("-", "")
     /** After the hook says it pressed a Share button: windows, other apps and downloads stay shut. */
@@ -494,14 +495,26 @@ class GameActivity : ComponentActivity() {
     private var accentColors = intArrayOf(0, 0)
     private var donePrompt: View? = null
 
+    private fun isDarkPagesActive(): Boolean = GamePrefs.darkPages(this) && !ThemePrefs.isLight(this)
+
+    private fun darkPagesScript(): String {
+        val amoled = ThemePrefs.isAmoled(this)
+        return "window.__dailiesDarkCfg={amoled:$amoled};\n" + pageScript("game/dark-pages.js")
+    }
+
     /**
-     * Dark theme + "Dark Game Pages": WebView darkens pages that don't offer a dark theme of their
-     * own (pages that do, via prefers-color-scheme or color-scheme, keep their own design).
+     * Dark theme + "Dark Game Pages": enables Chromium algorithmic darkening for light-only sites
+     * while [dark-pages.js] handles NYT Games cleanly, propagates prefers-color-scheme: dark, and
+     * protects already-dark games from double-darkening.
      */
     private fun applyDarkPages(view: WebView) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) return
-        val on = GamePrefs.darkPages(this) && !ThemePrefs.isLight(this)
-        runCatching { androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, on) }
+        val on = isDarkPagesActive()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            runCatching { androidx.webkit.WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, on) }
+        }
+        if (::webView.isInitialized && view === webView) {
+            syncDarkPagesRegistration()
+        }
     }
 
     // JavaScript is required: the games are web apps.
@@ -1120,6 +1133,7 @@ class GameActivity : ComponentActivity() {
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 syncShareHookRegistration()
+                syncDarkPagesRegistration()
                 if (blockAdsSetting) WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/cosmetic.js"), anyOrigin)
                 WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/download-hook.js"), anyOrigin)
                 WebViewCompat.addDocumentStartJavaScript(webView, selectMenuScript(), anyOrigin)
@@ -1152,6 +1166,17 @@ class GameActivity : ComponentActivity() {
             shareHookScriptHandler = null
             if (isAutoLogActive()) {
                 shareHookScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, shareHookScript(), setOf("*"))
+            }
+        }
+    }
+
+    private fun syncDarkPagesRegistration() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) || !::webView.isInitialized) return
+        runCatching {
+            darkPagesScriptHandler?.remove()
+            darkPagesScriptHandler = null
+            if (isDarkPagesActive()) {
+                darkPagesScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, darkPagesScript(), setOf("*"))
             }
         }
     }
@@ -1195,6 +1220,7 @@ class GameActivity : ComponentActivity() {
             if (blockAdsSetting && adBlockActive) webView.evaluateJavascript(pageScript("game/cosmetic.js"), null)
             webView.evaluateJavascript(pageScript("game/download-hook.js"), null)
         }
+        if (isDarkPagesActive()) webView.evaluateJavascript(darkPagesScript(), null)
         webView.evaluateJavascript(selectMenuScript(), null)
         if (GamePrefs.hideCookies(this)) webView.evaluateJavascript(pageScript("game/cookie-hide.js"), null)
         if (GamePrefs.pullRefresh(this)) webView.evaluateJavascript(pullRefreshScript(), null)

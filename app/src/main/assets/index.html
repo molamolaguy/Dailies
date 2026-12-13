@@ -212,6 +212,14 @@
     </div>
   </header>
 
+  <!-- Daily Hub Pull-to-Refresh Indicator -->
+  <div id="hubPullRefresh" class="hub-pull-refresh" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <polyline points="21 3 21 9 15 9" />
+    </svg>
+  </div>
+
   <!-- Edge-to-Edge Material 3 Scaffold Main Content Container -->
   <main id="m3Scaffold" class="m3-scaffold max-w-3xl mx-auto space-y-4">
 
@@ -747,6 +755,30 @@
                 <p id="nytImportStatusText" class="text-[11px] text-slate-400" role="status" aria-live="polite"></p>
               </div>
             </div>
+
+            <div class="set-row space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-bold text-white">NYT Games App</p>
+                <span id="nytAppInstalledBadge" class="nyt-status-pill" data-state="signed-out">Not installed</span>
+              </div>
+              <p id="nytAppInstalledHint" class="text-[11px] text-slate-400 leading-relaxed">These options activate automatically whenever the NYT Games app is installed on this phone.</p>
+            </div>
+
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Silence NYT Notifications When App Is Installed</p>
+                <p class="text-[11px] text-slate-400">Mute Dailies reset alerts and streak reminders for all NYT games while the NYT Games app is installed to avoid duplicate notifications</p>
+              </div>
+              <input id="settingNytMuteAlertsWithApp" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Open NYT Games in NYT App</p>
+                <p class="text-[11px] text-slate-400">Tapping Play on any NYT game in the Daily Hub opens the NYT Games app instead of the in-app web player</p>
+              </div>
+              <input id="settingNytOpenInApp" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
           </div>
         </div>
       </div>
@@ -1528,7 +1560,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.14.3';
+    const APP_VERSION = '1.15.0';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -3353,18 +3385,16 @@
       const grid = document.getElementById('gamesGrid');
       const card = grid && [...grid.querySelectorAll('[data-card-game-id]')].find((el) => el.getAttribute('data-card-game-id') === gameId);
       if (!card) { renderGamesGrid(); return; }
-      const btn = card.querySelector('[data-action="toggle-card-result"]');
+      const wrap = card.querySelector('.gc-result-wrap');
       const panel = card.querySelector('.gc-result-panel');
-      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (wrap) wrap.classList.toggle('is-open', willOpen);
       if (panel) {
-        panel.classList.toggle('hidden', !willOpen);
-        if (willOpen && !REDUCED_MOTION && typeof panel.animate === 'function') {
-          panel.animate(
-            [{ opacity: 0, transform: 'translate3d(0, -6px, 0)' }, { opacity: 1, transform: 'none' }],
-            { duration: 190, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
-          );
-        }
+        panel.classList.toggle('is-open', willOpen);
+        panel.setAttribute('aria-hidden', String(!willOpen));
       }
+      card.querySelectorAll('[data-action="toggle-card-result"]').forEach((btn) => {
+        btn.setAttribute('aria-expanded', String(willOpen));
+      });
     }
 
     function buildGameCardHtml(g, idx, totalVisible, isCompact) {
@@ -3389,12 +3419,20 @@
       const scoreSummary = hasCompletedResult ? summarizeCardResult(g, rawTodayScore) : '';
       const resultPanelId = `gcResult_${id}`;
       const resultPanelHtml = hasCompletedResult ? `
-        <div id="${resultPanelId}" class="gc-result-panel${isResultOpen ? '' : ' hidden'}">
-          <div class="gc-result-head">
-            <span class="gc-result-summary"><span class="gc-result-summary-k">Today's score</span><span class="gc-result-summary-v">${escapeHtml(scoreSummary)}</span></span>
-            <button type="button" data-action="copy-card-result" data-id="${id}" class="hist-copy gc-result-copy icon-label"><span class="ico ico-paste" aria-hidden="true"></span>Copy</button>
+        <div id="${resultPanelId}" class="gc-result-panel${isResultOpen ? ' is-open' : ''}" aria-hidden="${isResultOpen ? 'false' : 'true'}">
+          <div class="gc-result-panel-inner">
+            <div class="gc-result-head">
+              <button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-summary" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}">
+                <span class="gc-result-summary-k">Today's score</span>
+                <span class="gc-result-summary-v">${escapeHtml(scoreSummary)}</span>
+              </button>
+              <div class="gc-result-head-actions">
+                <button type="button" data-action="copy-card-result" data-id="${id}" class="hist-copy gc-result-copy icon-label"><span class="ico ico-paste" aria-hidden="true"></span>Copy</button>
+                <button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-collapse" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}" aria-label="Hide today's result" title="Hide today's result"><span class="chev" aria-hidden="true"></span></button>
+              </div>
+            </div>
+            <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
           </div>
-          <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
         </div>` : '';
       const logBtn = loggedToday ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
       const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
@@ -3422,14 +3460,18 @@
       const timerText = formatDurationHMS(getMsUntilNextReset(g.resetTime, g.resetZone));
       const localResetStr = formatLocalResetTime(g.resetTime, g.resetZone);
       const resultBlock = hasCompletedResult ? `
-          <div class="gc-result-wrap">
-            <button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-toggle" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}">
-              <span class="gc-result-toggle-main">
-                <span class="gc-result-label">Today's result</span>
-                <span class="gc-result-chip">${escapeHtml(scoreSummary)}</span>
-              </span>
-              <span class="chev" aria-hidden="true"></span>
-            </button>
+          <div class="gc-result-wrap${isResultOpen ? ' is-open' : ''}">
+            <div class="gc-result-toggle-slot">
+              <div class="gc-result-toggle-inner">
+                <button type="button" data-action="toggle-card-result" data-id="${id}" class="gc-result-toggle" aria-expanded="${isResultOpen ? 'true' : 'false'}" aria-controls="${resultPanelId}">
+                  <span class="gc-result-toggle-main">
+                    <span class="gc-result-label">Today's result</span>
+                    <span class="gc-result-chip">${escapeHtml(scoreSummary)}</span>
+                  </span>
+                  <span class="chev" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
             ${resultPanelHtml}
           </div>` : '';
       return `
@@ -5221,6 +5263,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.15.0': [
+        ['palette', 'Smarter Dark WebView Mode', 'Dark Game Pages now propagates dark mode cleanly, protects already-dark games from double-darkening, and uses a tailored NYT Games dark theme that keeps Crossword blocks, Connections categories, Wordle tiles, Spelling Bee hexagons, and Strands highlights crisp.'],
+        ['refresh', 'Daily Hub Pull-to-Refresh & Instant Startup Sync', 'Pull down from the top of the Daily Hub to check for app updates and sync NYT results. NYT account syncing now also runs during app startup so completed games are already logged when the hub opens.'],
+        ['sparkle', 'NYT Games App Integration & Hub Polish', 'New options in Settings → Account Syncing let you silence duplicate Dailies notifications and launch NYT games straight into the NYT Games app. Today\'s result dropdown now hides its short banner while open with a fluid fold animation, and fast taps after swiping to Settings register immediately.']
+      ],
       '1.14.3': [
         ['trophy', 'Connections Mistakes & Strands Hint Scoring', 'Connections now tracks mistakes (0–3 mistakes = Completed, 4 mistakes = Failed; fewer is better) and Strands tracks 💡 hints used (0 hints, 1 hint…; fewer is better) across Today\'s result, Score History, averages, and personal bests.'],
         ['sparkle', '"All done!" Header Badge & Faster Tab Taps', 'Completing every game for the day switches the top header ready pill to "All done!" in your active theme accent, and fast taps right after swiping or switching tabs now respond on the very first click.'],
@@ -7525,6 +7572,9 @@
       nytSyncUiState.signedIn = Boolean(raw.signedIn);
       nytSyncUiState.sessionExpired = Boolean(raw.sessionExpired);
       nytSyncUiState.autoSync = raw.autoSync !== false;
+      if (typeof raw.nytAppInstalled === 'boolean') nytSyncUiState.nytAppInstalled = raw.nytAppInstalled;
+      if (typeof raw.muteAlertsWithNytApp === 'boolean') nytSyncUiState.muteAlertsWithNytApp = raw.muteAlertsWithNytApp;
+      if (typeof raw.openInNytApp === 'boolean') nytSyncUiState.openInNytApp = raw.openInNytApp;
       if (Array.isArray(raw.selectedGames)) {
         const valid = new Set(HubCore.NYT_SYNC_GAMES.map((g) => g.key));
         nytSyncUiState.selectedGames = raw.selectedGames
@@ -7674,6 +7724,23 @@
       if (progWrap) progWrap.classList.toggle('hidden', !nytSyncUiState.importing && !nytSyncUiState.importText);
       if (progFill) progFill.style.width = `${Math.max(0, Math.min(100, Number(nytSyncUiState.importPct) || 0))}%`;
       if (progText) progText.textContent = nytSyncUiState.importText || '';
+
+      const appBadge = document.getElementById('nytAppInstalledBadge');
+      const appHint = document.getElementById('nytAppInstalledHint');
+      const chkMute = document.getElementById('settingNytMuteAlertsWithApp');
+      const chkOpen = document.getElementById('settingNytOpenInApp');
+      const installed = Boolean(nytSyncUiState.nytAppInstalled);
+      if (appBadge) {
+        appBadge.setAttribute('data-state', installed ? 'connected' : 'signed-out');
+        appBadge.textContent = installed ? 'Installed' : 'Not installed';
+      }
+      if (appHint) {
+        appHint.textContent = installed
+          ? 'NYT Games app detected on this phone. Both options below are active when enabled.'
+          : 'NYT Games app is not currently detected. If you install it later, enabled options below will activate automatically.';
+      }
+      if (chkMute) chkMute.checked = Boolean(nytSyncUiState.muteAlertsWithNytApp);
+      if (chkOpen) chkOpen.checked = Boolean(nytSyncUiState.openInNytApp);
     }
 
     function addSelectedNytGamesToHub() {
@@ -7777,34 +7844,40 @@
     }
 
     function syncNytProgress(force, source) {
-      if (!hasNytBridge()) return;
+      if (!hasNytBridge()) return false;
       const inHubSet = trackedNytGameKeysSet();
       const anySelectedInHub = nytSyncUiState.selectedGames.some((k) => inHubSet.has(k));
       if (force && source === 'manual') {
         if (!nytSyncUiState.signedIn) {
           showToast('Sign in first', 'Sign in to your NYT account above.', 'indigo');
-          return;
+          return false;
         }
         if (!nytSyncUiState.selectedGames.length) {
           showToast('No games selected', 'Select at least one NYT game above.', 'indigo');
-          return;
+          return false;
         }
         if (!anySelectedInHub) {
           showToast('Add games to Daily Hub first', 'Tap "Add selected games to Daily Hub" above so Dailies has cards to sync into.', 'indigo');
-          return;
+          return false;
+        }
+      } else if (source === 'pull') {
+        if (!nytSyncUiState.signedIn || nytSyncUiState.sessionExpired || nytSyncUiState.syncing || nytSyncUiState.importing || !anySelectedInHub) {
+          return false;
         }
       } else {
-        if (!nytSyncUiState.signedIn || !nytSyncUiState.autoSync || nytSyncUiState.sessionExpired) return;
-        if (nytSyncUiState.syncing || nytSyncUiState.importing || !anySelectedInHub) return;
+        if (!nytSyncUiState.signedIn || !nytSyncUiState.autoSync || nytSyncUiState.sessionExpired) return false;
+        if (nytSyncUiState.syncing || nytSyncUiState.importing || !anySelectedInHub) return false;
       }
       nytSyncUiState.syncing = true;
       nytSyncPendingSource = source || (force ? 'manual' : 'auto');
       renderNytSyncCard();
       try {
         window.AndroidBridge.syncNytNow(Boolean(force));
+        return true;
       } catch (e) {
         nytSyncUiState.syncing = false;
         renderNytSyncCard();
+        return false;
       }
     }
 
@@ -7850,20 +7923,24 @@
 
     window.onNytSyncResult = function (payload) {
       nytSyncUiState.syncing = false;
-      const src = nytSyncPendingSource || (payload && payload.force ? 'manual' : 'auto');
+      const src = nytSyncPendingSource || (payload && payload.fromStartup ? 'startup' : (payload && payload.force ? 'manual' : 'auto'));
       nytSyncPendingSource = '';
       if (payload && payload.status) ingestNytStatusPayload(payload.status, 'background');
+      let merged = null;
       if (payload && payload.authExpired) {
         nytSyncUiState.sessionExpired = true;
-        if (src === 'manual') {
+        if (src === 'manual' || src === 'pull') {
           showToast('NYT session expired', 'Sign in again under Settings → Account Syncing.', 'indigo');
         }
       } else if (payload && payload.ok) {
-        applyIncomingNytRecords(payload.records || [], { source: src });
+        merged = applyIncomingNytRecords(payload.records || [], { source: src === 'pull' ? 'pull' : src });
       } else if (src === 'manual') {
         showToast('Sync unavailable', (payload && payload.message) || "Couldn't reach NYT Games right now.", 'indigo');
       }
       renderNytSyncCard();
+      if (typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onNytDone) {
+        HubPullRefresh.onNytDone(payload, merged);
+      }
     };
 
     window.onNytImportProgress = function (pct, found, gameTitle) {
@@ -8002,15 +8079,23 @@
 
     // ---- Opt-in update check (Settings → About) ----
     let updateCheckManual = false;
-    function runUpdateCheck(manual) {
+    let updateCheckFromPull = false;
+    function runUpdateCheck(manual, opts) {
+      const fromPull = Boolean(opts && opts.fromPull);
       updateCheckManual = Boolean(manual);
+      updateCheckFromPull = fromPull;
       const out = document.getElementById('updateCheckResult');
       if (!(window.AndroidBridge && typeof window.AndroidBridge.checkForUpdate === 'function')) {
         if (out && manual) out.textContent = 'Update checks need the Android app.';
-        return;
+        return false;
       }
       if (out && manual) out.textContent = 'Checking…';
-      try { window.AndroidBridge.checkForUpdate(); } catch (e) {}
+      try {
+        window.AndroidBridge.checkForUpdate();
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
 
     window.onUpdateCheckResult = function (r) {
@@ -8018,7 +8103,11 @@
       if (!state.settings) state.settings = getDefaultSettings();
       const out = document.getElementById('updateCheckResult');
       const manual = updateCheckManual && !res.fromStartup;
-      if (!res.fromStartup) updateCheckManual = false;
+      const fromPull = updateCheckFromPull && !res.fromStartup;
+      if (!res.fromStartup) {
+        updateCheckManual = false;
+        updateCheckFromPull = false;
+      }
       if (res.ok) {
         state.settings.lastUpdateCheckAt = Date.now();
         saveState({ sync: false, keeps: ['dashboard'] });
@@ -8027,7 +8116,7 @@
         out.textContent = !res.ok ? "Couldn't reach GitHub. Try again later."
           : (res.newer ? `Dailies ${res.latest} is available.` : `You're up to date (${res.current || APP_VERSION}).`);
       }
-      if (res.ok && res.newer && (manual || res.latest !== state.settings.dismissedUpdate)) {
+      if (res.ok && res.newer && (manual || fromPull || res.latest !== state.settings.dismissedUpdate)) {
         updateCanInstall = res.canInstall !== false;
         const t = document.getElementById('updateBannerTitle');
         if (t) t.textContent = `Dailies ${res.latest} is available`;
@@ -8038,11 +8127,14 @@
           openConfirmModal(`Update to Dailies ${res.latest}?`,
             'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
             'Download & install', () => startInAppUpdate(), 'primary');
-        } else if (res.fromStartup) {
+        } else if (res.fromStartup || fromPull) {
           showToast(`Dailies ${res.latest} is available`,
             'Tap to download and install the update from GitHub.',
             'emerald', () => startInAppUpdate());
         }
+      }
+      if (fromPull && typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onUpdateDone) {
+        HubPullRefresh.onUpdateDone(res);
       }
     };
 
@@ -8554,7 +8646,14 @@
         return { ms, ease: `cubic-bezier(0.333, ${(slope / 3).toFixed(3)}, 0.667, 1)`, start: dx + Math.sign(d) * ahead };
       },
       _activeFinish: null,
+      _settlingEl: null,
+      _deferFinish: false,
+      _deferredPending: false,
+      _lastSettledAt: 0,
+      _skipPrimeOnce: false,
       finishNow() {
+        this._deferFinish = false;
+        this._deferredPending = false;
         const fn = this._activeFinish;
         if (fn) fn();
       },
@@ -8579,6 +8678,7 @@
         // The page moved at a fifth of the finger's speed while it stretched at the first or last page.
         const { ms, ease, start } = this.settleCurve(dx, target, n ? (v || 0) : (v || 0) * 0.2, w);
         tabAnimating = true;
+        this._settlingEl = (go && n) ? n.el : null;
         if (go && n) this.activateIncomingHitTest(cur, n);
         // 1.8.9: the glide starts where the page would be a frame after the finger lifts (it used to wait a
         // frame in place) and at the finger's speed (it used to set off at up to 3.6x that, or from a stop).
@@ -8596,13 +8696,16 @@
         let finished = false;
         const watchEl = (go && n) ? n.el : cur;
         let timerId = 0;
-        const onTrEnd = (ev) => {
-          if (!ev || (ev.target === watchEl && ev.propertyName === 'transform')) finish();
-        };
         const finish = () => {
           if (finished) return;
+          if (this._deferFinish) {
+            this._deferredPending = true;
+            return;
+          }
           finished = true;
+          this._deferredPending = false;
           if (this._activeFinish === finish) this._activeFinish = null;
+          if (this._settlingEl === (n && n.el)) this._settlingEl = null;
           if (timerId) { clearTimeout(timerId); timerId = 0; }
           if (watchEl) watchEl.removeEventListener('transitionend', onTrEnd);
           if (cur) { cur.style.transition = ''; cur.style.transform = ''; cur.style.pointerEvents = ''; }
@@ -8615,6 +8718,10 @@
             this.detach();
           }
           tabAnimating = false;
+          this._lastSettledAt = Date.now();
+        };
+        const onTrEnd = (ev) => {
+          if (!ev || (ev.target === watchEl && ev.propertyName === 'transform')) finish();
         };
         this._activeFinish = finish;
         if (watchEl) watchEl.addEventListener('transitionend', onTrEnd);
@@ -8624,17 +8731,196 @@
 
     let pendingTabSlideTarget = '';
     let pendingTabSlideFlush = null;
-    const finalizeActiveTabTransition = (e) => {
-      if (pendingTabSlideFlush && (!e || !e.target || !e.target.closest || !e.target.closest('#bottomNavWrapper'))) {
+    const INTERACTIVE_TAP_SELECTOR = '.fold-head, button, a, label, input, select, [role="button"], [data-action]';
+    let postSwipeTapGuard = null;
+
+    const clearPostSwipeTapGuard = () => {
+      if (!postSwipeTapGuard) return;
+      if (postSwipeTapGuard.timer) clearTimeout(postSwipeTapGuard.timer);
+      postSwipeTapGuard = null;
+    };
+
+    const pointFromEvent = (e) => {
+      if (e && e.touches && e.touches.length) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      if (e && e.changedTouches && e.changedTouches.length) return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+      return { x: Number(e && e.clientX) || 0, y: Number(e && e.clientY) || 0 };
+    };
+
+    const onTapGuardStart = (e) => {
+      if (e.type === 'pointerdown' && e.pointerType === 'touch') return;
+      const target = e && e.target && e.target.closest ? e.target.closest(INTERACTIVE_TAP_SELECTOR) : null;
+      const onNav = Boolean(e && e.target && e.target.closest && e.target.closest('#bottomNavWrapper'));
+      if (pendingTabSlideFlush && !onNav) {
         pendingTabSlideFlush();
       }
-      if (Pager._activeFinish) {
+      const inSettling = Boolean(Pager._activeFinish && Pager._settlingEl && e && e.target && Pager._settlingEl.contains(e.target));
+      const recentlySettled = (Date.now() - Pager._lastSettledAt) < 420;
+
+      if (inSettling) {
+        // Keep the settling page's layout & scroll offset locked while the finger is down so
+        // Android WebView doesn't shift the tapped control mid-touch and cancel the click.
+        Pager._deferFinish = true;
+        Pager._skipPrimeOnce = true;
+      } else if (Pager._activeFinish && !onNav) {
         Pager.finishNow();
       }
+
+      clearPostSwipeTapGuard();
+      if (target && !onNav && (inSettling || recentlySettled)) {
+        const pt = pointFromEvent(e);
+        postSwipeTapGuard = {
+          target,
+          x: pt.x,
+          y: pt.y,
+          moved: false,
+          clickSeen: false,
+          inSettling,
+          timer: 0
+        };
+      }
     };
-    ['pointerdown', 'touchstart'].forEach((evName) => {
-      window.addEventListener(evName, finalizeActiveTabTransition, { passive: true, capture: true });
-    });
+
+    const onTapGuardMove = (e) => {
+      if (e.type === 'pointermove' && e.pointerType === 'touch') return;
+      if (!postSwipeTapGuard || postSwipeTapGuard.moved) return;
+      const pt = pointFromEvent(e);
+      if (Math.abs(pt.x - postSwipeTapGuard.x) > 12 || Math.abs(pt.y - postSwipeTapGuard.y) > 12) {
+        postSwipeTapGuard.moved = true;
+        if (Pager._deferFinish) {
+          Pager._deferFinish = false;
+          if (Pager._deferredPending) Pager.finishNow();
+        }
+      }
+    };
+
+    const onTapGuardEnd = (e) => {
+      if (e.type === 'pointerup' && e.pointerType === 'touch') return;
+      const guard = postSwipeTapGuard;
+      if (!guard || guard.moved) {
+        clearPostSwipeTapGuard();
+        if (Pager._deferFinish) {
+          Pager._deferFinish = false;
+          if (Pager._deferredPending) Pager.finishNow();
+        }
+        return;
+      }
+      guard.timer = setTimeout(() => {
+        if (postSwipeTapGuard !== guard) return;
+        const shouldSynthesize = !guard.clickSeen && !guard.moved;
+        postSwipeTapGuard = null;
+        if (Pager._deferFinish || Pager._activeFinish) {
+          Pager.finishNow();
+        }
+        if (shouldSynthesize && guard.target && guard.target.isConnected) {
+          try { guard.target.click(); } catch (err) {}
+        }
+      }, 55);
+    };
+
+    window.addEventListener('touchstart', onTapGuardStart, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onTapGuardStart, { passive: true, capture: true });
+    window.addEventListener('touchmove', onTapGuardMove, { passive: true, capture: true });
+    window.addEventListener('pointermove', onTapGuardMove, { passive: true, capture: true });
+    window.addEventListener('touchend', onTapGuardEnd, { passive: true, capture: true });
+    window.addEventListener('pointerup', onTapGuardEnd, { passive: true, capture: true });
+    window.addEventListener('touchcancel', () => {
+      clearPostSwipeTapGuard();
+      if (Pager._deferFinish) {
+        Pager._deferFinish = false;
+        if (Pager._deferredPending) Pager.finishNow();
+      }
+    }, { passive: true, capture: true });
+    window.addEventListener('click', () => {
+      if (postSwipeTapGuard) {
+        postSwipeTapGuard.clickSeen = true;
+        clearPostSwipeTapGuard();
+      }
+      if (Pager._deferFinish || Pager._activeFinish) {
+        setTimeout(() => {
+          if (Pager._deferFinish || Pager._activeFinish) Pager.finishNow();
+        }, 0);
+      }
+    }, true);
+
+    // ---- Daily Hub Pull-Down-to-Refresh (App Updates + NYT Account Sync) ----
+    const HubPullRefresh = {
+      busy: false,
+      waitUpdate: false,
+      waitNyt: false,
+      sawUpdate: false,
+      nytAdded: 0,
+      safetyTimer: 0,
+      el() { return document.getElementById('hubPullRefresh'); },
+      setVisual(pullPx, ready, spinning, animate) {
+        const el = this.el();
+        if (!el) return;
+        el.classList.toggle('animating', Boolean(animate));
+        el.classList.toggle('ready', Boolean(ready));
+        el.classList.toggle('spinning', Boolean(spinning));
+        if (spinning) {
+          el.style.opacity = '1';
+          el.style.transform = 'translate3d(0, 14px, 0) scale(1)';
+          return;
+        }
+        if (pullPx <= 0) {
+          el.style.opacity = '0';
+          el.style.transform = 'translate3d(0, -56px, 0) scale(0.76)';
+          return;
+        }
+        const progress = Math.min(1, pullPx / 68);
+        const y = -48 + Math.min(82, pullPx * 0.92);
+        const scale = 0.78 + progress * 0.22;
+        el.style.opacity = String(Math.min(1, progress * 1.15));
+        el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        const svg = el.querySelector('svg');
+        if (svg) svg.style.transform = `rotate(${Math.round(progress * 260)}deg)`;
+      },
+      start() {
+        if (this.busy) return;
+        this.busy = true;
+        this.sawUpdate = false;
+        this.nytAdded = 0;
+        this.setVisual(68, true, true, true);
+        haptic('tick');
+        checkDailyRollovers({ silent: true });
+        this.waitUpdate = Boolean(runUpdateCheck(false, { fromPull: true }));
+        this.waitNyt = Boolean(syncNytProgress(true, 'pull'));
+        if (!this.waitUpdate && !this.waitNyt) {
+          setTimeout(() => this.finish(true), 420);
+          return;
+        }
+        if (this.safetyTimer) clearTimeout(this.safetyTimer);
+        this.safetyTimer = setTimeout(() => this.finish(false), 8000);
+      },
+      onUpdateDone(res) {
+        if (!this.busy) return;
+        this.waitUpdate = false;
+        if (res && res.ok && res.newer) this.sawUpdate = true;
+        if (!this.waitUpdate && !this.waitNyt) this.finish(false);
+      },
+      onNytDone(payload, merged) {
+        if (!this.busy) return;
+        this.waitNyt = false;
+        if (merged && merged.addedCount > 0) this.nytAdded += merged.addedCount;
+        if (!this.waitUpdate && !this.waitNyt) this.finish(false);
+      },
+      finish(nothingRemote) {
+        if (!this.busy) return;
+        this.busy = false;
+        this.waitUpdate = false;
+        this.waitNyt = false;
+        if (this.safetyTimer) { clearTimeout(this.safetyTimer); this.safetyTimer = 0; }
+        this.setVisual(0, false, false, true);
+        refreshVisibleTab();
+        if (!this.sawUpdate && this.nytAdded === 0) {
+          showToast(
+            'Daily Hub refreshed',
+            nothingRemote ? 'All games and timers are up to date.' : 'App version and synced accounts are up to date.',
+            'indigo'
+          );
+        }
+      }
+    };
 
     /** Renders `tab`'s page so it is ready before it becomes visible. */
     function prepareTab(tab) {
@@ -10307,9 +10593,13 @@
       let swipe = null;
       document.addEventListener('touchstart', (e) => {
         swipe = null;
+        if (Pager._skipPrimeOnce) {
+          Pager._skipPrimeOnce = false;
+          return;
+        }
         if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
         const el = e.target;
-        if (el && el.closest('input, textarea, select, .overflow-x-auto, #historyBlock, #calendarSwipeArea, .recap-swipe, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer')) return;
+        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .overflow-x-auto, #historyBlock, #calendarSwipeArea, .recap-swipe, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer')) return;
         swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false };
         Pager.prime();
       }, { passive: true });
@@ -10369,6 +10659,65 @@
       };
       document.addEventListener('touchend', (e) => endSwipe(e, false), { passive: true });
       document.addEventListener('touchcancel', (e) => endSwipe(e, true), { passive: true });
+
+      // Pull down from the top of the Daily Hub to check for app updates and sync NYT results.
+      let hubPull = null;
+      document.addEventListener('touchstart', (e) => {
+        hubPull = null;
+        if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
+        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
+        if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) return;
+        const el = e.target;
+        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer, .gc-result-score')) return;
+        hubPull = { x: e.touches[0].clientX, y: e.touches[0].clientY, active: false, pulled: 0, ready: false };
+      }, { passive: true });
+
+      document.addEventListener('touchmove', (e) => {
+        if (!hubPull || !e.touches || e.touches.length !== 1) return;
+        if (activeTab !== 'dashboard' || HubPullRefresh.busy || document.querySelector('#gamesGrid.drag-active')) {
+          if (hubPull.active) HubPullRefresh.setVisual(0, false, false, true);
+          hubPull = null;
+          return;
+        }
+        const dx = e.touches[0].clientX - hubPull.x;
+        const dy = e.touches[0].clientY - hubPull.y;
+        if (!hubPull.active) {
+          if (dy < 8) {
+            if (dy < -8 || Math.abs(dx) > 12) hubPull = null;
+            return;
+          }
+          if (Math.abs(dx) > dy * 0.8) { hubPull = null; return; }
+          if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) { hubPull = null; return; }
+          hubPull.active = true;
+        }
+        if (dy <= 0) {
+          hubPull.pulled = 0;
+          hubPull.ready = false;
+          HubPullRefresh.setVisual(0, false, false, false);
+          return;
+        }
+        // Damped rubber-band pull distance
+        const pulled = Math.min(110, Math.pow(dy, 0.85) * 2.1);
+        const wasReady = hubPull.ready;
+        hubPull.pulled = pulled;
+        hubPull.ready = pulled >= 68;
+        if (hubPull.ready && !wasReady) haptic('tick');
+        HubPullRefresh.setVisual(pulled, hubPull.ready, false, false);
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+
+      const endHubPull = (cancelled) => {
+        const p = hubPull;
+        hubPull = null;
+        if (!p || !p.active) return;
+        if (!cancelled && p.ready && activeTab === 'dashboard' && !HubPullRefresh.busy) {
+          HubPullRefresh.start();
+        } else {
+          HubPullRefresh.setVisual(0, false, false, true);
+        }
+      };
+      document.addEventListener('touchend', () => endHubPull(false), { passive: true });
+      document.addEventListener('touchcancel', () => endHubPull(true), { passive: true });
 
       document.getElementById('btnOpenAddModal').addEventListener('click', () => {
         openAddOrEditModal(null, null);
@@ -10646,6 +10995,36 @@
           }
         } catch (e) {}
       });
+      const nytMuteAppChk = document.getElementById('settingNytMuteAlertsWithApp');
+      if (nytMuteAppChk) {
+        nytMuteAppChk.addEventListener('change', () => {
+          const on = Boolean(nytMuteAppChk.checked);
+          nytSyncUiState.muteAlertsWithNytApp = on;
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.setNytMuteAlertsWithApp === 'function') {
+              const st = JSON.parse(window.AndroidBridge.setNytMuteAlertsWithApp(on) || '{}');
+              ingestNytStatusPayload(st, 'background');
+            }
+          } catch (e) {}
+          renderNytSyncCard();
+          haptic('tick');
+        });
+      }
+      const nytOpenAppChk = document.getElementById('settingNytOpenInApp');
+      if (nytOpenAppChk) {
+        nytOpenAppChk.addEventListener('change', () => {
+          const on = Boolean(nytOpenAppChk.checked);
+          nytSyncUiState.openInNytApp = on;
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.setNytOpenInApp === 'function') {
+              const st = JSON.parse(window.AndroidBridge.setNytOpenInApp(on) || '{}');
+              ingestNytStatusPayload(st, 'background');
+            }
+          } catch (e) {}
+          renderNytSyncCard();
+          haptic('tick');
+        });
+      }
 
       window.onBackupFileSaved = function (success) {
         if (success) {

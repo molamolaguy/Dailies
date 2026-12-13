@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
+    <!-- Detect whether the NYT Games app is installed (suppress duplicate alerts / open games in app). -->
+    <queries>
+        <package android:name="com.nytimes.crossword" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

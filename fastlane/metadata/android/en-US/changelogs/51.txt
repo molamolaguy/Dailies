@@ -1,0 +1,5 @@
+• Smarter Dark WebView Mode with tailored NYT Games dark styling that preserves puzzle colors.
+• Daily Hub pull-down-to-refresh checks for app updates and syncs NYT account results.
+• Startup NYT sync runs while opening the app so completed games appear immediately.
+• NYT Games App options: silence duplicate NYT alerts and open NYT games directly in the NYT app.
+• Cleaner, smoother Today's result dropdown animation & reliable first-tap after swiping to Settings.

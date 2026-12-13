@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit
 class DailyRefreshProcessor(
     private val repository: GameRepository,
     private val dispatcher: NotificationDispatcher,
-    private val localTimeZone: TimeZone = TimeZone.getDefault()
+    private val localTimeZone: TimeZone = TimeZone.getDefault(),
+    private val isNotificationSuppressed: (org.json.JSONObject) -> Boolean = { false }
 ) {
     /**
      * Checks all stored games at [nowMs] and returns the number of notifications dispatched.
@@ -57,7 +58,7 @@ class DailyRefreshProcessor(
             // (Schedule edits re-anchor in GameRepository.sync instead.) ISO dates compare as strings.
             if (currentKey > lastKey) {
                 dispatcher.onCycleStarted(id)
-                if (g.optBoolean("notifyEnabled", true)) {
+                if (g.optBoolean("notifyEnabled", true) && !isNotificationSuppressed(g)) {
                     val (title, body) = Notifier.formatRefreshNotification(
                         g.optString("icon", ""),
                         g.optString("name", "Your daily game")
@@ -124,9 +125,11 @@ class DailyRefreshWorker(
                         .onFailure { runCatching { CrashLog.append(ctx, "Reset alert couldn't be posted: ${it.javaClass.simpleName}") } }
                 }
             }
+            val muteNyt = NytGamesSync.muteAlertsWithNytApp(ctx) && NytGamesSync.isNytAppInstalled(ctx)
             val processor = DailyRefreshProcessor(
                 repository = GameStore.repository(ctx),
-                dispatcher = dispatcher
+                dispatcher = dispatcher,
+                isNotificationSuppressed = { g -> muteNyt && NytGamesSync.isAnyNytGameUrl(g.optString("url")) }
             )
             try {
                 processor.processRefresh()
