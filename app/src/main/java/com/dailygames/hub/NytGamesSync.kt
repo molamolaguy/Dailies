@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
  * except direct first-party HTTPS requests to `www.nytimes.com/svc/...`.
  */
 object NytGamesSync {
+    const val NYT_APP_PACKAGE = "com.nytimes.crossword"
     const val PREFS = "dailes_nyt_sync"
     private const val KEY_AUTO_SYNC = "auto_sync"
     private const val KEY_SELECTED_GAMES = "selected_games"
@@ -27,6 +28,8 @@ object NytGamesSync {
     private const val KEY_LAST_SYNC_AT = "last_sync_at"
     private const val KEY_LAST_SUMMARY = "last_summary"
     private const val KEY_PENDING_RESULTS = "pending_results"
+    private const val KEY_MUTE_ALERTS_WITH_NYT_APP = "mute_alerts_with_nyt_app"
+    private const val KEY_OPEN_IN_NYT_APP = "open_in_nyt_app"
 
     const val LOGIN_URL =
         "https://myaccount.nytimes.com/auth/enter-email?redirect_uri=https%3A%2F%2Fwww.nytimes.com%2Fcrosswords&response_type=cookie&client_id=games&application=crosswords"
@@ -1623,6 +1626,68 @@ if(!window.__dailiesNytThemeObs){
         }
     }
 
+    /** Matches any New York Times Games URL (synced or unsynced, e.g. Wordle, Connections, Strands, Crosswords, Spelling Bee, Letter Boxed, Tiles, Sudoku, Pips). */
+    fun isAnyNytGameUrl(rawUrl: String?): Boolean {
+        if (matchGameUrl(rawUrl) != null) return true
+        if (rawUrl.isNullOrBlank()) return false
+        val trimmed = rawUrl.trim()
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        val uri = runCatching { URI(withScheme) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.US)?.trimEnd('.')?.removePrefix("www.")?.removePrefix("m.") ?: return false
+        if (host != "nytimes.com") return false
+        val path = (uri.path ?: "").lowercase(Locale.US).trimEnd('/').ifEmpty { "/" }
+        return path == "/games" || path.startsWith("/games/") ||
+            path == "/crosswords" || path.startsWith("/crosswords/") ||
+            path == "/puzzles" || path.startsWith("/puzzles/") ||
+            path == "/athletic/connections-sports-edition" || path.startsWith("/athletic/connections-sports-edition/")
+    }
+
+    /** True when the official NYT Games Android app (`com.nytimes.crossword`) is installed on this device. */
+    fun isNytAppInstalled(ctx: Context): Boolean {
+        val pm = ctx.packageManager ?: return false
+        val hasLaunch = runCatching { pm.getLaunchIntentForPackage(NYT_APP_PACKAGE) != null }.getOrDefault(false)
+        if (hasLaunch) return true
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(NYT_APP_PACKAGE, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(NYT_APP_PACKAGE, 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun muteAlertsWithNytApp(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUTE_ALERTS_WITH_NYT_APP, false)
+
+    fun setMuteAlertsWithNytApp(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putBoolean(KEY_MUTE_ALERTS_WITH_NYT_APP, enabled)
+        }
+    }
+
+    fun openInNytApp(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_OPEN_IN_NYT_APP, false)
+
+    fun setOpenInNytApp(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putBoolean(KEY_OPEN_IN_NYT_APP, enabled)
+        }
+    }
+
+    /** True when reset alerts and streak reminders should be silenced for [rawUrl] because the NYT Games app is installed. */
+    fun shouldSuppressNytNotifications(ctx: Context, rawUrl: String?): Boolean =
+        muteAlertsWithNytApp(ctx) && isAnyNytGameUrl(rawUrl) && isNytAppInstalled(ctx)
+
+    /** True when Play should launch the NYT Games app instead of the in-app WebView for [rawUrl]. */
+    fun shouldOpenInNytApp(ctx: Context, rawUrl: String?): Boolean =
+        openInNytApp(ctx) && isAnyNytGameUrl(rawUrl) && isNytAppInstalled(ctx)
+
     fun statusJson(ctx: Context): String {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val signedIn = isSignedIn()
@@ -1641,6 +1706,9 @@ if(!window.__dailiesNytThemeObs){
             .put("lastSummary", prefs.getString(KEY_LAST_SUMMARY, "").orEmpty())
             .put("importRunning", importInFlight.get())
             .put("pendingResults", pending)
+            .put("nytAppInstalled", isNytAppInstalled(ctx))
+            .put("muteAlertsWithNytApp", prefs.getBoolean(KEY_MUTE_ALERTS_WITH_NYT_APP, false))
+            .put("openInNytApp", prefs.getBoolean(KEY_OPEN_IN_NYT_APP, false))
             .toString()
     }
 

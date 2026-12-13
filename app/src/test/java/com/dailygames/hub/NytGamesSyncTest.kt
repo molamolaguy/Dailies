@@ -454,6 +454,83 @@ class NytGamesSyncTest {
         assertEquals(0x20, (hex8!! ushr 24) and 0xFF)
         assertEquals(0xFF, (hex8 ushr 16) and 0xFF)
     }
+
+    @Test
+    fun isAnyNytGameUrl_matchesSyncedAndUnsyncedNytGamesOnly() {
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/games/wordle/index.html"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/games/connections"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/games/strands"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/crosswords/game/mini"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/crosswords/game/midi"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/puzzles/spelling-bee"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/puzzles/letter-boxed"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/puzzles/tiles"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/games/pips"))
+        assertTrue(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/athletic/connections-sports-edition/"))
+        assertFalse(NytGamesSync.isAnyNytGameUrl("https://www.nytimes.com/2026/12/13/world/news.html"))
+        assertFalse(NytGamesSync.isAnyNytGameUrl("https://globle-game.com/game"))
+        assertFalse(NytGamesSync.isAnyNytGameUrl("https://www.minutecryptic.com/"))
+        assertFalse(NytGamesSync.isAnyNytGameUrl(""))
+    }
+
+    @Test
+    fun dailyRefreshProcessor_suppressesNytNotificationsWhenPredicateMatches() {
+        val day1Ms = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 12, 12, 0, 0)
+        }.timeInMillis
+        val day2Ms = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 13, 1, 0, 0)
+        }.timeInMillis
+        val storage = InMemoryGameStorage()
+        val repo = GameRepository(storage, clock = { day1Ms }, localTimeZone = java.util.TimeZone.getTimeZone("UTC"))
+        val gamesJson = """
+            [
+              {"id": "nyt-wordle", "name": "Wordle", "url": "https://www.nytimes.com/games/wordle/index.html", "resetTime": "00:00", "resetZone": "utc", "notifyEnabled": true},
+              {"id": "globle", "name": "Globle", "url": "https://globle-game.com/game", "resetTime": "00:00", "resetZone": "utc", "notifyEnabled": true}
+            ]
+        """.trimIndent()
+        repo.sync(gamesJson)
+
+        val notified = mutableListOf<String>()
+        val started = mutableListOf<String>()
+        val dispatcher = object : NotificationDispatcher {
+            override fun onCycleStarted(gameId: String) { started += gameId }
+            override fun notifyGameRefresh(gameId: String, title: String, body: String) { notified += gameId }
+        }
+        val processor = DailyRefreshProcessor(
+            repository = repo,
+            dispatcher = dispatcher,
+            localTimeZone = java.util.TimeZone.getTimeZone("UTC"),
+            isNotificationSuppressed = { g -> NytGamesSync.isAnyNytGameUrl(g.optString("url")) }
+        )
+        val count = processor.processRefresh(day2Ms)
+        assertEquals(1, count)
+        assertEquals(listOf("globle"), notified)
+        assertEquals(listOf("nyt-wordle", "globle"), started)
+        assertEquals("2026-12-13", repo.lastNotifiedKey("nyt-wordle"))
+        assertEquals("2026-12-13", repo.lastNotifiedKey("globle"))
+    }
+
+    @Test
+    fun streakReminderPlanner_suppressesNytRemindersWhenPredicateMatches() {
+        val games = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", "nyt-mini").put("name", "The Mini").put("url", "https://www.nytimes.com/crosswords/game/mini").put("resetTime", "00:00").put("resetZone", "utc").put("streak", 7).put("notifyEnabled", true))
+            .put(org.json.JSONObject().put("id", "globle").put("name", "Globle").put("url", "https://globle-game.com/game").put("resetTime", "00:00").put("resetZone", "utc").put("streak", 4).put("notifyEnabled", true))
+        val planner = StreakReminderPlanner(
+            localTimeZone = java.util.TimeZone.getTimeZone("UTC"),
+            isNotificationSuppressed = { g -> NytGamesSync.isAnyNytGameUrl(g.optString("url")) }
+        )
+        // 2026-12-13T23:30:00Z (30 min before UTC midnight reset)
+        val nowMs = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 13, 23, 30, 0)
+        }.timeInMillis
+        val due = planner.due(games, nowMs, 60 * 60_000L) { null }
+        assertEquals(listOf("globle"), due.map { it.id })
+    }
 }
+
 
 
