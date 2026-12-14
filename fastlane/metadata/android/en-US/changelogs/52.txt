@@ -1,0 +1,1 @@
+• Fixed Dark Game Pages skipping dark mode on light sites using modern CSS colors (such as playdaily.org) or transparent body backgrounds.

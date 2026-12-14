@@ -1560,7 +1560,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.15.0';
+    const APP_VERSION = '1.15.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5279,6 +5279,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.15.1': [
+        ['palette', 'Dark Game Pages Fix', 'Fixed Dark Game Pages skipping dark mode on light sites that use modern CSS colors (such as playdaily.org) or transparent body backgrounds.']
+      ],
       '1.15.0': [
         ['palette', 'Smarter Dark WebView Mode', 'Dark Game Pages now propagates dark mode cleanly, protects already-dark games from double-darkening, and uses a tailored NYT Games dark theme that keeps Crossword blocks, Connections categories, Wordle tiles, Spelling Bee hexagons, and Strands highlights crisp.'],
         ['refresh', 'Daily Hub Pull-to-Refresh & Instant Startup Sync', 'Pull down from the top of the Daily Hub to check for app updates and sync NYT results. NYT account syncing now also runs during app startup so completed games are already logged when the hub opens.'],
