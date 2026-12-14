@@ -32,6 +32,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -51,6 +52,8 @@ import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.res.ResourcesCompat
@@ -89,6 +92,8 @@ class HubActivity : ComponentActivity() {
     // Read from the JS bridge thread by getInitialLaunchThemeJson(), written on the main thread.
     @Volatile private var lastTopInsetDp = 0
     @Volatile private var lastBottomInsetDp = 0
+    @Volatile private var lastLeftInsetDp = 0
+    @Volatile private var lastRightInsetDp = 0
     @Volatile private var lastImeVisible = false
 
     private var surfaceColor: Int = ThemePrefs.DEFAULT_SURFACE
@@ -440,12 +445,23 @@ class HubActivity : ComponentActivity() {
             }
         }.start()
 
-        // Edge-to-edge: draw behind the status & navigation bars.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = Color.TRANSPARENT
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.TRANSPARENT
+        // Edge-to-edge: draw behind the status bar, navigation bar, and display cutout on all 4 sides.
+        val lightBars = ThemePrefs.isLight(this)
+        val barStyle = if (lightBars) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -468,6 +484,8 @@ class HubActivity : ComponentActivity() {
         createAndAttachWebView()
 
         // System bars/cutouts AND the IME so text inputs are never covered (K2).
+        // Horizontal insets are forwarded to CSS (--safe-left / --safe-right) so backgrounds span 100vw
+        // edge-to-edge in landscape instead of clipping behind native padding.
         ViewCompat.setOnApplyWindowInsetsListener(scaffoldRoot) { _, windowInsets ->
             val sysBars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -476,9 +494,11 @@ class HubActivity : ComponentActivity() {
             val density = resources.displayMetrics.density.coerceAtLeast(1f)
             lastTopInsetDp = (sysBars.top / density).toInt()
             lastBottomInsetDp = (sysBars.bottom / density).toInt()
+            lastLeftInsetDp = (sysBars.left / density).toInt()
+            lastRightInsetDp = (sysBars.right / density).toInt()
             lastImeVisible = ime.bottom > 0
 
-            scaffoldRoot.setPadding(sysBars.left, 0, sysBars.right, ime.bottom)
+            scaffoldRoot.setPadding(0, 0, 0, ime.bottom)
             applyNytPageInsets()
             // applySafeAreaInsets is defined in the page <head>, so push immediately; no need to wait
             // for the page to finish loading.
@@ -502,6 +522,8 @@ class HubActivity : ComponentActivity() {
                 .getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             lastTopInsetDp = (insets.top / density).toInt()
             lastBottomInsetDp = (insets.bottom / density).toInt()
+            lastLeftInsetDp = (insets.left / density).toInt()
+            lastRightInsetDp = (insets.right / density).toInt()
             return
         }
         @SuppressLint("DiscouragedApi", "InternalInsetResource")
@@ -770,7 +792,7 @@ class HubActivity : ComponentActivity() {
         if (!::webView.isInitialized) return
         val effectiveBottomDp = if (lastImeVisible) 0 else lastBottomInsetDp
         webView.evaluateJavascript(
-            "window.applySafeAreaInsets && window.applySafeAreaInsets($lastTopInsetDp, $effectiveBottomDp, $lastImeVisible)",
+            "window.applySafeAreaInsets && window.applySafeAreaInsets($lastTopInsetDp, $effectiveBottomDp, $lastImeVisible, $lastLeftInsetDp, $lastRightInsetDp)",
             null
         )
     }
@@ -1095,15 +1117,18 @@ class HubActivity : ComponentActivity() {
         val page = nytLoginPage ?: return
         val topBar = nytLoginTopBar ?: return
         val topPx = dpInt(lastTopInsetDp.toFloat())
-        val bottomPx = if (lastImeVisible) 0 else dpInt(lastBottomInsetDp.toFloat())
+        val leftPx = dpInt(lastLeftInsetDp.toFloat())
+        val rightPx = dpInt(lastRightInsetDp.toFloat())
         val barHeight = topPx + dpInt(52f)
-        topBar.setPadding(dpInt(16f), topPx, dpInt(16f), 0)
+        topBar.setPadding(dpInt(16f) + leftPx, topPx, dpInt(16f) + rightPx, 0)
         val lp = topBar.layoutParams
         if (lp != null && lp.height != barHeight) {
             lp.height = barHeight
             topBar.layoutParams = lp
         }
-        page.setPadding(0, 0, 0, bottomPx)
+        // Let the NYT Sign-In WebView bleed edge-to-edge behind the transparent gesture pill;
+        // scaffoldRoot already pads ime.bottom when the soft keyboard opens.
+        page.setPadding(0, 0, 0, 0)
     }
 
     private fun dismissNytLoginDialog(notifyJs: Boolean = true) {
@@ -1791,6 +1816,8 @@ class HubActivity : ComponentActivity() {
             return JSONObject().apply {
                 put("topPx", lastTopInsetDp)
                 put("bottomPx", if (lastImeVisible) 0 else lastBottomInsetDp)
+                put("leftPx", lastLeftInsetDp)
+                put("rightPx", lastRightInsetDp)
                 put("imeOpen", lastImeVisible)
                 put("palette", extractDeviceWallpaperPalette())
                 put("systemDark", ThemePrefs.systemIsDark(this@HubActivity))
