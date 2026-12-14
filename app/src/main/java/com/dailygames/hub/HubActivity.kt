@@ -624,13 +624,21 @@ class HubActivity : ComponentActivity() {
         val queued = pendingJs.toList()
         pendingJs.clear()
         queued.forEach { webView.evaluateJavascript(it, null) }
-        maybeRevealHub()
+        // Start WebView tab warmup immediately so it overlaps with any in-flight startup NYT sync
+        // instead of running sequentially after it.
+        revealHub()
     }
 
-    /** Reveals the hub once the page is ready AND any startup NYT sync has finished (or timed out). */
+    /** Lifts the launch cover once WebView warmup AND any startup NYT sync have finished (or timed out). */
     private fun maybeRevealHub() {
-        if (!pageReady || startupNytSyncPending || isFinishing || isDestroyed) return
-        revealHub()
+        if (!pageReady || isFinishing || isDestroyed) return
+        if (!warmupStarted) {
+            revealHub()
+            return
+        }
+        if (warmupDone && !startupNytSyncPending) {
+            liftLaunchCover()
+        }
     }
 
     /**
@@ -650,9 +658,20 @@ class HubActivity : ComponentActivity() {
                 return true
             }
         })
-        // Never more than ~3s on the launch screen, even if startup NYT sync or the page is slow/offline.
+        if (startupNytSyncPending) {
+            // Parallel NYT sync normally finishes in ~400-600ms; cap the startup wait at 1.2s so
+            // slow or offline networks never make app launch feel sluggish.
+            content.postDelayed({
+                if (startupNytSyncPending) {
+                    startupNytSyncPending = false
+                    maybeRevealHub()
+                }
+            }, STARTUP_NYT_SYNC_CAP_MS)
+        }
+        // Hard upper bound on the launch screen, whatever the page does.
         content.postDelayed({
             startupNytSyncPending = false
+            warmupDone = true
             releaseLaunchScreen()
             removeLaunchCover()
         }, MAX_LAUNCH_HOLD_MS)
@@ -677,17 +696,24 @@ class HubActivity : ComponentActivity() {
         val cover = launchCover ?: return
         if (!warmupStarted) {
             warmupStarted = true
-            // Whatever happens, the cover comes off within this.
-            cover.postDelayed({ liftLaunchCover() }, MAX_WARMUP_MS)
+            // Whatever happens, warmup finishes within this.
+            cover.postDelayed({
+                warmupDone = true
+                maybeRevealHub()
+            }, MAX_WARMUP_MS)
             webView.evaluateJavascript("window.warmUnderCover ? (warmUnderCover(), 'started') : 'no'") { r ->
-                if (r != "\"started\"") liftLaunchCover()
+                if (r != "\"started\"") {
+                    warmupDone = true
+                    maybeRevealHub()
+                }
             }
             return
         }
-        liftLaunchCover()
+        maybeRevealHub()
     }
 
     private var warmupStarted = false
+    private var warmupDone = false
 
     /** Lifts the launch cover once the WebView's next frame is ready. */
     private fun liftLaunchCover() {
@@ -696,9 +722,9 @@ class HubActivity : ComponentActivity() {
         if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.VISUAL_STATE_CALLBACK)) {
             runCatching { androidx.webkit.WebViewCompat.postVisualStateCallback(webView, 1) { done() } }.onFailure { done() }
             // In case the callback never comes (e.g. the renderer restarted).
-            cover.postDelayed(done, 600)
+            cover.postDelayed(done, 250)
         } else {
-            cover.postDelayed(done, 120)
+            cover.postDelayed(done, 80)
         }
     }
 
@@ -1780,7 +1806,10 @@ class HubActivity : ComponentActivity() {
         /** The slides under the launch cover are done (see revealHub). */
         @JavascriptInterface
         fun onWarmDone() {
-            runOnUiThread { liftLaunchCover() }
+            runOnUiThread {
+                warmupDone = true
+                maybeRevealHub()
+            }
         }
 
         /** Full hub state (games, history, logs). Empty string on first run. */
@@ -2528,8 +2557,9 @@ class HubActivity : ComponentActivity() {
         /** Longest a pasted link's page is rendered for (PageRenderer). */
         private const val RENDER_TIMEOUT_MS = 8_000L
         /** Longest the launch screen waits for the hub to draw before showing it anyway. */
-        private const val MAX_LAUNCH_HOLD_MS = 3000L
-        private const val MAX_WARMUP_MS = 1500L
+        private const val STARTUP_NYT_SYNC_CAP_MS = 1_200L
+        private const val MAX_LAUNCH_HOLD_MS = 1_800L
+        private const val MAX_WARMUP_MS = 900L
         private const val HUB_RENDERER_CRASH_WINDOW_MS = 60_000L
         private const val MAX_IMPORT_BYTES = 50 * 1024 * 1024
         /** Characters per slice when handing an imported backup to the page. */
