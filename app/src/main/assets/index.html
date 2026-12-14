@@ -1560,7 +1560,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.15.0';
+    const APP_VERSION = '1.15.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -3314,14 +3314,16 @@
     function renderKPIs() {
       const shown = visibleGames();
       const total = shown.length;
+      const todayKey = localTodayKey();
       let readyCount = 0;
       let doneCount = 0;
       let topStreak = 0;
 
       for (let i = 0; i < total; i++) {
         const g = shown[i];
-        if (g.status === 'completed') doneCount += 1;
-        else if (g.status === 'ready') readyCount += 1;
+        const doneForCalendarDay = Boolean((g.dayHistory && g.dayHistory[todayKey] === 'completed') || g.status === 'completed');
+        if (doneForCalendarDay) doneCount += 1;
+        if (g.status === 'ready') readyCount += 1;
         if ((g.streak || 0) > topStreak) topStreak = g.streak || 0;
       }
 
@@ -5279,6 +5281,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.15.1': [
+        ['palette', 'Universal Dark Game Pages Fix', 'Fixed Dark Game Pages on light sites using modern CSS colors (like playdaily.org), false color-scheme tags, SPA wrappers, or when Android is in Light mode while Dailies is in Dark/AMOLED mode.'],
+        ['refresh', 'Much Faster App Startup with Parallel NYT Sync', 'Startup NYT syncing now fetches all selected games in parallel while overlapping with WebView warmup, cutting app launch time significantly while still logging new results before the hub appears.'],
+        ['sparkle', 'Calendar-Day Progress & Reset Alerts Polish', 'Today\'s Progress now stays anchored to the current calendar day (so 7:00 PM resets don\'t drop today\'s count before midnight), Reset Alerts reflects when NYT alerts are silenced by the NYT Games app, and the redundant "Compared with the week before." line is removed from the weekly recap.']
+      ],
       '1.15.0': [
         ['palette', 'Smarter Dark WebView Mode', 'Dark Game Pages now propagates dark mode cleanly, protects already-dark games from double-darkening, and uses a tailored NYT Games dark theme that keeps Crossword blocks, Connections categories, Wordle tiles, Spelling Bee hexagons, and Strands highlights crisp.'],
         ['refresh', 'Daily Hub Pull-to-Refresh & Instant Startup Sync', 'Pull down from the top of the Daily Hub to check for app updates and sync NYT results. NYT account syncing now also runs during app startup so completed games are already logged when the hub opens.'],
@@ -6800,13 +6807,16 @@
       }
       const delta = (n, unit) => n === null || n === undefined ? '' : `<span class="recap-delta ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${escapeHtml(signed(n, unit))}</span>`;
       const tile = (k, v, sub) => `<div class="stat-tile"><p class="k">${k}</p><p class="v">${v}</p><p class="s">${sub}</p></div>`;
+      const vsNote = (recapPeriod === 'week' && change)
+        ? ''
+        : `<p class="recap-vs text-[11px] text-slate-500">${change ? `Compared with ${vs}.` : `Nothing logged ${vs} to compare with.`}</p>`;
       el.innerHTML = head + `<div class="stat-tiles recap-tiles recap-swipe">`
         + tile('Solved', String(r.solved), change ? `${delta(change.solved)} vs ${prev.solved}` : `of ${r.results}`)
         + tile('Win rate', `${r.winRate}%`, change && change.winRate !== null ? `${delta(change.winRate, ' pts')}` : `${r.solved}/${r.results}`)
         + tile('Best streak', `${r.bestStreak}d`, r.bestResult ? `Best ${escapeHtml(r.bestResult.score)}` : plural(r.days, 'day'))
         + '</div>'
         + `<p class="score-head recap-highlights">${r.bestGame ? `<span>Best game <strong>${escapeHtml(r.bestGame.name)}</strong> (${r.bestGame.solved}/${r.bestGame.results})</span>` : ''}${r.topGame && (!r.bestGame || r.topGame.name !== r.bestGame.name) ? `<span aria-hidden="true">·</span><span>Most played <strong>${escapeHtml(r.topGame.name)}</strong></span>` : ''}${r.timeMs ? `<span aria-hidden="true">·</span><span><strong>${HubCore.formatDuration(r.timeMs)}</strong> puzzling</span>` : ''}</p>`
-        + `<p class="recap-vs text-[11px] text-slate-500">${change ? `Compared with ${vs}.` : `Nothing logged ${vs} to compare with.`}</p>`;
+        + vsNote;
     }
 
     /** The recap as a 1080×1350 picture in the app's colours, shared as a PNG (text if that fails). */
@@ -8018,28 +8028,65 @@
       }, 450);
     };
 
+    function isAnyNytGameUrlJs(rawUrl) {
+      if (HubCore.matchNytSyncKey(rawUrl)) return true;
+      if (!rawUrl) return false;
+      try {
+        const s = /^https?:\/\//i.test(String(rawUrl).trim()) ? String(rawUrl).trim() : `https://${String(rawUrl).trim()}`;
+        const u = new URL(s);
+        const host = u.hostname.toLowerCase().replace(/\.$/, '').replace(/^(www\.|m\.)/, '');
+        if (host !== 'nytimes.com') return false;
+        const p = (u.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+        return p === '/games' || p.startsWith('/games/') ||
+          p === '/crosswords' || p.startsWith('/crosswords/') ||
+          p === '/puzzles' || p.startsWith('/puzzles/') ||
+          p === '/athletic/connections-sports-edition' || p.startsWith('/athletic/connections-sports-edition/');
+      } catch (e) {
+        return false;
+      }
+    }
+
     function renderNotificationsView() {
       const schedList = document.getElementById('notificationScheduleList');
       if (!schedList) return;
       schedTimerElements.clear();
 
-      if (visibleGames().length === 0) {
+      const games = visibleGames();
+      if (games.length === 0) {
         schedList.innerHTML = '<p class="text-xs text-slate-400 py-2">No games added yet.</p>';
         return;
       }
 
-      schedList.innerHTML = visibleGames().map((g) => {
+      const nytMutedByApp = Boolean(
+        typeof nytSyncUiState !== 'undefined' &&
+        nytSyncUiState.muteAlertsWithNytApp &&
+        nytSyncUiState.nytAppInstalled
+      );
+      const anyNytSilenced = nytMutedByApp && games.some((g) => isAnyNytGameUrlJs(g.url));
+      const noticeHtml = anyNytSilenced
+        ? '<p class="text-[11px] text-slate-400 pb-1.5">NYT game alerts are silenced while the NYT Games app is installed (Settings → Account Syncing).</p>'
+        : '';
+
+      schedList.innerHTML = noticeHtml + games.map((g) => {
         const localResetStr = formatLocalResetTime(g.resetTime, g.resetZone);
         const nextIn = formatDurationHMS(getMsUntilNextReset(g.resetTime, g.resetZone));
+        const silencedByNytApp = nytMutedByApp && isAnyNytGameUrlJs(g.url);
+        const effectiveOn = Boolean(g.notifyEnabled) && !silencedByNytApp;
+        const subHtml = silencedByNytApp
+          ? `Silenced · NYT Games app · resets ${escapeHtml(localResetStr)}`
+          : `Resets ${escapeHtml(localResetStr)} · in <span class="sched-countdown tabular" data-sched-id="${escapeHtml(g.id)}">${escapeHtml(nextIn)}</span>`;
+        const btnAttrs = silencedByNytApp
+          ? `disabled aria-disabled="true" title="Silenced in Settings → Account Syncing while NYT Games app is installed"`
+          : `data-action="toggle-notify" data-id="${escapeHtml(g.id)}"`;
         return `
-          <div class="alert-row">
+          <div class="alert-row${silencedByNytApp ? ' opacity-75' : ''}">
             <span class="w-8 h-8 rounded-xl bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">${renderGameIconHtml(g.icon, g.name, "w-5 h-5")}</span>
             <div class="info">
               <p class="name" dir="auto">${escapeHtml(g.name)}</p>
-              <p class="sub">Resets ${escapeHtml(localResetStr)} · in <span class="sched-countdown tabular" data-sched-id="${escapeHtml(g.id)}">${escapeHtml(nextIn)}</span></p>
+              <p class="sub">${subHtml}</p>
             </div>
-            <button type="button" data-action="toggle-notify" data-id="${escapeHtml(g.id)}" class="toggle-chip ${g.notifyEnabled ? 'on' : 'off'}" aria-label="Reset alert for ${escapeHtml(g.name)}" aria-pressed="${g.notifyEnabled ? 'true' : 'false'}">
-              ${g.notifyEnabled ? '<span class="icon-label"><span class="ico ico-bell" aria-hidden="true"></span>On</span>' : '<span class="icon-label"><span class="ico ico-bell_off" aria-hidden="true"></span>Off</span>'}
+            <button type="button" ${btnAttrs} class="toggle-chip ${effectiveOn ? 'on' : 'off'}" aria-label="Reset alert for ${escapeHtml(g.name)}" aria-pressed="${effectiveOn ? 'true' : 'false'}">
+              ${effectiveOn ? '<span class="icon-label"><span class="ico ico-bell" aria-hidden="true"></span>On</span>' : '<span class="icon-label"><span class="ico ico-bell_off" aria-hidden="true"></span>Off</span>'}
             </button>
           </div>
         `;
@@ -11033,6 +11080,7 @@
             }
           } catch (e) {}
           renderNytSyncCard();
+          renderNotificationsView();
           haptic('tick');
         });
       }

@@ -1975,11 +1975,16 @@ if(!window.__dailiesNytThemeObs){
         val startDate = addDaysIso(etToday, -2)
         val endDate = addDaysIso(etToday, 1)
 
+        if (games.isEmpty()) {
+            return SyncOutcome(ok = true, signedIn = true, records = emptyList(), message = "No NYT games selected to sync.")
+        }
+
         val allRecords = ArrayList<SyncedRecord>()
         var anySuccess = false
+        var authExpired = false
 
-        for (game in games) {
-            if (System.currentTimeMillis() >= deadline) break
+        if (games.size == 1) {
+            val game = games[0]
             val res = syncSingleGameWindow(
                 token = token,
                 game = game,
@@ -1991,6 +1996,47 @@ if(!window.__dailiesNytThemeObs){
                 fetcher = fetcher
             )
             if (res.authExpired) {
+                return SyncOutcome(ok = false, authExpired = true, signedIn = true, message = "NYT session expired — please sign in again.")
+            }
+            anySuccess = res.ok
+            allRecords += res.records
+        } else {
+            val poolSize = minOf(games.size, 6)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(poolSize)
+            try {
+                val futures = games.map { game ->
+                    pool.submit(java.util.concurrent.Callable {
+                        if (System.currentTimeMillis() >= deadline) {
+                            null
+                        } else {
+                            syncSingleGameWindow(
+                                token = token,
+                                game = game,
+                                startDate = maxOf(startDate, game.launchDate),
+                                endDate = endDate,
+                                todayEt = etToday,
+                                isRecentWindow = true,
+                                perCallDeadlineMs = perCallDeadlineMs,
+                                fetcher = fetcher
+                            )
+                        }
+                    })
+                }
+                for (f in futures) {
+                    val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
+                    val res = runCatching { f.get(remaining, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()
+                        ?: continue
+                    if (res.authExpired) {
+                        authExpired = true
+                    } else {
+                        if (res.ok) anySuccess = true
+                        allRecords += res.records
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
+            if (authExpired && !anySuccess) {
                 return SyncOutcome(
                     ok = false,
                     authExpired = true,
@@ -1998,11 +2044,9 @@ if(!window.__dailiesNytThemeObs){
                     message = "NYT session expired — please sign in again."
                 )
             }
-            if (res.ok) anySuccess = true
-            allRecords += res.records
         }
 
-        return if (!anySuccess && games.isNotEmpty()) {
+        return if (!anySuccess) {
             SyncOutcome(ok = false, signedIn = true, message = "Couldn't reach NYT Games right now.")
         } else {
             SyncOutcome(
