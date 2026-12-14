@@ -289,33 +289,76 @@
     return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
   }
 
-  function detectNativeDarkPage() {
+  function sampleEffectiveSurface() {
+    var bodyCs = getComputedStyle(document.body);
+    var htmlCs = getComputedStyle(document.documentElement);
+    var fg = parseColorToRgba(bodyCs.color);
+    var candidates = [document.body, document.documentElement];
+    var spaRoot = document.querySelector('main, #__next, #root, #app');
+    if (spaRoot) candidates.unshift(spaRoot);
+    var effBg = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (!el) continue;
+      var c = parseColorToRgba(getComputedStyle(el).backgroundColor);
+      if (c && c.a >= 0.5) {
+        effBg = c;
+        if (el === spaRoot) {
+          var spaFg = parseColorToRgba(getComputedStyle(el).color);
+          if (spaFg && spaFg.a >= 0.5) fg = spaFg;
+        }
+        break;
+      }
+    }
+    return { bg: effBg, fg: fg, htmlScheme: String(htmlCs.colorScheme || '').toLowerCase() };
+  }
+
+  function stripFalseDarkColorScheme() {
+    try {
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta && String(meta.content || '').toLowerCase().indexOf('dark') >= 0) {
+        meta.content = 'light';
+      }
+      injectStyle('dailies-force-light-scheme', ':root, html { color-scheme: light !important; }');
+    } catch (e) {}
+  }
+
+  function detectAndNormalizeDarkPage() {
     try {
       if (!document.body || !document.documentElement) return;
-      var bodyCs = getComputedStyle(document.body);
-      var htmlCs = getComputedStyle(document.documentElement);
-      var bodyBg = parseColorToRgba(bodyCs.backgroundColor);
-      var htmlBg = parseColorToRgba(htmlCs.backgroundColor);
-      var effBg = (bodyBg && bodyBg.a >= 0.5) ? bodyBg : ((htmlBg && htmlBg.a >= 0.5) ? htmlBg : null);
-      var fg = parseColorToRgba(bodyCs.color);
-      if (!effBg || !fg || fg.a < 0.5) return;
-      var bgLum = luminance(effBg);
-      var fgLum = luminance(fg);
-      // Require BOTH a clearly dark surface and clearly light foreground text so light sites
-      // (including Tailwind v4 lab()/oklch() sites like playdaily.org) keep algorithmic darkening.
-      if (bgLum !== null && fgLum !== null && bgLum < 0.22 && fgLum > 0.55) {
+      var s = sampleEffectiveSurface();
+      if (!s.bg || !s.fg || s.fg.a < 0.5) return;
+      var bgLum = luminance(s.bg);
+      var fgLum = luminance(s.fg);
+      if (bgLum === null || fgLum === null) return;
+      // Case A: Page is genuinely dark (dark surface + light text) -> declare color-scheme: dark
+      //         so Chromium's ALGORITHMIC_DARKENING does not double-darken or mangle it.
+      if (bgLum < 0.22 && fgLum > 0.55) {
         ensureColorSchemeDark();
         if (isAmoled) {
           injectStyle('dailies-smart-dark-amoled', 'html, body { background-color: #000000; }');
+        }
+        return;
+      }
+      // Case B: Page renders a bright white surface with dark text even though it declared
+      //         color-scheme: dark / light dark (common in boilerplate templates) -> strip the
+      //         false dark declaration so Chromium's ALGORITHMIC_DARKENING activates on it.
+      if (bgLum > 0.72 && fgLum < 0.38) {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var metaHasDark = Boolean(meta && String(meta.content || '').toLowerCase().indexOf('dark') >= 0);
+        var cssHasDark = s.htmlScheme.indexOf('dark') >= 0;
+        if (metaHasDark || cssHasDark) {
+          stripFalseDarkColorScheme();
         }
       }
     } catch (e) {}
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    setTimeout(detectNativeDarkPage, 180);
+    setTimeout(detectAndNormalizeDarkPage, 180);
   }, { once: true });
   window.addEventListener('load', function () {
-    setTimeout(detectNativeDarkPage, 300);
+    setTimeout(detectAndNormalizeDarkPage, 300);
+    setTimeout(detectAndNormalizeDarkPage, 1000);
   }, { once: true });
 })();
