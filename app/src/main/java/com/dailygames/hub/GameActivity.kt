@@ -52,6 +52,8 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
@@ -304,18 +306,27 @@ class GameActivity : ComponentActivity() {
 
         setResultWithLog(openLogOnReturn)
 
-        // Enable Edge-to-Edge display so the player respects phone UI & system bars via Scaffold insets
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = Color.TRANSPARENT
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isNavigationBarContrastEnforced = false
-        }
         // Same Display settings as the hub: light / dark theme, AMOLED black, wallpaper colours (Android 12+).
         lastNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val light = ThemePrefs.isLight(this)
+        val barStyle = if (light) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = light
             isAppearanceLightNavigationBars = light
@@ -458,19 +469,25 @@ class GameActivity : ComponentActivity() {
         installServiceWorkerFilter(this)
 
         // Scaffold Window Insets listener: includes both systemBars/cutout AND IME keyboard insets (K2).
+        // The game WebView bleeds edge-to-edge behind the transparent gesture navigation pill when the
+        // soft keyboard is closed, while floating prompts, banners, and the top bar respect all cutouts.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
             val sysBars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            lastSafeBottomDp = (sysBars.bottom / density).toInt()
+            lastSafeLeftDp = (sysBars.left / density).toInt()
+            lastSafeRightDp = (sysBars.right / density).toInt()
             bar.setPadding(
-                dp(BAR_SIDE_PADDING),
+                dp(BAR_SIDE_PADDING) + sysBars.left,
                 dp(6) + sysBars.top,
-                dp(BAR_SIDE_PADDING),
+                dp(BAR_SIDE_PADDING) + sysBars.right,
                 dp(7)
             )
             val bottomInset = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(sysBars.left, 0, sysBars.right, bottomInset)
+            root.setPadding(0, 0, 0, ime.bottom)
             // The floating cards and banner follow the keyboard, navigation bar, and horizontal cutouts.
             listOfNotNull(donePrompt, screenPrompt).forEach { card ->
                 (card.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
@@ -486,6 +503,7 @@ class GameActivity : ComponentActivity() {
                 lp.bottomMargin = dp(28) + bottomInset
                 banner.layoutParams = lp
             }
+            pushSafeAreaHintsToWebView(ime.bottom > 0)
             WindowInsetsCompat.CONSUMED
         }
 
@@ -501,6 +519,32 @@ class GameActivity : ComponentActivity() {
             webView.loadUrl(gameUrl)
         }
         updateBackIntercept()
+    }
+
+    private var lastSafeBottomDp = 0
+    private var lastSafeLeftDp = 0
+    private var lastSafeRightDp = 0
+    private var safeAreaScriptHandler: androidx.webkit.ScriptHandler? = null
+
+    private fun safeAreaHintScript(imeOpen: Boolean = false): String {
+        val bottom = if (imeOpen) 0 else lastSafeBottomDp
+        return "(function(){try{var r=document.documentElement;if(!r)return;" +
+            "r.style.setProperty('--dailies-safe-bottom','${bottom}px');" +
+            "r.style.setProperty('--dailies-safe-left','${lastSafeLeftDp}px');" +
+            "r.style.setProperty('--dailies-safe-right','${lastSafeRightDp}px');" +
+            "}catch(e){}})();"
+    }
+
+    private fun pushSafeAreaHintsToWebView(imeOpen: Boolean) {
+        if (!::webView.isInitialized) return
+        val script = safeAreaHintScript(imeOpen)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                safeAreaScriptHandler?.remove()
+                safeAreaScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
+            }
+        }
+        runCatching { webView.evaluateJavascript(script, null) }
     }
 
     private var barColors = intArrayOf(0, 0, 0)
@@ -1033,12 +1077,27 @@ class GameActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(layout) { v, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
+            bar.setPadding(
+                dp(BAR_SIDE_PADDING) + sys.left,
+                dp(6) + sys.top,
+                dp(BAR_SIDE_PADDING) + sys.right,
+                dp(7)
+            )
+            v.setPadding(0, 0, 0, ime.bottom)
             WindowInsetsCompat.CONSUMED
         }
         dlg.setContentView(layout)
         dlg.window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                w.attributes = w.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                w.attributes = w.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
             @Suppress("DEPRECATION")
             w.statusBarColor = Color.TRANSPARENT
             @Suppress("DEPRECATION")
