@@ -1,0 +1,4 @@
+• Fixed Dark Game Pages on light sites using modern CSS colors (playdaily.org), false color-scheme tags, or light OS mode.
+• Faster app startup (~1s) with parallelized NYT Games syncing and overlapped warmup.
+• Today's Progress stays based on current calendar-day completions even after evening resets (e.g. 7 PM).
+• Reset Alerts now reflects when NYT alerts are silenced by the NYT Games app; removed "Compared with the week before." on the weekly recap.

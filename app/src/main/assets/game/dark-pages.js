@@ -252,45 +252,113 @@
     return;
   }
 
-  // 3. General sites: prevent white flash on startup and protect already-dark sites from
-  //    being double-darkened by Chromium's ALGORITHMIC_DARKENING.
-  var prePaintCss = 'html { background-color: ' + bgMain + '; } img, video, picture, canvas { filter: none; }';
-  injectStyle('dailies-smart-dark-base', prePaintCss);
-
-  function parseRgb(str) {
-    var m = String(str || '').match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-    if (!m) return null;
-    return {
-      r: parseFloat(m[1]),
-      g: parseFloat(m[2]),
-      b: parseFloat(m[3]),
-      a: m[4] === undefined ? 1 : parseFloat(m[4])
-    };
-  }
-
-  function isDarkRgb(c) {
-    if (!c || c.a < 0.5) return false;
-    var lum = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
-    return lum < 0.28;
-  }
-
-  function detectNativeDarkPage() {
+  // 3. General sites: let Chromium's ALGORITHMIC_DARKENING darken light pages, and only opt out
+  //    (via color-scheme: dark) when the page itself already renders a dark background with light text.
+  //    GameActivity already paints the native WebView surface dark before first paint, so we must NOT
+  //    inject an html background here (which would poison computed-background detection).
+  function parseColorToRgba(str) {
+    if (!str || str === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    var m = String(str).match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+    if (m) {
+      return {
+        r: parseFloat(m[1]),
+        g: parseFloat(m[2]),
+        b: parseFloat(m[3]),
+        a: m[4] === undefined ? 1 : parseFloat(m[4])
+      };
+    }
+    // Modern CSS Color 4 spaces (lab(), oklch(), oklab(), color(display-p3 ...), etc. used by Tailwind v4)
     try {
-      var bodyBg = document.body ? parseRgb(getComputedStyle(document.body).backgroundColor) : null;
-      var htmlBg = document.documentElement ? parseRgb(getComputedStyle(document.documentElement).backgroundColor) : null;
-      if (isDarkRgb(bodyBg) || (!bodyBg || bodyBg.a < 0.1) && isDarkRgb(htmlBg)) {
-        ensureColorSchemeDark();
+      var canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      var ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = str;
+      ctx.fillRect(0, 0, 1, 1);
+      var d = ctx.getImageData(0, 0, 1, 1).data;
+      return { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function luminance(c) {
+    if (!c) return null;
+    return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+  }
+
+  function sampleEffectiveSurface() {
+    var bodyCs = getComputedStyle(document.body);
+    var htmlCs = getComputedStyle(document.documentElement);
+    var fg = parseColorToRgba(bodyCs.color);
+    var candidates = [document.body, document.documentElement];
+    var spaRoot = document.querySelector('main, #__next, #root, #app');
+    if (spaRoot) candidates.unshift(spaRoot);
+    var effBg = null;
+    for (var i = 0; i < candidates.length; i++) {
+      var el = candidates[i];
+      if (!el) continue;
+      var c = parseColorToRgba(getComputedStyle(el).backgroundColor);
+      if (c && c.a >= 0.5) {
+        effBg = c;
+        if (el === spaRoot) {
+          var spaFg = parseColorToRgba(getComputedStyle(el).color);
+          if (spaFg && spaFg.a >= 0.5) fg = spaFg;
+        }
+        break;
       }
-      if (isAmoled && isDarkRgb(bodyBg)) {
-        injectStyle('dailies-smart-dark-amoled', 'html, body { background-color: #000000; }');
+    }
+    return { bg: effBg, fg: fg, htmlScheme: String(htmlCs.colorScheme || '').toLowerCase() };
+  }
+
+  function stripFalseDarkColorScheme() {
+    try {
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta && String(meta.content || '').toLowerCase().indexOf('dark') >= 0) {
+        meta.content = 'light';
+      }
+      injectStyle('dailies-force-light-scheme', ':root, html { color-scheme: light !important; }');
+    } catch (e) {}
+  }
+
+  function detectAndNormalizeDarkPage() {
+    try {
+      if (!document.body || !document.documentElement) return;
+      var s = sampleEffectiveSurface();
+      if (!s.bg || !s.fg || s.fg.a < 0.5) return;
+      var bgLum = luminance(s.bg);
+      var fgLum = luminance(s.fg);
+      if (bgLum === null || fgLum === null) return;
+      // Case A: Page is genuinely dark (dark surface + light text) -> declare color-scheme: dark
+      //         so Chromium's ALGORITHMIC_DARKENING does not double-darken or mangle it.
+      if (bgLum < 0.22 && fgLum > 0.55) {
+        ensureColorSchemeDark();
+        if (isAmoled) {
+          injectStyle('dailies-smart-dark-amoled', 'html, body { background-color: #000000; }');
+        }
+        return;
+      }
+      // Case B: Page renders a bright white surface with dark text even though it declared
+      //         color-scheme: dark / light dark (common in boilerplate templates) -> strip the
+      //         false dark declaration so Chromium's ALGORITHMIC_DARKENING activates on it.
+      if (bgLum > 0.72 && fgLum < 0.38) {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var metaHasDark = Boolean(meta && String(meta.content || '').toLowerCase().indexOf('dark') >= 0);
+        var cssHasDark = s.htmlScheme.indexOf('dark') >= 0;
+        if (metaHasDark || cssHasDark) {
+          stripFalseDarkColorScheme();
+        }
       }
     } catch (e) {}
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    setTimeout(detectNativeDarkPage, 120);
+    setTimeout(detectAndNormalizeDarkPage, 180);
   }, { once: true });
   window.addEventListener('load', function () {
-    setTimeout(detectNativeDarkPage, 250);
+    setTimeout(detectAndNormalizeDarkPage, 300);
+    setTimeout(detectAndNormalizeDarkPage, 1000);
   }, { once: true });
 })();

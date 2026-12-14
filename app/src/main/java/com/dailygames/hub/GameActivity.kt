@@ -83,6 +83,20 @@ import java.util.Locale
  */
 class GameActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val forceNight = ThemePrefs.mode(newBase) == "dark" &&
+            GamePrefs.darkPages(newBase) &&
+            !ThemePrefs.systemIsDark(newBase)
+        if (forceNight) {
+            val config = Configuration(newBase.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+            }
+            super.attachBaseContext(newBase.createConfigurationContext(config))
+        } else {
+            super.attachBaseContext(newBase)
+        }
+    }
+
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var root: LinearLayout
