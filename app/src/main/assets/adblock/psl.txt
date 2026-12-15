@@ -6962,9 +6962,11 @@ zakopane.pl
 cc.ua
 inf.ua
 ltd.ua
+1sol.pk
 611.to
 a2hosted.com
 cpserver.com
+abasthan.app
 abyme.dev
 activetrail.biz
 myaddr.dev
@@ -6982,7 +6984,9 @@ hlx.page
 aem.reviews
 adobeio-static.net
 adobeioruntime.net
+getadri.app
 africa.com
+agent37.app
 agental.site
 *.auiusercontent.com
 agilevibes.app
@@ -7919,6 +7923,7 @@ app.amba.host
 cdn.amba.host
 fn.amba.host
 go.amba.host
+onamp.dev
 opentunnel.xyz
 antagonist.cloud
 claude.app
@@ -7943,6 +7948,7 @@ int.apple
 *.us-west-1.r.cloud.int.apple
 *.us-west-2.r.cloud.int.apple
 *.us-west-3.r.cloud.int.apple
+applippli.site
 appspacehosted.com
 appspaceusercontent.com
 appudo.net
@@ -7951,6 +7957,7 @@ appwrite.network
 *.appwrite.run
 on-aptible.com
 f5.si
+artifen.site
 arvanedge.ir
 user.aseinet.ne.jp
 gv.vc
@@ -7976,6 +7983,7 @@ myfritz.link
 myfritz.net
 *.awdev.ca
 *.advisor.ws
+frame.awenusercontent.com
 ecommerce-shop.pl
 b-data.io
 balena-devices.com
@@ -7995,6 +8003,7 @@ bearly.sh
 *.beget.app
 *.begetcdn.cloud
 pages.gay
+bigscoots-staging.com
 bnr.la
 bitbucket.io
 ship.place
@@ -8015,6 +8024,7 @@ bplaced.de
 square7.de
 bplaced.net
 square7.net
+brainerce.app
 brave.app
 *.s.brave.app
 brave.dev
@@ -8158,6 +8168,7 @@ codepen.app
 codepen.dev
 csb.app
 preview.csb.app
+codigate.app
 co.nl
 co.no
 *.devinapps.com
@@ -8170,9 +8181,13 @@ ctfcloud.net
 prod.enter.pro
 convex.app
 convex.cloud
+ap-southeast-2.convex.cloud
+ca-central-1.convex.cloud
 eu-west-1.convex.cloud
 us-east-1.convex.cloud
 convex.site
+ap-southeast-2.convex.site
+ca-central-1.convex.site
 eu-west-1.convex.site
 us-east-1.convex.site
 ac.ru
@@ -8192,6 +8207,8 @@ knx-server.net
 static-access.net
 craft.me
 realm.cz
+hosting.agentlab.run
+ctfd.io
 crbts.app
 cfolks.pl
 cyon.link
@@ -8262,6 +8279,7 @@ mybox.page
 dfirma.pl
 dkonto.pl
 you2.pl
+digicompute.dev
 ondigitalocean.app
 *.digitaloceanspaces.com
 qzz.io
@@ -8272,8 +8290,11 @@ discordsays.com
 discordsez.com
 jozi.biz
 ccwu.cc
+bot.cd
 cc.cd
+l.cd
 us.ci
+bbroot.com
 de5.net
 dnshome.at
 resolve.bar
@@ -8295,6 +8316,8 @@ shop.th
 co.scot
 me.scot
 org.scot
+draftbit.dev
+draftbit.page
 drayddns.com
 shoparena.pl
 dreamhosters.com
@@ -8302,6 +8325,7 @@ durumis.com
 duckdns.org
 dy.fi
 tunk.org
+dyn.ninja
 dyndns.biz
 for-better.biz
 for-more.biz
@@ -8624,12 +8648,14 @@ twmail.net
 twmail.org
 mymailer.com.tw
 url.tw
+ee.cd
 ipdisk.co.kr
 iptime.org
 at.emf.camp
 rt.ht
 elementor.cloud
 elementor.cool
+elf.site
 emergent.cloud
 preview.emergentagent.com
 emergent.host
@@ -8815,6 +8841,7 @@ cloud.fedoraproject.org
 app.os.fedoraproject.org
 app.os.stg.fedoraproject.org
 mydobiss.com
+ferrite.run
 fh-muenster.io
 payload.dev
 figma.site
@@ -8828,12 +8855,19 @@ on-fleek.app
 flutterflow.app
 sprites.app
 fly.dev
+flypod.page
+foundable.app
 e2b.app
 framer.ai
 framer.app
+frmr.app
+frmr.build
 framercanvas.com
+framersandbox.com
+frmr.link
 framer.media
 framer.photos
+frmr.run
 framer.website
 framer.wiki
 *.0e.vc
@@ -8851,7 +8885,7 @@ freemyip.com
 freshasite.com
 *.frusky.de
 wien.funkfeuer.at
-xwx.me
+thefusebase.app
 fusebase.site
 daemon.asia
 dix.asia
@@ -9069,8 +9103,10 @@ helioho.st
 heliohost.us
 hepforge.org
 onhercules.app
-hercules-app.com
+*.hercules.cloud
 hercules-dev.com
+is.here.io
+here-apps.io
 here.now
 herokuapp.com
 *.compute.herokuapp.com
@@ -9080,6 +9116,7 @@ ravendb.cloud
 ravendb.community
 development.run
 ravendb.run
+hidns.cc
 hidns.co
 hidns.vip
 homesklep.pl
@@ -9135,6 +9172,7 @@ in-vpn.org
 oninferno.net
 info.cx
 infusion-ai.cloud
+int.yt
 ac.leg.br
 al.leg.br
 am.leg.br
@@ -9287,6 +9325,7 @@ website.k2.cloud
 kaas.gg
 khplay.nl
 kapsi.fi
+kgdrop.com
 kdns.fr
 ezproxy.kuleuven.be
 kuleuven.cloud
@@ -9306,6 +9345,12 @@ webthings.io
 krellian.net
 co.de
 lambforge.app
+lancert.dev
+smithbox.dev
+apac.smithbox.dev
+aws.smithbox.dev
+azure.smithbox.dev
+eu.smithbox.dev
 shiptoday.app
 shiptoday.build
 laravel.cloud
@@ -9330,6 +9375,7 @@ co.financial
 co.network
 co.place
 co.technology
+*.litng.ai
 linkyard-cloud.ch
 linkyard.cloud
 linkyhost.page
@@ -9355,6 +9401,7 @@ loginline.io
 loginline.services
 loginline.site
 lohmus.me
+*.loop32.app
 lovable.app
 auth.lovable.app
 lovableproject.com
@@ -9399,6 +9446,7 @@ barsy.support
 barsy.uk
 barsy.co.uk
 barsyonline.co.uk
+lumi.ing
 *.lutrausercontent.com
 luyani.app
 luyani.net
@@ -9552,6 +9600,8 @@ same-preview.com
 csx.cc
 miren.app
 miren.systems
+apps.mistral.run
+cloud.mistral.run
 mydbserver.com
 webspaceconfig.de
 mittwald.info
@@ -9570,6 +9620,7 @@ bmoattachments.org
 net.ru
 org.ru
 pp.ru
+mydoo.page
 my.be
 mythex.app
 hostedpi.com
@@ -9586,6 +9637,7 @@ x.mythic-beasts.com
 yali.mythic-beasts.com
 cust.retrosnub.co.uk
 ui.nabu.casa
+nanou.page
 kr.object.fin-ncloudstorage.com
 s3-website.kr.object.fin-ncloudstorage.com
 kr.object.private.fin-ncloudstorage.com
@@ -9627,6 +9679,7 @@ jp.jp5.object.private.ncpstorage.com
 kr.object.private.ncpstorage.com
 needle.run
 co.site
+neolo.app
 cloud.nospamproxy.com
 o365.cloud.nospamproxy.com
 netlib.re
@@ -9788,7 +9841,6 @@ vpndns.net
 dynserv.org
 now-dns.org
 x443.pw
-ntdll.top
 freeddns.us
 nsupdate.info
 nerdpol.ovh
@@ -9844,6 +9896,7 @@ operaunite.com
 *.oraclegovcloudapps.uk
 tech.orange
 can.re
+var.re
 authgear-staging.com
 authgearapps.com
 outsystemscloud.com
@@ -9866,6 +9919,7 @@ madethis.site
 srv.us
 gh.srv.us
 gl.srv.us
+pdaspace.cz
 mypep.link
 pplx.app
 phronusercontent.com
@@ -9882,6 +9936,7 @@ us.platform.sh
 *.tst.site
 playcode.site
 pley.games
+cans.page
 onporter.run
 co.bn
 postman-echo.com
@@ -9932,6 +9987,8 @@ qualifioapp.com
 ladesk.com
 *.qualyhqpartner.com
 *.qualyhqportal.com
+apps.aos.quanticxusercontent.com
+apps.aos.qa.quanticxusercontent.com
 qbuser.com
 *.quipelements.com
 vapor.cloud
@@ -10074,6 +10131,7 @@ sakura.tv
 *.wd.crm.dev
 *.we.crm.dev
 *.wf.crm.dev
+*.sbox.sh
 sandcats.io
 sanity.run
 sanity.studio
@@ -10161,6 +10219,7 @@ vicp.fun
 yicp.fun
 zicp.fun
 sheezy.games
+shipo.dev
 shipstatic.com
 myshopblocks.com
 myshopify.com
@@ -10178,6 +10237,7 @@ applinzi.com
 sinaapp.com
 vipsinaapp.com
 siteleaf.net
+skyscribe.site
 sliplane.app
 small-web.org
 aeroport.fr
@@ -10196,6 +10256,7 @@ vp4.me
 streamlit.app
 streamlitapp.com
 try-snowplow.com
+mysoftr.app
 softr.app
 mafelo.net
 sol.site
@@ -10209,6 +10270,7 @@ my.at
 my.de
 *.nxa.eu
 nx.gw
+on.spaceapp.dev
 *.apps.grok.bot
 *.pages.grok.bot
 *.cursorusercontent.com
@@ -10270,7 +10332,7 @@ vps-host.net
 atl.jelastic.vps-host.net
 njs.jelastic.vps-host.net
 ric.jelastic.vps-host.net
-strw.app
+*.strw.app
 streak-link.com
 streaklinks.com
 streakusercontent.com
@@ -10278,6 +10340,7 @@ soc.srcf.net
 user.srcf.net
 utwente.io
 temp-dns.com
+suddn.page
 supabase.co
 realtime.supabase.co
 storage.supabase.co
@@ -10339,6 +10402,7 @@ reservd.disrec.thingdust.io
 cust.prod.thingdust.io
 cust.testing.thingdust.io
 reservd.testing.thingdust.io
+threadedstack.dev
 tickets.io
 t3.storage.dev
 t3.storageapi.dev
@@ -10367,6 +10431,7 @@ clan.rip
 lima-city.rocks
 webspace.rocks
 lima.zone
+xwx.me
 *.transurl.be
 *.transurl.eu
 site.transip.me
@@ -10384,6 +10449,7 @@ ltd.hk
 hk.org
 it.com
 umso.co
+lifedb.host
 uncld.dev
 unison-services.cloud
 virtual-user.de
@@ -10396,12 +10462,14 @@ sch.wf
 org.yt
 rs.ba
 bielsko.pl
+unrent.page
 urown.cloud
 dnsupdate.info
 us.org
 v.ua
 val.run
 web.val.run
+preview.vekrunapp.com
 vercel.app
 v0.build
 vercel.dev
@@ -10410,8 +10478,12 @@ tmp.now
 vercel.run
 now.sh
 2038.io
+vesence.app
+eu.vesence.app
+us.vesence.app
 vibekit.page
 v-info.info
+visordeploy.com
 vistablog.ir
 deus-canvas.com
 vivenushop.com
@@ -10437,7 +10509,12 @@ plesk.page
 cpanel.site
 wpsquared.site
 *.wadl.top
+wwxx.uk
 remotewd.com
+editor-canvas.weweb.app
+editor-canvas-dev.weweb.app
+production.weweb.app
+staging.weweb.app
 box.ca
 pages.wiardweb.com
 toolforge.org
@@ -10463,6 +10540,7 @@ editorx.io
 wixstudio.io
 wix.run
 messwithdns.com
+wolkie.dev
 woltlab-demo.com
 myforum.community
 community-pro.de
@@ -10476,6 +10554,8 @@ wordsmithmcpcontent.com
 staging.wordsmithmcpcontent.com
 wpenginepowered.com
 js.wpenginepowered.com
+myxclade.com
+api.myxclade.com
 *.xenonconnect.de
 half.host
 xport.free
@@ -10485,12 +10565,17 @@ cistron.nl
 demon.nl
 xs4all.space
 xtooldevice.com
+*.xver.run
 yandexcloud.net
 storage.yandexcloud.net
 website.yandexcloud.net
 sourcecraft.site
+html2site.com
+c-om.kr
+c-om.us
 official.academy
 yolasite.com
+usercontent.me
 loc.cc
 ynh.fr
 nohost.me
@@ -10507,6 +10592,9 @@ bss.design
 basicserver.io
 virtualserver.io
 enterprisecloud.nu
+zite.so
 zone.id
 nett.to
 zabc.net
+zz.ac
+zzo.kr
