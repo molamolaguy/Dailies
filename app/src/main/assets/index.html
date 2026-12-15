@@ -642,6 +642,26 @@
         </div>
       </div>
 
+      <!-- 2c. Game Enhancements -->
+      <div data-fold="enhancements" class="android-only glass-card rounded-2xl p-3.5 border border-slate-800">
+        <div class="border-b border-slate-800 pb-3">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span class="icon-label"><span class="ico ico-sparkle section-icon" aria-hidden="true"></span>Game Enhancements</span>
+          </h3>
+        </div>
+        <div class="fold-body space-y-3">
+          <div class="grid grid-cols-1 text-xs">
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Play Tomorrow's Puzzle (+1 Day)</p>
+                <p class="text-[11px] text-slate-400">Shifts the in-app browser's date forward by 1 day for games that use your device clock, and logs results under tomorrow's date. Server-locked games still show today's puzzle</p>
+              </div>
+              <input id="settingSpoofTomorrow" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+          </div>
+        </div>
+      </div>
+
       <!-- 3. Daily Game Refresh Notification Engine -->
       <div data-fold="alerts" class="android-only glass-card rounded-2xl p-3.5 border border-slate-800">
         <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
@@ -1654,6 +1674,7 @@
         themeMode: 'dark',
         groupDone: true,
         darkGamePages: true,
+        spoofTomorrow: false,
         iconFollowsTheme: false,
         appIcon: '',
         streakReminderMinutes: 0,
@@ -2016,7 +2037,7 @@
       const s0 = state.settings || {};
       const iconForLauncher = typeof launcherIconStyle === 'function' ? launcherIconStyle() : currentAppIcon();
       const sig = JSON.stringify([s0.amoledDark, s0.dynamicWallpaper, s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
-        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck)]);
+        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck), Boolean(s0.spoofTomorrow)]);
       if (sig === lastLaunchPrefs) return;
       lastLaunchPrefs = sig;
       try {
@@ -2050,6 +2071,7 @@
           if (typeof window.AndroidBridge.setPreloadGames === 'function') window.AndroidBridge.setPreloadGames(s.preloadGames !== false);
           if (typeof window.AndroidBridge.setRecheckGames === 'function') window.AndroidBridge.setRecheckGames(s.recheckGames === true);
           if (typeof window.AndroidBridge.setPlayerPrefs === 'function') window.AndroidBridge.setPlayerPrefs(s.hideCookieBanners !== false, s.pullToRefresh !== false);
+          if (typeof window.AndroidBridge.setSpoofTomorrow === 'function') window.AndroidBridge.setSpoofTomorrow(Boolean(s.spoofTomorrow));
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.setFindResults === 'function') {
           window.AndroidBridge.setFindResults((state.settings || {}).findResults !== false);
@@ -4752,6 +4774,7 @@
       display: 'Theme, app icon, text and cards',
       gameplay: 'Time format, logging and reset times',
       player: 'Finding results, ads and dark pages',
+      enhancements: 'Play tomorrow\'s puzzles and game tweaks',
       alerts: 'Reset alerts and streak reminders',
       sync: 'NYT Games account, sync and history',
       data: 'Backups, import, export and trash',
@@ -5997,7 +6020,8 @@
       const localResetLabel = formatLocalResetTime(game.resetTime, game.resetZone);
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
-      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey))
+      const maxDayOffset = (state.settings && state.settings.spoofTomorrow) ? 1 : 0;
+      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey) + maxDayOffset)
         ? wanted : currentKey;
       const isCurrentCycle = todayKey === currentKey;
       if (!game.dayHistory || typeof game.dayHistory !== 'object') {
@@ -7589,6 +7613,7 @@
       updateTrashButton();
       renderRubyAccentsSetting();
       setChk('settingDarkPages', s.darkGamePages !== false);
+      setChk('settingSpoofTomorrow', Boolean(s.spoofTomorrow));
       renderIconChoices();
       renderGoldAccentsSetting();
       renderArchivedList();
@@ -10082,8 +10107,10 @@
         setReturnPromptCycle(returnPromptCycles.opened);
       } else {
         // Pin the sheet to the puzzle live when it appeared, so tapping Solved after a reset
-        // doesn't log the result against the new puzzle.
-        returnPromptCycleKey = getCycleDateKey(game.resetTime, game.resetZone);
+        // doesn't log the result against the new puzzle (or use tomorrow's date when +1d is on).
+        const spoof = Boolean(state.settings && state.settings.spoofTomorrow);
+        const refDate = spoof ? new Date(Date.now() + 86400000) : undefined;
+        returnPromptCycleKey = (cycles && cycles.target) || getCycleDateKey(game.resetTime, game.resetZone, refDate);
       }
       document.getElementById('returnPromptTitle').textContent = returnPromptCycles
         ? `Reset while you played: ${game.name}` : `Finished ${game.name}?`;
@@ -10278,8 +10305,10 @@
       const captured = (typeof shareText === 'string' && (confirmed || HubCore.isStrictShareResult(shareText, game)))
         ? shareText.replace(/\r\n/g, '\n').trim() : '';
       const autoLog = !state.settings || state.settings.autoLogFromShare !== false;
-      const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
-      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt))) : '';
+      const spoofTomorrow = Boolean(state.settings && state.settings.spoofTomorrow);
+      const spoofOffsetMs = spoofTomorrow ? 86400000 : 0;
+      const currentKey = getCycleDateKey(game.resetTime, game.resetZone, new Date(Date.now() + spoofOffsetMs));
+      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt) + spoofOffsetMs)) : '';
       const resetWhilePlaying = Boolean(openedKey && openedKey !== currentKey && cycleKeyToDay(openedKey) < cycleKeyToDay(currentKey));
       const playedMs = Number(elapsedMs) || 0;
       addPlayTime(game, resetWhilePlaying ? openedKey : currentKey, playedMs);
@@ -10296,7 +10325,7 @@
         return;
       }
       if (openLog && !interrupted) {
-        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : undefined);
+        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : (spoofTomorrow ? { cycleKey: currentKey } : undefined));
         logOpenedFromPlayer = true;
         const box = document.getElementById('inputLogScoreText');
         if (captured && box && !box.value.trim()) {
@@ -10330,7 +10359,7 @@
       const hasLoggedResult = HubCore.hasLoggedResultForCycle(game, currentKey, state.historyLogs);
       const askEnabled = !state.settings || state.settings.askToLogOnReturn !== false;
       if (askEnabled && !hasLoggedResult && awayEnough) {
-        showReturnPrompt(game, playedMs);
+        showReturnPrompt(game, playedMs, spoofTomorrow ? { target: currentKey } : undefined);
       }
     };
 
@@ -10971,7 +11000,7 @@
             try { window.AndroidBridge && window.AndroidBridge.setStreakReminder && window.AndroidBridge.setStreakReminder(state.settings.streakReminderMinutes); } catch (e) {}
           }
           if (key === 'themeMode' || key === 'darkGamePages' || key === 'dynamicWallpaper' || key === 'preloadGames' || key === 'recheckGames' || key === 'blockAdsInGames'
-            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck') saveLaunchPrefs();
+            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck' || key === 'spoofTomorrow') saveLaunchPrefs();
           if (key === 'autoFixReset' && el.checked) checkAllResetSuggestions();
           if (key === 'updateCheck' && el.checked) {
             try {
@@ -11087,6 +11116,7 @@
       bindSetting('settingPullRefresh', 'pullToRefresh', true);
       bindSetting('settingCelebrate', 'celebrate', true);
       bindSetting('settingDarkPages', 'darkGamePages', true);
+      bindSetting('settingSpoofTomorrow', 'spoofTomorrow', true);
       document.getElementById('iconChoices').addEventListener('click', (e) => {
         const b = e.target && e.target.closest ? e.target.closest('[data-icon-style]') : null;
         if (b) chooseAppIcon(b.getAttribute('data-icon-style'));

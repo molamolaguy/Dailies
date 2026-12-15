@@ -115,12 +115,19 @@ object GamePrefs {
     fun pullRefresh(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PULL_REFRESH, true)
 
     private const val KEY_FIND_RESULTS = "find_results"
+    private const val KEY_SPOOF_TOMORROW = "spoof_tomorrow"
     private const val ZOOM_PREFIX = "zoom_"
 
     /** Press a finished game's own Share button quietly to read its result (share-hook.js). */
     fun findResults(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FIND_RESULTS, true)
     fun setFindResults(ctx: Context, on: Boolean) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_FIND_RESULTS, on) }
+    }
+
+    /** Game Enhancements: shift the in-app WebView clock forward by +1 day (date-spoof.js). */
+    fun spoofTomorrow(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SPOOF_TOMORROW, false)
+    fun setSpoofTomorrow(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_SPOOF_TOMORROW, on) }
     }
 
     /** Page zoom remembered per site (1.0 = 100%), from 50% to 200%. */
