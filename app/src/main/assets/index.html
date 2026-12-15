@@ -1642,7 +1642,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.1';
+    const APP_VERSION = '1.16.2';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5525,6 +5525,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.2': [
+        ['sparkle', 'Fixed On-Device AI Model Detection (R8 Full Mode)', 'Kept ML Kit ComponentRegistrar constructors under R8 full mode so MlKitContext properly registers SharedPrefManager in release builds—fixing both on-device Gemini Nano / AICore model detection and screenshot OCR—plus upgraded kotlinx-coroutines to 1.11.0 and added an AICore first-contact retry.']
+      ],
       '1.16.1': [
         ['shield', 'Fixed Instant Startup Crash on 1.16.0', 'Deferred on-device AI model scanning so it only runs when you open Game Enhancements with Agentic Assistance enabled, guarded all AICore/ML Kit GenAI calls against runtime and R8 errors, and added a minified release-APK launch smoke test to CI.']
       ],
