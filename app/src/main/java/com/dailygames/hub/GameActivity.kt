@@ -322,7 +322,8 @@ class GameActivity : ComponentActivity() {
         muteGameAudioActive = GamePrefs.muteGameAudio(this)
         smartTimerPauseActive = GamePrefs.smartTimerPause(this)
         collapsibleBarActive = GamePrefs.collapsibleGameBar(this)
-        geminiHelperActive = GamePrefs.geminiHelper(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        geminiHelperActive = GamePrefs.geminiHelper(this) &&
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || GeminiApiClient.isApiProfile(GamePrefs.agenticModel(this)))
         if (keepScreenAwakeActive) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -2534,6 +2535,18 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun refreshGeminiStatusInCard() {
+        val profile = GamePrefs.agenticModel(this)
+        if (GeminiApiClient.isApiProfile(profile)) {
+            val shortName = GeminiApiClient.shortNameForProfile(profile)
+            geminiModelLabel = shortName
+            geminiTitleView?.text = shortName
+            geminiInputView?.hint = "Ask $shortName..."
+            geminiDownloadBtn?.visibility = View.GONE
+            if (!GamePrefs.hasAgenticApiKey(this)) {
+                setGeminiOutputText("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
+            }
+            return
+        }
         geminiScope().launch {
             val helper = ensureGeminiHelper()
             val info = helper.checkStatus()
@@ -2606,6 +2619,40 @@ class GameActivity : ComponentActivity() {
         captureWebViewSnapshot { bitmap ->
             extractVisiblePageText { pageText ->
                 geminiJob = geminiScope().launch {
+                    val profile = GamePrefs.agenticModel(this@GameActivity)
+                    val isApi = GeminiApiClient.isApiProfile(profile)
+                    if (isApi) {
+                        val shortName = GeminiApiClient.shortNameForProfile(profile)
+                        geminiModelLabel = shortName
+                        geminiTitleView?.text = shortName
+                        geminiInputView?.hint = "Ask $shortName..."
+                        val apiKey = GamePrefs.agenticApiKey(this@GameActivity)
+                        if (apiKey.isEmpty()) {
+                            bitmap?.let { if (!it.isRecycled) it.recycle() }
+                            setGeminiOutputText("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
+                            return@launch
+                        }
+                        setGeminiOutputText("Thinking...")
+                        val sb = StringBuilder()
+                        try {
+                            GeminiApiClient.streamHint(apiKey, profile, bitmap, pageText, gameName, userPrompt).collect { chunk ->
+                                sb.append(chunk)
+                                setGeminiOutputText(sb.toString().trim())
+                                geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                            }
+                            if (sb.isEmpty()) {
+                                setGeminiOutputText("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            setGeminiOutputText(e.message ?: "Couldn't reach Gemini API. Try again.")
+                        } finally {
+                            bitmap?.let { if (!it.isRecycled) it.recycle() }
+                        }
+                        return@launch
+                    }
+
                     val helper = ensureGeminiHelper()
                     val status = helper.checkStatus()
                     if (status.availability != GeminiNanoHelper.Availability.AVAILABLE) {
@@ -2629,7 +2676,7 @@ class GameActivity : ComponentActivity() {
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Throwable) {
-                        setGeminiOutputText("Couldn't complete that request: ${e.message ?: "try again"}.")
+                        setGeminiOutputText(GeminiNanoHelper.describeError(e))
                     } finally {
                         bitmap?.let { if (!it.isRecycled) it.recycle() }
                     }

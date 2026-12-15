@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.common.GenAiException
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerationConfig
 import com.google.mlkit.genai.prompt.GenerativeModel
@@ -249,31 +250,72 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         userRequest: String
     ): Flow<String> = flow {
         val m = model()
-        val prompt = buildPrompt(gameName, pageText, userRequest)
-        val scaled = bitmap?.let { scaleForInference(it) }
-        val request = if (scaled != null) {
-            generateContentRequest(ImagePart(scaled), TextPart(prompt)) {
-                temperature = 0.35f
-                topK = 24
-                maxOutputTokens = 256
+        val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
+        val hasPageText = pageText.isNotBlank()
+
+        // Ordered fallback ladder so AICore image/policy/size rejections (e.g. error code 4 on photo
+        // games like Farflung) automatically retry with lighter vision or clean text-only inputs.
+        data class Attempt(val maxImageEdge: Int, val includePageText: Boolean)
+        val attempts = buildList {
+            if (hasImage) {
+                add(Attempt(MAX_IMAGE_EDGE, hasPageText))
+                add(Attempt(COMPACT_IMAGE_EDGE, false))
             }
-        } else {
-            generateContentRequest(TextPart(prompt)) {
-                temperature = 0.35f
-                topK = 24
-                maxOutputTokens = 256
+            if (hasPageText) {
+                add(Attempt(0, true))
+            }
+            add(Attempt(0, false))
+        }.distinct()
+
+        var lastError: Throwable? = null
+        for ((idx, attempt) in attempts.withIndex()) {
+            val scaled = if (attempt.maxImageEdge > 0 && hasImage && bitmap != null) {
+                scaleForInference(bitmap, attempt.maxImageEdge)
+            } else {
+                null
+            }
+            val prompt = buildPrompt(
+                gameName = gameName,
+                pageText = if (attempt.includePageText) pageText else "",
+                userRequest = userRequest,
+                hasScreenshot = scaled != null
+            )
+            val request = if (scaled != null) {
+                generateContentRequest(ImagePart(scaled), TextPart(prompt)) {
+                    temperature = 0.35f
+                    topK = 24
+                    maxOutputTokens = 256
+                }
+            } else {
+                generateContentRequest(TextPart(prompt)) {
+                    temperature = 0.35f
+                    topK = 24
+                    maxOutputTokens = 256
+                }
+            }
+            var emitted = false
+            try {
+                m.generateContentStream(request).collect { response ->
+                    val chunk = response.candidates.firstOrNull()?.text.orEmpty()
+                    if (chunk.isNotEmpty()) {
+                        emitted = true
+                        emit(chunk)
+                    }
+                }
+                return@flow
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                lastError = e
+                val canFallback = !emitted && idx < attempts.lastIndex && isFallbackEligible(e)
+                if (!canFallback) throw e
+            } finally {
+                if (scaled != null && scaled !== bitmap && !scaled.isRecycled) {
+                    scaled.recycle()
+                }
             }
         }
-        try {
-            m.generateContentStream(request).collect { response ->
-                val chunk = response.candidates.firstOrNull()?.text.orEmpty()
-                if (chunk.isNotEmpty()) emit(chunk)
-            }
-        } finally {
-            if (scaled != null && scaled !== bitmap && !scaled.isRecycled) {
-                scaled.recycle()
-            }
-        }
+        if (lastError != null) throw lastError
     }
 
     fun close() {
@@ -291,26 +333,81 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         const val PROFILE_PREVIEW_FULL = "preview_full"
         const val PROFILE_PREVIEW_FAST = "preview_fast"
 
-        private const val MAX_IMAGE_EDGE = 1024
+        private const val MAX_IMAGE_EDGE = 768
+        private const val COMPACT_IMAGE_EDGE = 512
         private const val MAX_PAGE_TEXT_CHARS = 1800
 
-        fun normalizeProfileId(raw: String?): String = when (raw?.trim()?.lowercase()) {
-            PROFILE_STABLE_FULL, PROFILE_STABLE_FAST, PROFILE_PREVIEW_FULL, PROFILE_PREVIEW_FAST -> raw.trim().lowercase()
-            else -> PROFILE_AUTO
+        fun normalizeProfileId(raw: String?): String {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            if (GeminiApiClient.specForProfile(clean) != null) return clean
+            return when (clean) {
+                PROFILE_STABLE_FULL, PROFILE_STABLE_FAST, PROFILE_PREVIEW_FULL, PROFILE_PREVIEW_FAST -> clean
+                else -> PROFILE_AUTO
+            }
         }
 
-        fun buildPrompt(gameName: String, pageText: String, userRequest: String): String {
+        private fun isFallbackEligible(t: Throwable): Boolean {
+            val code = (t as? GenAiException)?.errorCode ?: return false
+            return code == GenAiException.ErrorCode.REQUEST_PROCESSING_ERROR ||
+                code == GenAiException.ErrorCode.INVALID_INPUT_IMAGE ||
+                code == GenAiException.ErrorCode.REQUEST_TOO_LARGE ||
+                code == GenAiException.ErrorCode.NOT_SUPPORTED ||
+                code == GenAiException.ErrorCode.RESPONSE_GENERATION_ERROR
+        }
+
+        fun describeError(t: Throwable): String {
+            val code = (t as? GenAiException)?.errorCode
+            return when (code) {
+                GenAiException.ErrorCode.REQUEST_PROCESSING_ERROR,
+                GenAiException.ErrorCode.RESPONSE_PROCESSING_ERROR,
+                GenAiException.ErrorCode.RESPONSE_GENERATION_ERROR ->
+                    "On-device AI's safety filter blocked this screen. Try describing the clue in your message."
+                GenAiException.ErrorCode.BUSY ->
+                    "On-device AI is busy right now — try again in a few seconds."
+                GenAiException.ErrorCode.REQUEST_TOO_LARGE ->
+                    "This screen had too much content for on-device AI. Try asking about a specific clue."
+                GenAiException.ErrorCode.INVALID_INPUT_IMAGE ->
+                    "Couldn't read the screenshot cleanly — try asking about the clue in text."
+                GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED ->
+                    "On-device AI reached its temporary battery quota — try again later."
+                GenAiException.ErrorCode.NOT_AVAILABLE,
+                GenAiException.ErrorCode.FEATURE_NOT_FOUND ->
+                    "On-device AI model isn't ready yet. Check Settings → Game Enhancements → Agentic Assistance."
+                else -> "Couldn't complete that request: ${t.message ?: "try again"}."
+            }
+        }
+
+        fun buildPrompt(
+            gameName: String,
+            pageText: String,
+            userRequest: String,
+            hasScreenshot: Boolean = true
+        ): String {
             val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
             val cleanText = pageText.trim().take(MAX_PAGE_TEXT_CHARS)
+            val req = userRequest.trim()
+            val wantsHintOnly = Regex("\\b(hint|clue|nudge|without spoiling|don't spoil|no spoiler)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(req) &&
+                !Regex("\\b(answer|solution|solve|tell me|what is|where is|who is)\\b", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(req)
             val sb = StringBuilder()
-            sb.append("You are an on-device puzzle coach helping the player with \"").append(cleanGame).append("\".\n")
-            sb.append("Look carefully at the screenshot and the visible text below. ")
-            sb.append("Keep your answer brief (2-4 short sentences), clear, and directly grounded in what is on screen. ")
-            sb.append("Do not spoil the final answer unless the player explicitly asks for the answer.\n")
+            sb.append("You are an on-device assistant helping the player with the daily game \"").append(cleanGame).append("\".\n")
+            if (hasScreenshot && cleanText.isNotEmpty()) {
+                sb.append("Look carefully at the screenshot and the visible text below. ")
+            } else if (hasScreenshot) {
+                sb.append("Look carefully at the screenshot. ")
+            } else if (cleanText.isNotEmpty()) {
+                sb.append("Use the visible game text below. ")
+            }
+            if (wantsHintOnly) {
+                sb.append("Give a brief, helpful hint (1-3 short sentences) without giving away the final answer.\n")
+            } else {
+                sb.append("Answer the player's request directly and concisely (1-3 short sentences). If they ask for the answer or a guess, give your best direct answer right away.\n")
+            }
             if (cleanText.isNotEmpty()) {
                 sb.append("\nVisible page text:\n").append(cleanText).append('\n')
             }
-            sb.append("\nPlayer request: ").append(userRequest.trim())
+            sb.append("\nPlayer request: ").append(req)
             return sb.toString()
         }
 
@@ -333,13 +430,13 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             return s
         }
 
-        private fun scaleForInference(src: Bitmap): Bitmap {
+        private fun scaleForInference(src: Bitmap, maxEdge: Int = MAX_IMAGE_EDGE): Bitmap {
             val w = src.width
             val h = src.height
             if (w <= 0 || h <= 0) return src
             val longest = maxOf(w, h)
-            if (longest <= MAX_IMAGE_EDGE) return src
-            val scale = MAX_IMAGE_EDGE.toFloat() / longest.toFloat()
+            if (longest <= maxEdge) return src
+            val scale = maxEdge.toFloat() / longest.toFloat()
             val nw = (w * scale).toInt().coerceAtLeast(1)
             val nh = (h * scale).toInt().coerceAtLeast(1)
             return Bitmap.createScaledBitmap(src, nw, nh, true)
