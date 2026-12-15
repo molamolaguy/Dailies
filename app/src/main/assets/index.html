@@ -11363,9 +11363,10 @@
           renderGameCalendar();
         });
       }
-      // Month paging: ‹ › buttons, and a sideways swipe on the calendar (outgoing month ghost fades out while incoming grid glides in).
+      // Month paging: ‹ › buttons, and a sideways swipe on the calendar (continuous two-panel slide:
+      // outgoing month glides off-screen at the finger's release velocity while the incoming month glides in right beside it).
       let calGhostTimer = 0;
-      const shiftCalendarMonth = (delta, fromDragDx) => {
+      const shiftCalendarMonth = (delta, fromDragDx, fromVelocity) => {
         const grid = document.getElementById('calendarDaysGrid');
         const swipeWrap = grid && grid.parentElement;
         if (swipeWrap) {
@@ -11375,16 +11376,15 @@
 
         let ghost = null;
         const dir = delta > 0 ? 1 : -1;
+        const span = ((swipeWrap && swipeWrap.offsetWidth) || 320) + 16;
+        const dragX = typeof fromDragDx === 'number' ? fromDragDx : 0;
+        const vel = typeof fromVelocity === 'number' ? fromVelocity : 0;
         if (!REDUCED_MOTION && grid && swipeWrap && typeof grid.animate === 'function') {
           ghost = grid.cloneNode(true);
           ghost.removeAttribute('id');
           ghost.className = `${grid.className} cal-ghost`;
           ghost.setAttribute('aria-hidden', 'true');
           ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-          if (typeof fromDragDx === 'number' && fromDragDx !== 0) {
-            ghost.style.transform = `translate3d(${fromDragDx}px,0,0)`;
-            ghost.style.opacity = grid.style.opacity || '1';
-          }
           swipeWrap.appendChild(ghost);
         }
 
@@ -11403,47 +11403,42 @@
         statsRenderedKey = statsRenderKey();
         if (REDUCED_MOTION) return;
 
-        const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
         if (grid && typeof grid.animate === 'function') {
-          const startX = dir * 44;
-          grid.style.opacity = '0.92';
-          grid.style.transform = `translate3d(${startX}px,0,0)`;
-          requestAnimationFrame(() => {
-            if (ghost) {
-              const ghostStartX = typeof fromDragDx === 'number' ? fromDragDx : 0;
-              const ghostEndX = ghostStartX - dir * 32;
-              const gAnim = ghost.animate(
-                [
-                  { transform: `translate3d(${ghostStartX}px,0,0)`, opacity: ghost.style.opacity || 1 },
-                  { transform: `translate3d(${ghostEndX}px,0,0)`, opacity: 0 }
-                ],
-                { duration: 190, easing: ease, fill: 'forwards' }
-              );
-              const dropGhost = () => { if (ghost && ghost.parentNode) ghost.remove(); };
-              if (gAnim && gAnim.finished) gAnim.finished.then(dropGhost, dropGhost);
-              calGhostTimer = setTimeout(dropGhost, 220);
-            }
-            const inAnim = grid.animate(
+          const targetX = -dir * span;
+          const curve = Pager.settleCurve(dragX, targetX, vel, span);
+          const ms = Math.max(250, Math.min(360, curve.ms));
+          const ease = curve.ease;
+          const startX = curve.start;
+          const inStartX = startX + dir * span;
+          if (ghost) {
+            const gAnim = ghost.animate(
               [
-                { transform: `translate3d(${startX}px,0,0)`, opacity: 0.92 },
-                { transform: 'translate3d(0,0,0)', opacity: 1 }
+                { transform: `translate3d(${startX}px,0,0)`, opacity: 1 },
+                { transform: `translate3d(${targetX}px,0,0)`, opacity: 0.25 }
               ],
-              { duration: 220, easing: ease }
+              { duration: ms, easing: ease, fill: 'forwards' }
             );
-            grid.style.transform = '';
-            grid.style.opacity = '';
-            const cleanIn = () => { grid.style.transform = ''; grid.style.opacity = ''; };
-            if (inAnim && inAnim.finished) inAnim.finished.then(cleanIn, cleanIn);
-          });
+            const dropGhost = () => { if (ghost && ghost.parentNode) ghost.remove(); };
+            if (gAnim && gAnim.finished) gAnim.finished.then(dropGhost, dropGhost);
+            calGhostTimer = setTimeout(dropGhost, ms + 40);
+          }
+          grid.animate(
+            [
+              { transform: `translate3d(${inStartX}px,0,0)`, opacity: 0.55 },
+              { transform: 'translate3d(0,0,0)', opacity: 1 }
+            ],
+            { duration: ms, easing: ease }
+          );
         } else if (ghost && ghost.parentNode) {
           ghost.remove();
         }
 
         const label = document.getElementById('calendarMonthLabel');
         if (label && typeof label.animate === 'function') {
+          label.getAnimations().forEach((a) => a.cancel());
           label.animate(
-            [{ transform: `translate3d(${dir * 10}px,0,0)`, opacity: 0.85 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-            { duration: 200, easing: ease }
+            [{ transform: `translate3d(${dir * 14}px,0,0)`, opacity: 0.35 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+            { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         }
       };
@@ -11463,7 +11458,6 @@
           if (!g) return;
           g.style.transition = 'none';
           g.style.transform = `translate3d(${cs.dx}px,0,0)`;
-          g.style.opacity = String(1 - Math.min(0.55, Math.abs(cs.dx) / cs.w));
         };
         calArea.addEventListener('touchstart', (e) => {
           if (calRaf) { cancelAnimationFrame(calRaf); calRaf = 0; }
@@ -11499,20 +11493,19 @@
           const last = c.samples[c.samples.length - 1];
           const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
           const cancelled = Boolean(e && e.type === 'touchcancel');
-          if (!cancelled && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24))) {
+          const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
+          if (!cancelled && !flickBack && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22))) {
             haptic('tick');
-            shiftCalendarMonth(c.dx < 0 ? 1 : -1, c.dx);
+            shiftCalendarMonth(c.dx < 0 ? 1 : -1, c.dx, vel);
           } else if (g) {
             const fromX = c.dx;
-            const fromOp = g.style.opacity || '1';
             g.style.transition = '';
             g.style.transform = '';
-            g.style.opacity = '';
             if (!REDUCED_MOTION && typeof g.animate === 'function' && fromX !== 0) {
               g.getAnimations().forEach((a) => a.cancel());
               g.animate(
-                [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-                { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                [{ transform: `translate3d(${fromX}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
+                { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
               );
             }
           }
@@ -11521,10 +11514,73 @@
         calArea.addEventListener('touchcancel', calEnd, { passive: true });
       }
 
-      // Recap (1.8.3): swipe the three big boxes left or right, like the calendar, for the next or the
-      // previous week / month. A month moves the calendar too (the month recap follows it); a week
-      // gives subtle rubber-band resistance at this week.
+      // Recap (1.8.3): continuous two-panel swipe for the three big boxes (outgoing week glides off-screen
+      // at the finger's release velocity while the incoming week glides in right beside it).
       const recapCardEl = document.getElementById('recapCard');
+      let recapGhostTimer = 0;
+      const shiftRecapWithSlide = (dir, fromDragDx, fromVelocity) => {
+        if (!recapCardEl) return;
+        recapCardEl.querySelectorAll(':scope > .recap-ghost').forEach((n) => n.remove());
+        clearTimeout(recapGhostTimer);
+        const oldSwipe = recapCardEl.querySelector('.recap-swipe');
+        const span = (recapCardEl.offsetWidth || 320) + 16;
+        const dragX = typeof fromDragDx === 'number' ? fromDragDx : 0;
+        const vel = typeof fromVelocity === 'number' ? fromVelocity : 0;
+        let ghost = null;
+        if (!REDUCED_MOTION && oldSwipe && typeof oldSwipe.animate === 'function') {
+          const top = oldSwipe.offsetTop;
+          const left = oldSwipe.offsetLeft;
+          const width = oldSwipe.offsetWidth;
+          ghost = oldSwipe.cloneNode(true);
+          ghost.className = `${oldSwipe.className} recap-ghost`;
+          ghost.setAttribute('aria-hidden', 'true');
+          ghost.style.top = `${top}px`;
+          ghost.style.left = `${left}px`;
+          ghost.style.width = `${width}px`;
+          ghost.style.transform = '';
+          ghost.style.transition = '';
+          ghost.style.opacity = '';
+        }
+
+        if (recapPeriod === 'month') {
+          shiftCalendarMonth(dir, fromDragDx, fromVelocity);
+        } else {
+          recapWeekOffset = Math.min(0, recapWeekOffset + dir);
+          renderRecap();
+        }
+        if (REDUCED_MOTION) return;
+
+        const nb = recapCardEl.querySelector('.recap-swipe');
+        const targetX = -dir * span;
+        const curve = Pager.settleCurve(dragX, targetX, vel, span);
+        const ms = Math.max(250, Math.min(360, curve.ms));
+        const ease = curve.ease;
+        const startX = curve.start;
+        const inStartX = startX + dir * span;
+        if (ghost) {
+          recapCardEl.appendChild(ghost);
+          const gAnim = ghost.animate(
+            [
+              { transform: `translate3d(${startX}px,0,0)`, opacity: 1 },
+              { transform: `translate3d(${targetX}px,0,0)`, opacity: 0.2 }
+            ],
+            { duration: ms, easing: ease, fill: 'forwards' }
+          );
+          const dropGhost = () => { if (ghost && ghost.parentNode) ghost.remove(); };
+          if (gAnim && gAnim.finished) gAnim.finished.then(dropGhost, dropGhost);
+          recapGhostTimer = setTimeout(dropGhost, ms + 40);
+        }
+        if (nb && typeof nb.animate === 'function') {
+          nb.getAnimations().forEach((a) => a.cancel());
+          nb.animate(
+            [
+              { transform: `translate3d(${inStartX}px,0,0)`, opacity: 0.55 },
+              { transform: 'translate3d(0,0,0)', opacity: 1 }
+            ],
+            { duration: ms, easing: ease }
+          );
+        }
+      };
       if (recapCardEl) {
         let rs = null;
         let recapRaf = 0;
@@ -11537,7 +11593,6 @@
           if (!b) return;
           b.style.transition = 'none';
           b.style.transform = `translate3d(${rs.dx}px,0,0)`;
-          b.style.opacity = String(1 - Math.min(0.55, Math.abs(rs.dx) / rs.w));
         };
         recapCardEl.addEventListener('touchstart', (e) => {
           if (recapRaf) { cancelAnimationFrame(recapRaf); recapRaf = 0; }
@@ -11561,7 +11616,7 @@
           const dir = raw < 0 ? 1 : -1;
           const blocked = !canGo(dir);
           rs.blocked = blocked;
-          rs.dx = blocked ? Math.max(-22, Math.min(22, raw * 0.16)) : raw;
+          rs.dx = blocked ? Math.max(-24, Math.min(24, raw * 0.18)) : raw;
           if (rs.dx !== 0) rs.moved = true;
           const now = performance.now();
           rs.samples.push({ t: now, x: raw });
@@ -11575,7 +11630,7 @@
           if (!c || !c.locked) return;
           const b = c.el || swipeEl();
           if (c.dx === 0 && !c.moved) {
-            if (b) { b.style.transition = ''; b.style.transform = ''; b.style.opacity = ''; }
+            if (b) { b.style.transition = ''; b.style.transform = ''; }
             return;
           }
           const dir = c.dx < 0 ? 1 : -1;
@@ -11583,29 +11638,19 @@
           const last = c.samples[c.samples.length - 1];
           const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
           const cancelled = Boolean(e && e.type === 'touchcancel');
-          if (!cancelled && !c.blocked && canGo(dir) && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24))) {
+          const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
+          if (!cancelled && !flickBack && !c.blocked && canGo(dir) && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22))) {
             haptic('tick');
-            if (recapPeriod === 'month') shiftCalendarMonth(dir, c.dx);
-            else { recapWeekOffset = Math.min(0, recapWeekOffset + dir); renderRecap(); }
-            const nb = swipeEl();
-            if (nb && !REDUCED_MOTION && typeof nb.animate === 'function') {
-              nb.getAnimations().forEach((a) => a.cancel());
-              nb.animate(
-                [{ transform: `translate3d(${dir * 28}%,0,0)`, opacity: 0.25 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-                { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-              );
-            }
+            shiftRecapWithSlide(dir, c.dx, vel);
           } else if (b) {
             const fromX = c.dx;
-            const fromOp = b.style.opacity || '1';
             b.style.transition = '';
             b.style.transform = '';
-            b.style.opacity = '';
             if (!REDUCED_MOTION && typeof b.animate === 'function' && fromX !== 0) {
               b.getAnimations().forEach((a) => a.cancel());
               b.animate(
-                [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-                { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                [{ transform: `translate3d(${fromX}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
+                { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
               );
             }
           }
@@ -11853,7 +11898,7 @@
         const seg = e.target.closest('[data-recap-period]');
         if (seg) { recapPeriod = seg.getAttribute('data-recap-period'); renderRecap(); return; }
         const wk = e.target.closest('[data-recap-week]');
-        if (wk && !wk.disabled) { recapWeekOffset = Math.min(0, recapWeekOffset + Number(wk.getAttribute('data-recap-week'))); renderRecap(); }
+        if (wk && !wk.disabled) { shiftRecapWithSlide(Number(wk.getAttribute('data-recap-week'))); }
       });
       document.getElementById('themeChoices').addEventListener('click', (e) => {
         const b = e.target.closest('[data-color-theme]');
