@@ -67,6 +67,7 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,7 +78,12 @@ class HubActivity : ComponentActivity() {
     private lateinit var scaffoldRoot: FrameLayout
     private lateinit var webView: WebView
     private lateinit var stateStore: HubStateStore
-    private val geminiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var geminiScopeRef: CoroutineScope? = null
+    private fun geminiScope(): CoroutineScope = geminiScopeRef ?: CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
+            runCatching { CrashLog.append(applicationContext, CrashLog.describe(t)) }
+        }
+    ).also { geminiScopeRef = it }
     private var geminiHelper: GeminiNanoHelper? = null
     private var pageReady = false
     private val pendingJs = mutableListOf<String>()
@@ -1073,7 +1079,8 @@ class HubActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        geminiScope.cancel()
+        geminiScopeRef?.cancel()
+        geminiScopeRef = null
         geminiHelper?.close()
         geminiHelper = null
         dismissNytLoginDialog(notifyJs = false)
@@ -2378,70 +2385,86 @@ class HubActivity : ComponentActivity() {
         /** Checks on-device models via AICore; replies via window.onGeminiNanoStatus(json). */
         @JavascriptInterface
         fun checkGeminiNanoStatus() {
-            geminiScope.launch {
-                val selected = GamePrefs.agenticModel(applicationContext)
-                val helper = geminiHelper?.also { it.setProfile(selected) }
-                    ?: GeminiNanoHelper(selected).also { geminiHelper = it }
-                val models = helper.discoverOnDeviceModels()
-                val activeInfo = helper.checkStatus()
-                val arr = JSONArray()
-                for (m in models) {
-                    arr.put(JSONObject().apply {
-                        put("id", m.id)
-                        put("label", m.label)
-                        put("subtitle", m.subtitle)
-                        put("status", m.availability.name.lowercase(Locale.US))
-                        put("model", m.modelName)
-                    })
+            runOnUiThread {
+                geminiScope().launch {
+                    val selected = GamePrefs.agenticModel(applicationContext)
+                    try {
+                        val helper = geminiHelper?.also { it.setProfile(selected) }
+                            ?: GeminiNanoHelper(selected).also { geminiHelper = it }
+                        val models = helper.discoverOnDeviceModels()
+                        val activeInfo = helper.checkStatus()
+                        val arr = JSONArray()
+                        for (m in models) {
+                            arr.put(JSONObject().apply {
+                                put("id", m.id)
+                                put("label", m.label)
+                                put("subtitle", m.subtitle)
+                                put("status", m.availability.name.lowercase(Locale.US))
+                                put("model", m.modelName)
+                            })
+                        }
+                        val payload = JSONObject().apply {
+                            put("status", activeInfo.availability.name.lowercase(Locale.US))
+                            put("model", activeInfo.modelName)
+                            put("selected", selected)
+                            put("models", arr)
+                        }
+                        runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+                    } catch (e: Throwable) {
+                        runCatching { CrashLog.append(applicationContext, CrashLog.describe(e)) }
+                        val payload = JSONObject().apply {
+                            put("status", "unavailable")
+                            put("model", "")
+                            put("selected", selected)
+                            put("models", JSONArray())
+                        }
+                        runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+                    }
                 }
-                val payload = JSONObject().apply {
-                    put("status", activeInfo.availability.name.lowercase(Locale.US))
-                    put("model", activeInfo.modelName)
-                    put("selected", selected)
-                    put("models", arr)
-                }
-                runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
             }
         }
 
         /** Downloads the selected on-device model via AICore when FeatureStatus.DOWNLOADABLE. */
         @JavascriptInterface
         fun downloadGeminiNano() {
-            geminiScope.launch {
-                val selected = GamePrefs.agenticModel(applicationContext)
-                val helper = geminiHelper?.also { it.setProfile(selected) }
-                    ?: GeminiNanoHelper(selected).also { geminiHelper = it }
-                try {
-                    helper.downloadModel().collect { upd ->
-                        val payload = JSONObject().apply { put("selected", selected) }
-                        when (upd) {
-                            is GeminiNanoHelper.DownloadUpdate.Started -> {
-                                payload.put("status", "downloading")
-                                payload.put("bytes", 0L)
+            runOnUiThread {
+                geminiScope().launch {
+                    val selected = GamePrefs.agenticModel(applicationContext)
+                    try {
+                        val helper = geminiHelper?.also { it.setProfile(selected) }
+                            ?: GeminiNanoHelper(selected).also { geminiHelper = it }
+                        helper.downloadModel().collect { upd ->
+                            val payload = JSONObject().apply { put("selected", selected) }
+                            when (upd) {
+                                is GeminiNanoHelper.DownloadUpdate.Started -> {
+                                    payload.put("status", "downloading")
+                                    payload.put("bytes", 0L)
+                                }
+                                is GeminiNanoHelper.DownloadUpdate.Progress -> {
+                                    payload.put("status", "downloading")
+                                    payload.put("bytes", upd.bytesDownloaded)
+                                }
+                                is GeminiNanoHelper.DownloadUpdate.Completed -> {
+                                    val info = helper.checkStatus()
+                                    payload.put("status", "available")
+                                    payload.put("model", info.modelName)
+                                }
+                                is GeminiNanoHelper.DownloadUpdate.Failed -> {
+                                    payload.put("status", "downloadable")
+                                    payload.put("error", upd.message)
+                                }
                             }
-                            is GeminiNanoHelper.DownloadUpdate.Progress -> {
-                                payload.put("status", "downloading")
-                                payload.put("bytes", upd.bytesDownloaded)
-                            }
-                            is GeminiNanoHelper.DownloadUpdate.Completed -> {
-                                val info = helper.checkStatus()
-                                payload.put("status", "available")
-                                payload.put("model", info.modelName)
-                            }
-                            is GeminiNanoHelper.DownloadUpdate.Failed -> {
-                                payload.put("status", "downloadable")
-                                payload.put("error", upd.message)
-                            }
+                            runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+                        }
+                    } catch (e: Throwable) {
+                        runCatching { CrashLog.append(applicationContext, CrashLog.describe(e)) }
+                        val payload = JSONObject().apply {
+                            put("status", "unavailable")
+                            put("selected", selected)
+                            put("error", e.message ?: "Download failed")
                         }
                         runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
                     }
-                } catch (e: Throwable) {
-                    val payload = JSONObject().apply {
-                        put("status", "unavailable")
-                        put("selected", selected)
-                        put("error", e.message ?: "Download failed")
-                    }
-                    runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
                 }
             }
         }

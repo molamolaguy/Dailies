@@ -1,3 +1,18 @@
+# Dailies 1.16.1
+
+Fixes an instant startup crash introduced in 1.16.0 on devices with Android AICore / minified release builds. It installs over 1.16.0 (or 1.15.3) and keeps all your games, scores, and settings.
+
+## Changes
+- **Fixed instant crash on launch.** Removed the eager startup call to `requestGeminiNanoStatus()` inside `renderSettings()` so Dailies never touches Android AICore / ML Kit GenAI on cold start—model scanning now runs lazily only when you open **Settings → Game Enhancements** with Agentic Assistance enabled (or tap **Rescan**).
+- **Hardened Agentic Assistance coroutines & R8 rules.** Made `geminiScope` lazy with a `CoroutineExceptionHandler` in `HubActivity` and `GameActivity`, wrapped `GeminiNanoHelper` client creation and status checks in full `try/catch (Throwable)` guards, and added R8 keep rules for `com.google.mlkit.genai.**` and AICore `Parcelable` `CREATOR`s.
+- **Minified release-APK launch smoke test in CI.** Added an automated install-and-launch check for the minified release APK on the Android 14 emulator so release-only startup crashes are caught before shipping.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.0
 
 Added the new **Settings → Game Enhancements** suite—featuring smart per-game **Play Tomorrow's Puzzle (+1 Day)**, **Keep Screen Awake**, **Mute Game Audio**, **Smart Timer Pause**, a **Collapsible Game Bar**, and on-device **Agentic Assistance** powered by Android AICore—plus uniform icon and text spacing across all Settings menus. It installs over 1.15.3 and keeps everything, every setting included. If you're on 1.15.3, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
