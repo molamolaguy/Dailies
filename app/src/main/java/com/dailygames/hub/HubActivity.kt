@@ -67,11 +67,18 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class HubActivity : ComponentActivity() {
     private lateinit var scaffoldRoot: FrameLayout
     private lateinit var webView: WebView
     private lateinit var stateStore: HubStateStore
+    private val geminiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var geminiHelper: GeminiNanoHelper? = null
     private var pageReady = false
     private val pendingJs = mutableListOf<String>()
 
@@ -1066,6 +1073,9 @@ class HubActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        geminiScope.cancel()
+        geminiHelper?.close()
+        geminiHelper = null
         dismissNytLoginDialog(notifyJs = false)
         pendingBackupFile.getAndSet(null)?.let { runCatching { it.delete() } }
         pendingCsvFile.getAndSet(null)?.let { runCatching { it.delete() } }
@@ -1682,17 +1692,18 @@ class HubActivity : ComponentActivity() {
     }
 
     private fun launchGame(gameId: String, name: String, url: String, lineup: String? = null, playAll: Boolean = false) {
-        if (!playAll && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
-            return
-        }
-        val loggedFromLineup = lineup?.let { json ->
+        val lineupEntry = lineup?.let { json ->
             runCatching {
                 val arr = JSONArray(json)
                 (0 until arr.length()).asSequence()
                     .mapNotNull { arr.optJSONObject(it) }
                     .firstOrNull { it.optString("id") == gameId }
-                    ?.let { if (it.has("loggedResult")) it.optBoolean("loggedResult", false) else null }
             }.getOrNull()
+        }
+        val loggedFromLineup = lineupEntry?.let { if (it.has("loggedResult")) it.optBoolean("loggedResult", false) else null }
+        val spoofFromLineup = lineupEntry?.optBoolean("spoofTomorrow", false) ?: false
+        if (!playAll && !spoofFromLineup && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
+            return
         }
         val loggedResult = loggedFromLineup ?: GameStore.isCompletedWithLoggedResult(applicationContext, gameId)
         val i = Intent(this, GameActivity::class.java)
@@ -1701,6 +1712,7 @@ class HubActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_URL, url)
             .putExtra(GameActivity.EXTRA_PLAY_ALL, playAll)
             .putExtra(GameActivity.EXTRA_LOGGED_RESULT, loggedResult)
+            .putExtra(GameActivity.EXTRA_SPOOF_TOMORROW, spoofFromLineup)
         if (!lineup.isNullOrEmpty() && lineup.length < 200_000) i.putExtra(GameActivity.EXTRA_LINEUP, lineup)
         gameLauncher.launch(i)
     }
@@ -2326,6 +2338,112 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun setPlayerPrefs(hideCookies: Boolean, pullRefresh: Boolean) {
             GamePrefs.savePlayer(applicationContext, hideCookies, pullRefresh)
+        }
+
+        /** Settings → Game Enhancements → Play Tomorrow's Puzzle (+1 Day). */
+        @JavascriptInterface
+        fun setSpoofTomorrow(on: Boolean) {
+            GamePrefs.setSpoofTomorrow(applicationContext, on)
+        }
+
+        /** Settings → Game Enhancements (all 6 toggles + Agentic Assistance model profile). */
+        @JavascriptInterface
+        fun setGameEnhancements(
+            spoofTomorrow: Boolean,
+            keepAwake: Boolean,
+            muteAudio: Boolean,
+            smartTimerPause: Boolean,
+            collapsibleBar: Boolean,
+            geminiHelperOn: Boolean
+        ) {
+            GamePrefs.saveGameEnhancements(
+                applicationContext,
+                spoofTomorrow,
+                keepAwake,
+                muteAudio,
+                smartTimerPause,
+                collapsibleBar,
+                geminiHelperOn,
+                GamePrefs.agenticModel(applicationContext)
+            )
+        }
+
+        /** Settings → Game Enhancements → Agentic Assistance → On-Device Model profile. */
+        @JavascriptInterface
+        fun setAgenticModel(profileId: String) {
+            GamePrefs.setAgenticModel(applicationContext, profileId)
+            geminiHelper?.setProfile(profileId)
+        }
+
+        /** Checks on-device models via AICore; replies via window.onGeminiNanoStatus(json). */
+        @JavascriptInterface
+        fun checkGeminiNanoStatus() {
+            geminiScope.launch {
+                val selected = GamePrefs.agenticModel(applicationContext)
+                val helper = geminiHelper?.also { it.setProfile(selected) }
+                    ?: GeminiNanoHelper(selected).also { geminiHelper = it }
+                val models = helper.discoverOnDeviceModels()
+                val activeInfo = helper.checkStatus()
+                val arr = JSONArray()
+                for (m in models) {
+                    arr.put(JSONObject().apply {
+                        put("id", m.id)
+                        put("label", m.label)
+                        put("subtitle", m.subtitle)
+                        put("status", m.availability.name.lowercase(Locale.US))
+                        put("model", m.modelName)
+                    })
+                }
+                val payload = JSONObject().apply {
+                    put("status", activeInfo.availability.name.lowercase(Locale.US))
+                    put("model", activeInfo.modelName)
+                    put("selected", selected)
+                    put("models", arr)
+                }
+                runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+            }
+        }
+
+        /** Downloads the selected on-device model via AICore when FeatureStatus.DOWNLOADABLE. */
+        @JavascriptInterface
+        fun downloadGeminiNano() {
+            geminiScope.launch {
+                val selected = GamePrefs.agenticModel(applicationContext)
+                val helper = geminiHelper?.also { it.setProfile(selected) }
+                    ?: GeminiNanoHelper(selected).also { geminiHelper = it }
+                try {
+                    helper.downloadModel().collect { upd ->
+                        val payload = JSONObject().apply { put("selected", selected) }
+                        when (upd) {
+                            is GeminiNanoHelper.DownloadUpdate.Started -> {
+                                payload.put("status", "downloading")
+                                payload.put("bytes", 0L)
+                            }
+                            is GeminiNanoHelper.DownloadUpdate.Progress -> {
+                                payload.put("status", "downloading")
+                                payload.put("bytes", upd.bytesDownloaded)
+                            }
+                            is GeminiNanoHelper.DownloadUpdate.Completed -> {
+                                val info = helper.checkStatus()
+                                payload.put("status", "available")
+                                payload.put("model", info.modelName)
+                            }
+                            is GeminiNanoHelper.DownloadUpdate.Failed -> {
+                                payload.put("status", "downloadable")
+                                payload.put("error", upd.message)
+                            }
+                        }
+                        runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+                    }
+                } catch (e: Throwable) {
+                    val payload = JSONObject().apply {
+                        put("status", "unavailable")
+                        put("selected", selected)
+                        put("error", e.message ?: "Download failed")
+                    }
+                    runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
+                }
+            }
         }
 
         /** Report a problem: device, Android version and recorded crashes (JSON). */

@@ -2749,8 +2749,10 @@ html.theme-switch *, html.theme-switch *::before, html.theme-switch *::after { t
 .app-toast.tone-ok::before { display: none !important; }
 /* Settings sections (1.9.2): boxes that open in place. Folded, a box shows its title and what's in it. */
 #viewSettings > .fold { contain: layout style; }
-#viewSettings > .fold:not(.fold-open) > .fold-head { flex-direction: column !important; align-items: flex-start !important; justify-content: center !important; gap: 3px; min-height: 44px; }
-.fold-note { display: block; width: 100%; font-size: 12px; line-height: 1.35; color: var(--md-on-surface-variant, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewSettings > .fold:not(.fold-open) > .fold-head { flex-direction: column !important; align-items: flex-start !important; justify-content: center !important; gap: 0; min-height: 44px; }
+#viewSettings > .fold:not(.fold-open) > .fold-head > div { width: 100%; }
+#viewSettings > .fold > .fold-head .icon-label { gap: 8px; }
+.fold-note { display: block; width: 100%; margin-top: 3px; font-size: 12px; line-height: 1.35; color: var(--md-on-surface-variant, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fold-open .fold-note { display: none; }
 .fold-open > .fold-body { contain: layout style; }
 html[data-theme="light"] .fold-note { color: var(--lt-muted); }
@@ -3341,7 +3343,63 @@ html[data-amoled="true"][data-contrast="high"] .m4-floating-dock {
 
 /* ==== Account Syncing (New York Times Games) ==== */
 .ico-sync {
-  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3Cpath d='M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16'/%3E%3Cpath d='M16 16h5v5'/%3E%3C/svg%3E");
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1.2 -1.2 26.4 26.4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3Cpath d='M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16'/%3E%3Cpath d='M16 16h5v5'/%3E%3C/svg%3E");
+}
+.ico-sparkle {
+  --ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000'%3E%3Cpath d='M12 2C12.35 7.35 16.65 11.65 22 12C16.65 12.35 12.35 16.65 12 22C11.65 16.65 7.35 12.35 2 12C7.35 11.65 11.65 7.35 12 2Z'/%3E%3C/svg%3E");
+}
+.gemini-wave-ico {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background: linear-gradient(125deg, #1ba1e3 0%, #4285f4 24%, #9b72cb 50%, #d96570 72%, #4285f4 88%, #1ba1e3 100%);
+  background-size: 300% 300%;
+  animation: geminiWave 3.4s ease-in-out infinite;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M12 1C12 7.075 16.925 12 23 12C16.925 12 12 16.925 12 23C12 16.925 7.075 12 1 12C7.075 12 12 7.075 12 1Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M12 1C12 7.075 16.925 12 23 12C16.925 12 12 16.925 12 23C12 16.925 7.075 12 1 12C7.075 12 12 7.075 12 1Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@keyframes geminiWave {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gemini-wave-ico { animation: none; background-position: 35% 50%; }
+}
+
+/* ==== Game Enhancements: +1 Day Tomorrow Card Highlight ==== */
+.game-card.card-tomorrow {
+  border: 1.5px dashed color-mix(in srgb, var(--md-primary) 76%, transparent) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--md-primary) 18%, transparent),
+    0 10px 26px -14px color-mix(in srgb, var(--md-primary) 52%, transparent) !important;
+}
+html.theme-amoled .game-card.card-tomorrow {
+  border-color: color-mix(in srgb, var(--md-primary) 88%, #ffffff) !important;
+}
+.gc-tomorrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  vertical-align: middle;
+  margin-left: 6px;
+  background: color-mix(in srgb, var(--md-primary) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 55%, transparent);
+  color: var(--md-primary);
+  white-space: nowrap;
+}
+.gc-tomorrow-pill.is-done {
+  opacity: 0.78;
+  background: color-mix(in srgb, var(--md-container-high) 85%, transparent);
+  border-color: var(--md-outline);
+  color: var(--md-on-surface-variant, #cbd5e1);
 }
 .nyt-status-pill {
   display: inline-flex;
