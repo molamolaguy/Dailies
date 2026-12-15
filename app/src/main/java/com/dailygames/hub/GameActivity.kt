@@ -297,6 +297,7 @@ class GameActivity : ComponentActivity() {
         autoLogEnabled = GamePrefs.autoLogShare(this)
         findResults = GamePrefs.findResults(this)
         blockAdsSetting = GamePrefs.blockAds(this)
+        spoofTomorrowActive = GamePrefs.spoofTomorrow(this)
         PublicSuffix.ensureLoaded(this) // so per-site choices use the same "site" as the blocker
         initialHost = gameUrl.toUri().host?.lowercase(Locale.US).orEmpty()
         gameHost = effectiveGameUrl.toUri().host?.lowercase(Locale.US).orEmpty().ifEmpty { initialHost }
@@ -401,6 +402,27 @@ class GameActivity : ComponentActivity() {
             }
         }
         bar.addView(titleView)
+        if (spoofTomorrowActive) {
+            val badge = TextView(this).apply {
+                text = "+1d"
+                contentDescription = "Playing tomorrow's date (+1 day)"
+                setTextColor(onPrimaryContainerColor)
+                textSize = 11.5f
+                typeface = googleSansBold
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(primaryContainerColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(2)
+                }
+            }
+            bar.addView(badge)
+        }
         if (switchable) {
             bar.addView(pill("", "Next game", primaryContainerColor, onPrimaryContainerColor, R.drawable.ic_bar_next) { playNextGame() })
         }
@@ -521,6 +543,7 @@ class GameActivity : ComponentActivity() {
         updateBackIntercept()
     }
 
+    private var spoofTomorrowActive = false
     private var lastSafeBottomDp = 0
     private var lastSafeLeftDp = 0
     private var lastSafeRightDp = 0
@@ -1205,6 +1228,9 @@ class GameActivity : ComponentActivity() {
                 }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                if (spoofTomorrowActive) {
+                    WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/date-spoof.js"), anyOrigin)
+                }
                 syncShareHookRegistration()
                 syncDarkPagesRegistration()
                 if (blockAdsSetting) WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/cosmetic.js"), anyOrigin)

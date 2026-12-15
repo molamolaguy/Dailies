@@ -2328,6 +2328,12 @@ class HubActivity : ComponentActivity() {
             GamePrefs.savePlayer(applicationContext, hideCookies, pullRefresh)
         }
 
+        /** Settings → Game Enhancements → Play Tomorrow's Puzzle (+1 Day). */
+        @JavascriptInterface
+        fun setSpoofTomorrow(on: Boolean) {
+            GamePrefs.setSpoofTomorrow(applicationContext, on)
+        }
+
         /** Report a problem: device, Android version and recorded crashes (JSON). */
         @JavascriptInterface
         fun getErrorReport(): String = CrashLog.reportJson(applicationContext)
