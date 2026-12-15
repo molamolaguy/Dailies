@@ -1,3 +1,18 @@
+# Dailies 1.16.5
+
+Polishes **Game Enhancements** and **Automatic Result Detection**: automatically disables **+1 Day** on known server-clock games (Krillion, NYT Games, Nintendoku), fixes **Smart Timer Pause** freezing in-game animations (like Krillion's sinking sequence and Farflung's map pans), and fixes automatic result detection & copying when Smart Timer Pause or edge-to-edge mode is active. It installs over 1.16.4 and keeps all your games, scores, API key, and settings. If you're on 1.16.4, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Automatic +1 Day eligibility & per-game toggle.** Known server-clock games (**Krillion**, **PokéKrillion**, **NYT Games**, and **Nintendoku**) are now automatically excluded from `+1 Day` advancing so they no longer show a `+1d` badge after finishing today. Strengthened live duplicate-puzzle date detection for any other server-clock game, and added a per-game **Allow +1 Day** toggle inside **Edit Game**.
+- **Smooth animations with Smart Timer Pause.** `timer-pause.js` now leaves `requestAnimationFrame`, `performance.now()`, and `setTimeout` running in real time while pausing `Date.now()`, `new Date()`, and `setInterval` (`>= 100ms`), so animations like Krillion's sinking effect and Farflung's map pans play smoothly while puzzle clocks still freeze when you're not typing or touching.
+- **Fixed automatic result detection & copying.** Registered `share-hook.js` before `timer-pause.js` and switched its internal timers/clocks to unhooked real-time references so Smart Timer Pause can never stall result detection, and widened off-screen / edge-to-edge overlapped Share & Copy button detection.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.4
 
 Fixes **Gemini 4 Hydrogen** getting stuck on `"Thinking..."` in Agentic Assistance and restricts Gemini API models strictly to free-tier models (**Gemini 4 Hydrogen** and **Gemini 3.5 Flash-Lite**). It installs over 1.16.3 and keeps all your games, scores, API key, and settings. If you're on 1.16.3, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

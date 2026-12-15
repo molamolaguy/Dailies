@@ -28,8 +28,8 @@ android {
         applicationId = "com.dailygames.hub"
         minSdk = 24
         targetSdk = 37
-        versionCode = 59
-        versionName = "1.16.4"
+        versionCode = 60
+        versionName = "1.16.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

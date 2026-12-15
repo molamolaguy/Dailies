@@ -26,6 +26,14 @@
   var post = Function.prototype.call.bind(channel.postMessage, channel);
   var stringify = JSON.stringify;
   var quote = function (s) { return stringify(str(s)); };
+  // Capture pristine timers and a monotonic real-time clock so Smart Timer Pause or Date Spoof
+  // can never stall result detection, probing, or mutation throttling.
+  var realSetTimeout = window.setTimeout.bind(window);
+  var realClearTimeout = window.clearTimeout.bind(window);
+  var realDateNow = Date.now.bind(Date);
+  var realPerf = window.performance;
+  var realPerfNow = (realPerf && typeof realPerf.now === 'function') ? realPerf.now.bind(realPerf) : null;
+  var nowMs = function () { return realPerfNow ? realPerfNow() : realDateNow(); };
 
   var last = '';
   var sentAny = false;
@@ -36,10 +44,10 @@
   var probeEndTimer = null;
   function setProbing(on) {
     probing = Boolean(on);
-    if (probeTimer) { clearTimeout(probeTimer); probeTimer = null; }
-    if (!probing && probeEndTimer) { clearTimeout(probeEndTimer); probeEndTimer = null; }
+    if (probeTimer) { realClearTimeout(probeTimer); probeTimer = null; }
+    if (!probing && probeEndTimer) { realClearTimeout(probeEndTimer); probeEndTimer = null; }
     // Games build the text right away or after a short animation; probe mode ends after that.
-    if (probing) probeTimer = setTimeout(function () { probing = false; probeTimer = null; }, 1500);
+    if (probing) probeTimer = realSetTimeout(function () { probing = false; probeTimer = null; }, 1500);
   }
   var storageMarkedFinished = false;
   function resetProbeState() { sentAny = false; last = ''; storageMarkedFinished = false; }
@@ -101,8 +109,8 @@
       post('{"via":' + quote(wasProbing ? 'probe' : via) + ',"n":' + quote(NONCE) + ',"text":' + quote(t.slice(0, 8000)) + '}');
       // Keep probing alive briefly so chained microtasks (e.g. writeText().then(() => navigator.share())) stay suppressed.
       if (wasProbing && plausible) {
-        if (probeEndTimer) clearTimeout(probeEndTimer);
-        probeEndTimer = setTimeout(function () { probeEndTimer = null; setProbing(false); }, 80);
+        if (probeEndTimer) realClearTimeout(probeEndTimer);
+        probeEndTimer = realSetTimeout(function () { probeEndTimer = null; setProbing(false); }, 80);
       }
     } catch (e) {}
   }
@@ -357,11 +365,11 @@
   var storageTimers = [];
   var mutationReschedules = 0;
   function clearScanTimers() {
-    timers.forEach(clearTimeout);
+    timers.forEach(realClearTimeout);
     timers = [];
-    mutationTimers.forEach(clearTimeout);
+    mutationTimers.forEach(realClearTimeout);
     mutationTimers = [];
-    storageTimers.forEach(clearTimeout);
+    storageTimers.forEach(realClearTimeout);
     storageTimers = [];
   }
 
@@ -381,7 +389,7 @@
       var origSetItem = sp.setItem;
       sp.setItem = mask(function setItem(key, value) {
         var oldVal = null;
-        var active = !sentAny && lastInputAt > 0 && (Date.now() - lastInputAt <= POST_INPUT_WATCH_MS);
+        var active = !sentAny && lastInputAt > 0 && (nowMs() - lastInputAt <= POST_INPUT_WATCH_MS);
         if (active) {
           try { oldVal = this.getItem(key); } catch (e) {}
         }
@@ -391,11 +399,11 @@
             var vStr = str(value == null ? '' : value);
             if (countDoneTokens(vStr) > countDoneTokens(oldVal == null ? '' : str(oldVal))) {
               storageMarkedFinished = true;
-              storageTimers.forEach(clearTimeout);
+              storageTimers.forEach(realClearTimeout);
               storageTimers = [
-                setTimeout(scan, 900),
-                setTimeout(scan, 2600),
-                setTimeout(scan, 6500)
+                realSetTimeout(scan, 900),
+                realSetTimeout(scan, 2600),
+                realSetTimeout(scan, 6500)
               ];
             }
           } catch (e) {}
@@ -622,7 +630,22 @@
     return false;
   }
   // On screen and really there: inside the viewport, not hidden by an ancestor, and the element
-  // a tap at its centre would hit (not covered by something else, not a hidden pre-rendered dialog).
+  // a tap at its centre (or horizontal inset points) would hit (not covered by something else,
+  // not a hidden pre-rendered dialog).
+  function hitMatchesElement(el, inShadow, x, y) {
+    var hit = document.elementFromPoint(x, y);
+    // Inside a web component the hit is its host element: look inside its shadow root for the real one.
+    if (inShadow && hit && hit.shadowRoot) {
+      var root = el.getRootNode();
+      for (var d = 0; hit && hit.shadowRoot && d < 6; d++) {
+        var inner = hit.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+        if (hit.getRootNode && hit.getRootNode() === root) break;
+      }
+    }
+    return Boolean(hit && (hit === el || el.contains(hit)));
+  }
   function pressable(el) {
     try {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
@@ -638,23 +661,19 @@
       if (cx < 0 || cy < 0 || cx > w || cy > h) return false;
       var cs = window.getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none' || Number(cs.opacity) <= 0.05) return false;
-      var hit = document.elementFromPoint(cx, cy);
-      // Inside a web component the hit is its host element: look inside its shadow root for the real one.
-      if (inShadow && hit && hit.shadowRoot) {
-        var root = el.getRootNode();
-        for (var d = 0; hit && hit.shadowRoot && d < 6; d++) {
-          var inner = hit.shadowRoot.elementFromPoint(cx, cy);
-          if (!inner || inner === hit) break;
-          hit = inner;
-          if (hit.getRootNode && hit.getRootNode() === root) break;
-        }
-      }
-      return Boolean(hit && (hit === el || el.contains(hit)));
+      if (hitMatchesElement(el, inShadow, cx, cy)) return true;
+      // Fallback: a small floating pill or edge-to-edge UI bar may overlap the exact center.
+      var xLeft = r.left + r.width * 0.25;
+      var xRight = r.left + r.width * 0.75;
+      if (xLeft >= 0 && xLeft <= w && hitMatchesElement(el, inShadow, xLeft, cy)) return true;
+      if (xRight >= 0 && xRight <= w && hitMatchesElement(el, inShadow, xRight, cy)) return true;
+      return false;
     } catch (e) { return false; }
   }
-  // Below-the-fold result button in normal scrollable document layout (e.g. Krillion's "Copy result"
-  // below its 7-row dive breakdown): visible, enabled, unclipped by overflow:hidden ancestors, and
-  // horizontally within the viewport.
+  // Off-screen (above or below the fold) or edge-to-edge/sticky-bar overlapped result button in
+  // normal document or end-screen layout (e.g. Krillion's "Copy result" below its 7-row dive
+  // breakdown, or a Share button sitting behind a sticky footer / system gesture bar): visible,
+  // enabled, unclipped by overflow:hidden ancestors, and horizontally within the viewport.
   function pressableBelowFold(el) {
     try {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
@@ -667,7 +686,8 @@
       if (w <= 0 || h <= 0) return false;
       var cx = r.left + r.width / 2;
       var cy = r.top + r.height / 2;
-      if (cx < 0 || cx > w || cy <= h || r.top > Math.max(h * 5, 4000)) return false;
+      if (cx < 0 || cx > w) return false;
+      if (r.top > Math.max(h * 5, 4000) || r.bottom < -Math.max(h * 3, 2400)) return false;
       var cs = window.getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none' || Number(cs.opacity) <= 0.05) return false;
       var modal = findEndContainer(el);
@@ -888,7 +908,7 @@
     if (!first.length) return;
     // A line that changes from one second to the next is a clock still running (the game's own timer
     // or a countdown), never the result: read again a moment later and keep a line that stayed put.
-    setTimeout(function () {
+    realSetTimeout(function () {
       if (sentAny || screenSent || document.hidden) return;
       var again = screenResultLines();
       // Of the lines that stayed put, the one that says what the player did ("Solved in 3 guesses")
@@ -910,7 +930,7 @@
   // check for a newly revealed "Copy" / "Copy result" item inside that drawer.
   function scanCopyFollowUp() {
     if (sentAny || document.hidden || presses >= MAX_PRESSES) return;
-    var copyBtns = candidates(COPY_ONLY_RE);
+    var copyBtns = candidates(COPY_ONLY_RE, true);
     if (copyBtns.length) {
       press(copyBtns[0], true);
       return;
@@ -926,7 +946,7 @@
   var lastSynthEl = null;
   var lastSynthAt = 0;
   function dispatchTouchClick(el) {
-    var synthNow = Date.now();
+    var synthNow = nowMs();
     if (el === lastSynthEl && synthNow - lastSynthAt < 500) return;
     lastSynthEl = el;
     lastSynthAt = synthNow;
@@ -960,13 +980,13 @@
     setProbing(true);
     dispatchTouchClick(el);
     if (!skipCopyFollowUp && !sentAny && presses < MAX_PRESSES) {
-      timers.push(setTimeout(scanCopyFollowUp, 750), setTimeout(scanCopyFollowUp, 1800));
+      timers.push(realSetTimeout(scanCopyFollowUp, 750), realSetTimeout(scanCopyFollowUp, 1800));
     }
   }
   var openedResults = false;
   var screenTimer = null;
   var scrollTimer = null;
-  var loadedAt = Date.now();
+  var loadedAt = nowMs();
   function scan() {
     // Stop once a result went out (found, or shared by the player) or after a few presses.
     if (sentAny || document.hidden) return;
@@ -1002,8 +1022,8 @@
         openedResults = true;
         press(opener[0], true);
         // The results view opens with an animation; its Share button comes after.
-        setTimeout(function () { setProbing(false); }, 400);
-        timers.push(setTimeout(scan, 900), setTimeout(scan, 2200), setTimeout(scan, 4000));
+        realSetTimeout(function () { setProbing(false); }, 400);
+        timers.push(realSetTimeout(scan, 900), realSetTimeout(scan, 2200), realSetTimeout(scan, 4000));
         return;
       }
     }
@@ -1020,18 +1040,18 @@
     }
     // Nothing to press: offer the result the end screen shows, a little later (a Share button or the
     // player's own share may still come).
-    if (!screenTimer) screenTimer = setTimeout(function () { screenTimer = null; offerScreenResult(); }, 3500);
+    if (!screenTimer) screenTimer = realSetTimeout(function () { screenTimer = null; offerScreenResult(); }, 3500);
   }
   function schedule(delays) {
-    timers.forEach(clearTimeout);
-    timers = delays.map(function (d) { return setTimeout(scan, d); });
+    timers.forEach(realClearTimeout);
+    timers = delays.map(function (d) { return realSetTimeout(scan, d); });
   }
 
   // A game that's already finished shows its end screen soon after loading (Globle lazy-loads its
   // globe + /answer and opens Stats ~4–8s after initial load, then fades in over 500ms).
   var lastSpaPath = '';
   try { lastSpaPath = location.pathname + location.search; } catch (e) {}
-  function onReady() { loadedAt = Date.now(); schedule([1800, 3500, 5500, 8200, 11500]); }
+  function onReady() { loadedAt = nowMs(); schedule([1800, 3500, 5500, 8200, 11500]); }
   function onSpaRouteCheck() {
     if (sentAny) return;
     try {
@@ -1068,17 +1088,17 @@
   if (document.readyState === 'complete') onReady(); else window.addEventListener('load', onReady);
   // After each move: end screens may animate in quickly or after a 30–45s finish sequence (Farflung).
   function onInput() {
-    lastInputAt = Date.now();
+    lastInputAt = nowMs();
     schedule([1200, 2800, 4800, 8500, 18000, 32000, 46000]);
   }
   // Touch-scrolling on Android fires pointercancel + scroll (no pointerup): scan once scrolling settles
   // so scrolling a below-the-fold Share / Copy button into view also triggers detection.
   window.addEventListener('scroll', function () {
     if (sentAny || document.hidden || presses >= MAX_PRESSES) return;
-    var now = Date.now();
+    var now = nowMs();
     if (now - loadedAt > 180000 && now - lastInputAt > POST_INPUT_WATCH_MS) return;
-    if (scrollTimer) clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(function () { scrollTimer = null; scan(); }, 300);
+    if (scrollTimer) realClearTimeout(scrollTimer);
+    scrollTimer = realSetTimeout(function () { scrollTimer = null; scan(); }, 300);
   }, { passive: true, capture: true });
   // A real touch or key ends probe mode at once (so the player's own tap copies / shares normally).
   // Only an actual trusted `click` marks a button as user-pressed (`tried`), so starting a touch-scroll
@@ -1119,7 +1139,7 @@
   }, true);
   window.addEventListener('input', function (e) {
     if (e && e.isTrusted === false) return;
-    lastInputAt = Date.now();
+    lastInputAt = nowMs();
   }, true);
   // Late-appearing end screens (including 30–60s finish animations, initial-load stats popups on
   // already-solved games, and modals revealed via 500ms opacity/class transitions like Globle).
@@ -1127,7 +1147,7 @@
     var lastMutationScheduleAt = 0;
     new MutationObserver(function (records) {
       if (sentAny) return;
-      var now = Date.now();
+      var now = nowMs();
       if (now - loadedAt > 120000 && now - lastInputAt > POST_INPUT_WATCH_MS) return;
       // Throttle burst mutations to 250ms while always rescheduling trailing timers so a 500ms CSS
       // opacity fade-in (`opacity-0` -> `opacity-100`) is scanned after the transition completes.
@@ -1159,11 +1179,11 @@
       if (mutationTimers.length > 0 && mutationReschedules >= 3) return;
       if (mutationTimers.length > 0) mutationReschedules += 1;
       lastMutationScheduleAt = now;
-      mutationTimers.forEach(clearTimeout);
+      mutationTimers.forEach(realClearTimeout);
       mutationTimers = [
-        setTimeout(scan, 750),
-        setTimeout(scan, 1900),
-        setTimeout(scan, 3400)
+        realSetTimeout(scan, 750),
+        realSetTimeout(scan, 1900),
+        realSetTimeout(scan, 3400)
       ];
       // The document itself: this runs before the page's <html> element exists, and observing that
       // (null) threw, so late end screens were never seen (1.8.12).
