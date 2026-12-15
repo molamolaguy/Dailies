@@ -1642,7 +1642,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.0';
+    const APP_VERSION = '1.16.1';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4942,6 +4942,10 @@
       const vh = window.innerHeight;
       const wasOpen = card.classList.contains('fold-open');
 
+      if (name === 'enhancements' && state.settings && state.settings.geminiHelper) {
+        requestGeminiNanoStatus();
+      }
+
       if (!onScreen || REDUCED_MOTION) {
         cards.forEach((c) => { if (c !== card && c.classList.contains('fold-open')) setFold(c, false, false); });
         if (!wasOpen) setFold(card, true, false);
@@ -5521,6 +5525,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.1': [
+        ['shield', 'Fixed Instant Startup Crash on 1.16.0', 'Deferred on-device AI model scanning so it only runs when you open Game Enhancements with Agentic Assistance enabled, guarded all AICore/ML Kit GenAI calls against runtime and R8 errors, and added a minified release-APK launch smoke test to CI.']
+      ],
       '1.16.0': [
         ['sparkle', 'New Game Enhancements Section', 'Added Settings → Game Enhancements with Play Tomorrow\'s Puzzle (+1 Day), Keep Screen Awake, Mute Game Audio, Smart Timer Pause (only advances while typing or touching), and a Collapsible Game Bar with Material 3 pull-down controls.'],
         ['calendar', 'Smart +1 Day Unlock & NYT WebView Override', 'Tomorrow\'s Puzzle (+1 Day) now stays on today\'s real puzzle until you finish it, then highlights eligible cards on the Daily Hub with a dashed accent outline and +1d badge. Automatically detects server-clock games and includes a sub-option to open NYT +1d puzzles inside Dailies.'],
@@ -7770,7 +7777,6 @@
       setChk('settingCollapsibleBar', Boolean(s.collapsibleGameBar));
       setChk('settingGeminiHelper', Boolean(s.geminiHelper));
       syncAgenticSubmenuVisibility();
-      requestGeminiNanoStatus();
       renderIconChoices();
       renderGoldAccentsSetting();
       renderArchivedList();

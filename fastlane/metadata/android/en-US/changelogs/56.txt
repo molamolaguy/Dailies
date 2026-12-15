@@ -1,0 +1,2 @@
+• Fixed an instant startup crash in 1.16.0 caused by eagerly probing Android AICore / ML Kit GenAI on app launch without coroutine error guards and missing R8 keep rules.
+• On-device AI scanning now runs lazily only when opening Game Enhancements with Agentic Assistance enabled.
