@@ -9,6 +9,14 @@
 # WorkManager's bundled consumer rules already keep ListenableWorker subclasses
 # (DailyRefreshWorker, AutoBackupWorker, PagePreloadWorker, GameRecheckWorker).
 
+# Keep Firebase/ML Kit ComponentRegistrars and their no-arg constructors under R8 full mode
+# (MlKitComponentDiscoveryService instantiates them reflectively; without <init>(), SharedPrefManager
+# is never registered in MlKitContext and GenAI Prompt / OCR fail with NullPointerException).
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+    *;
+}
+
 # Keep ML Kit GenAI Prompt / AICore AIDL and Parcelable bindings intact under R8
 -keep class com.google.mlkit.genai.** { *; }
 -keep class com.google.android.apps.aicore.** { *; }

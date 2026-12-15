@@ -1,3 +1,17 @@
+# Dailies 1.16.2
+
+Fixes on-device AI model detection (**Agentic Assistance** / Gemini Nano via Android AICore) on Pixel and other AICore-capable phones in release builds. It installs over 1.16.1 and keeps all your games, scores, and settings. If you're on 1.16.1, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Fixed ML Kit `ComponentRegistrar` constructor stripping under R8 full mode.** Added `-keep class * implements com.google.firebase.components.ComponentRegistrar { public <init>(); *; }` to `app/proguard-rules.pro` so `MlKitComponentDiscoveryService` can instantiate `CommonComponentRegistrar`, `TextRegistrar`, and `VisionCommonRegistrar` in minified release builds—fixing the `NullPointerException` when `Generation.getClient()` looked up `SharedPrefManager` from `MlKitContext`.
+- **Upgraded `kotlinx-coroutines-android` to `1.11.0` & added AICore first-contact retry.** Probing now checks the default `Auto` AICore client first and retries once after `250ms` if AICore hits a first-contact binding race.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.1
 
 Fixes an instant startup crash introduced in 1.16.0 on devices with Android AICore / minified release builds. It installs over 1.16.0 (or 1.15.3) and keeps all your games, scores, and settings.
