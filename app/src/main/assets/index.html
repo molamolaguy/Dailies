@@ -702,20 +702,37 @@
                     <span class="gemini-wave-ico" aria-hidden="true"></span>
                     <span>Agentic Assistance</span>
                   </p>
-                  <p class="text-[11px] text-slate-400">Adds the Gemini icon to the game player. Opens a floating mini card that reads the screen locally on your device's TPU for private, offline hints</p>
+                  <p class="text-[11px] text-slate-400">Adds the Gemini icon to the game player. Opens a draggable Neural Expressive card that reads the screen using on-device AI or your own Gemini API key</p>
                 </div>
                 <input id="settingGeminiHelper" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
               </label>
-              <div id="agenticModelSubmenu" class="hidden rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+              <div id="agenticModelSubmenu" class="hidden rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <label for="settingAgenticModel" class="text-[11px] font-bold text-slate-200">On-Device Model</label>
+                  <label for="settingAgenticModel" class="text-[11px] font-bold text-slate-200">AI Model</label>
                   <button id="btnRefreshAgenticModels" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300">Rescan</button>
                 </div>
                 <select id="settingAgenticModel" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                  <option value="auto">Auto (Recommended)</option>
+                  <option value="auto">Auto · On-Device (Recommended)</option>
+                  <option value="api:gemini-4-hydrogen">Gemini 4 Hydrogen (API)</option>
+                  <option value="api:gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (API)</option>
+                  <option value="api:gemini-4-neon">Gemini 4 Neon (API)</option>
+                  <option value="api:gemini-4-carbon">Gemini 4 Carbon (API)</option>
                 </select>
+                <div id="agenticApiKeyBox" class="hidden space-y-2 pt-1 border-t border-slate-800/80">
+                  <div class="flex items-center justify-between gap-2">
+                    <label for="inputAgenticApiKey" class="text-[11px] font-bold text-slate-200">Gemini API Key (AI Studio)</label>
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300">Get free key ↗</a>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <input id="inputAgenticApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste AIza... key" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
+                    <button id="btnSaveAgenticApiKey" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Save</button>
+                    <button id="btnTestAgenticApiKey" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold shrink-0">Test</button>
+                    <button id="btnClearAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold shrink-0">Clear</button>
+                  </div>
+                  <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier includes Gemini 4 Hydrogen &amp; 3.5 Flash-Lite.</p>
+                </div>
                 <div id="geminiNanoStatusRow" class="flex items-center justify-between gap-2 text-[11px]">
-                  <span id="geminiNanoStatusText" class="text-slate-400">Scanning on-device models...</span>
+                  <span id="geminiNanoStatusText" class="text-slate-400">Scanning models...</span>
                   <button id="btnDownloadGeminiNano" type="button" class="hidden px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Download model</button>
                 </div>
               </div>
@@ -1642,7 +1659,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.2';
+    const APP_VERSION = '1.16.3';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5525,6 +5542,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.3': [
+        ['sparkle', 'Gemini API (Hydrogen, Neon, Carbon & Flash-Lite) + Stronger Nano', 'You can now choose Gemini 4 Hydrogen, 3.5 Flash-Lite, 4 Neon, or 4 Carbon via your own Google AI Studio API key right inside Agentic Assistance (with a built-in Save/Test key UI), plus fixed on-device Nano error code 4 on photo games like Farflung and fixed Nano refusing to give direct answers.']
+      ],
       '1.16.2': [
         ['sparkle', 'Fixed On-Device AI Model Detection (R8 Full Mode)', 'Kept ML Kit ComponentRegistrar constructors under R8 full mode so MlKitContext properly registers SharedPrefManager in release builds—fixing both on-device Gemini Nano / AICore model detection and screenshot OCR—plus upgraded kotlinx-coroutines to 1.11.0 and added an AICore first-contact retry.']
       ],
@@ -7800,18 +7820,52 @@
       sub.classList.toggle('hidden', !on);
     }
 
+    function isApiAgenticModel(id) {
+      return String(id || '').startsWith('api:');
+    }
+
+    function syncAgenticApiKeyUi(hasKey, masked) {
+      const box = document.getElementById('agenticApiKeyBox');
+      const sel = document.getElementById('settingAgenticModel');
+      const input = document.getElementById('inputAgenticApiKey');
+      const testBtn = document.getElementById('btnTestAgenticApiKey');
+      const clearBtn = document.getElementById('btnClearAgenticApiKey');
+      const curModel = (state.settings && state.settings.agenticModel) || (sel && sel.value) || 'auto';
+      const show = isApiAgenticModel(curModel);
+      if (box) box.classList.toggle('hidden', !show);
+      if (!show) return;
+      let keyPresent = hasKey;
+      let keyMask = masked;
+      if (typeof keyPresent !== 'boolean') {
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.getAgenticApiKeyState === 'function') {
+            const st = JSON.parse(window.AndroidBridge.getAgenticApiKeyState() || '{}');
+            keyPresent = Boolean(st.hasKey);
+            keyMask = String(st.masked || '');
+          }
+        } catch (e) {}
+      }
+      if (input) {
+        input.placeholder = keyPresent && keyMask ? `Saved (${keyMask}) · paste to replace` : 'Paste AIza... key';
+      }
+      if (testBtn) testBtn.classList.toggle('hidden', !keyPresent);
+      if (clearBtn) clearBtn.classList.toggle('hidden', !keyPresent);
+    }
+
     function syncAgenticSubmenuVisibility() {
       const sub = document.getElementById('agenticModelSubmenu');
       const chk = document.getElementById('settingGeminiHelper');
       if (!sub) return;
       const on = Boolean((state.settings && state.settings.geminiHelper) || (chk && chk.checked));
       sub.classList.toggle('hidden', !on);
+      if (on) syncAgenticApiKeyUi();
     }
 
     function requestGeminiNanoStatus(force) {
       const txt = document.getElementById('geminiNanoStatusText');
       const btn = document.getElementById('btnDownloadGeminiNano');
       if (!txt) return;
+      syncAgenticApiKeyUi();
       if (!window.AndroidBridge || typeof window.AndroidBridge.checkGeminiNanoStatus !== 'function') {
         txt.textContent = 'Available in the Android app on supported devices';
         if (btn) btn.classList.add('hidden');
@@ -7819,9 +7873,19 @@
       }
       if (geminiStatusChecked && !force) return;
       geminiStatusChecked = true;
-      txt.textContent = 'Scanning on-device models...';
+      txt.textContent = 'Scanning models...';
       try { window.AndroidBridge.checkGeminiNanoStatus(); } catch (e) {}
     }
+
+    window.onAgenticApiKeyStatus = function (jsonStr) {
+      const txt = document.getElementById('geminiNanoStatusText');
+      const testBtn = document.getElementById('btnTestAgenticApiKey');
+      let data = {};
+      try { data = JSON.parse(jsonStr || '{}'); } catch (e) {}
+      if (testBtn) testBtn.disabled = false;
+      syncAgenticApiKeyUi(Boolean(data.hasKey), String(data.masked || ''));
+      if (txt && data.message) txt.textContent = String(data.message);
+    };
 
     window.onGeminiNanoStatus = function (jsonStr) {
       const txt = document.getElementById('geminiNanoStatusText');
@@ -7839,7 +7903,7 @@
         data.models.forEach((m) => {
           const opt = document.createElement('option');
           opt.value = String(m.id || 'auto');
-          const stTag = m.status === 'available' ? ' · Ready' : (m.status === 'downloadable' ? ' · Downloadable' : '');
+          const stTag = m.status === 'available' ? ' · Ready' : (m.status === 'downloadable' ? ' · Downloadable' : (m.status === 'needs_key' ? ' · Add key' : ''));
           opt.textContent = `${m.label || m.id}${stTag}`;
           sel.appendChild(opt);
         });
@@ -7849,11 +7913,22 @@
         sel.value = selected;
       }
 
+      syncAgenticApiKeyUi(
+        typeof data.hasApiKey === 'boolean' ? data.hasApiKey : undefined,
+        typeof data.maskedApiKey === 'string' ? data.maskedApiKey : undefined
+      );
+
       if (btn) {
         btn.disabled = false;
         btn.classList.add('hidden');
       }
-      if (status === 'available') {
+      if (isApiAgenticModel(selected)) {
+        if (status === 'available') {
+          txt.textContent = `Ready via Gemini API (${model})`;
+        } else {
+          txt.textContent = `Paste a free Google AI Studio API key above to use ${model}`;
+        }
+      } else if (status === 'available') {
         txt.textContent = `Ready on-device (${model})`;
       } else if (status === 'downloadable') {
         txt.textContent = data.error ? `Download failed: ${data.error}` : 'Supported on this phone — ready to download via AICore';
@@ -7862,7 +7937,7 @@
         const mb = Math.max(0, Math.round((Number(data.bytes) || 0) / (1024 * 1024)));
         txt.textContent = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
       } else {
-        txt.textContent = 'Not supported on this device (requires Android AICore)';
+        txt.textContent = 'On-device AICore not available (you can pick a Gemini API model above)';
       }
     };
 
@@ -11388,9 +11463,49 @@
           if (!state.settings) state.settings = getDefaultSettings();
           state.settings.agenticModel = agenticSel.value || 'auto';
           saveState({ sync: false });
+          syncAgenticApiKeyUi();
           try {
             window.AndroidBridge && window.AndroidBridge.setAgenticModel && window.AndroidBridge.setAgenticModel(state.settings.agenticModel);
           } catch (e) {}
+          requestGeminiNanoStatus(true);
+        });
+      }
+      const saveApiKeyBtn = document.getElementById('btnSaveAgenticApiKey');
+      const testApiKeyBtn = document.getElementById('btnTestAgenticApiKey');
+      const clearApiKeyBtn = document.getElementById('btnClearAgenticApiKey');
+      const apiKeyInput = document.getElementById('inputAgenticApiKey');
+      if (saveApiKeyBtn && apiKeyInput) {
+        saveApiKeyBtn.addEventListener('click', () => {
+          const raw = (apiKeyInput.value || '').trim();
+          if (!raw) {
+            const stEl = document.getElementById('geminiNanoStatusText');
+            if (stEl) stEl.textContent = 'Paste a Google AI Studio API key first.';
+            return;
+          }
+          try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(raw); } catch (e) {}
+          apiKeyInput.value = '';
+          syncAgenticApiKeyUi();
+          requestGeminiNanoStatus(true);
+          if (window.AndroidBridge && typeof window.AndroidBridge.testAgenticApiKey === 'function') {
+            const stEl = document.getElementById('geminiNanoStatusText');
+            if (stEl) stEl.textContent = 'Verifying Gemini API key...';
+            try { window.AndroidBridge.testAgenticApiKey(); } catch (e) {}
+          }
+        });
+      }
+      if (testApiKeyBtn) {
+        testApiKeyBtn.addEventListener('click', () => {
+          testApiKeyBtn.disabled = true;
+          const stEl = document.getElementById('geminiNanoStatusText');
+          if (stEl) stEl.textContent = 'Testing Gemini API key...';
+          try { window.AndroidBridge && window.AndroidBridge.testAgenticApiKey && window.AndroidBridge.testAgenticApiKey(); } catch (e) {}
+        });
+      }
+      if (clearApiKeyBtn && apiKeyInput) {
+        clearApiKeyBtn.addEventListener('click', () => {
+          apiKeyInput.value = '';
+          try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(''); } catch (e) {}
+          syncAgenticApiKeyUi(false, '');
           requestGeminiNanoStatus(true);
         });
       }

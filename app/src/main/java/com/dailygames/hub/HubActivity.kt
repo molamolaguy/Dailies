@@ -2375,24 +2375,63 @@ class HubActivity : ComponentActivity() {
             )
         }
 
-        /** Settings → Game Enhancements → Agentic Assistance → On-Device Model profile. */
+        /** Settings → Game Enhancements → Agentic Assistance → On-Device / Cloud API model profile. */
         @JavascriptInterface
         fun setAgenticModel(profileId: String) {
             GamePrefs.setAgenticModel(applicationContext, profileId)
-            geminiHelper?.setProfile(profileId)
+            if (!GeminiApiClient.isApiProfile(profileId)) {
+                geminiHelper?.setProfile(profileId)
+            }
         }
 
-        /** Checks on-device models via AICore; replies via window.onGeminiNanoStatus(json). */
+        /** Saves or clears the local-only Google AI Studio API key (never exported in backups). */
+        @JavascriptInterface
+        fun setAgenticApiKey(key: String) {
+            GamePrefs.setAgenticApiKey(applicationContext, key)
+        }
+
+        /** Returns masked API key status JSON: { hasKey, masked }. */
+        @JavascriptInterface
+        fun getAgenticApiKeyState(): String {
+            val k = GamePrefs.agenticApiKey(applicationContext)
+            return JSONObject().apply {
+                put("hasKey", k.isNotEmpty())
+                put("masked", GeminiApiClient.maskKey(k))
+            }.toString()
+        }
+
+        /** Validates the saved Gemini API key against the selected API model; replies via window.onAgenticApiKeyStatus(json). */
+        @JavascriptInterface
+        fun testAgenticApiKey() {
+            runOnUiThread {
+                geminiScope().launch {
+                    val selected = GamePrefs.agenticModel(applicationContext)
+                    val key = GamePrefs.agenticApiKey(applicationContext)
+                    val (ok, msg) = GeminiApiClient.testApiKey(key, selected)
+                    val payload = JSONObject().apply {
+                        put("ok", ok)
+                        put("message", msg)
+                        put("hasKey", key.isNotEmpty())
+                        put("masked", GeminiApiClient.maskKey(key))
+                    }
+                    runJs("window.onAgenticApiKeyStatus && window.onAgenticApiKeyStatus(${JSONObject.quote(payload.toString())});")
+                }
+            }
+        }
+
+        /** Checks on-device models via AICore + appends Cloud API (BYOK) models; replies via window.onGeminiNanoStatus(json). */
         @JavascriptInterface
         fun checkGeminiNanoStatus() {
             runOnUiThread {
                 geminiScope().launch {
                     val selected = GamePrefs.agenticModel(applicationContext)
+                    val apiKeySaved = GamePrefs.hasAgenticApiKey(applicationContext)
+                    val maskedKey = GeminiApiClient.maskKey(GamePrefs.agenticApiKey(applicationContext))
                     try {
-                        val helper = geminiHelper?.also { it.setProfile(selected) }
-                            ?: GeminiNanoHelper(selected).also { geminiHelper = it }
+                        val onDeviceSelected = if (GeminiApiClient.isApiProfile(selected)) GeminiNanoHelper.PROFILE_AUTO else selected
+                        val helper = geminiHelper?.also { it.setProfile(onDeviceSelected) }
+                            ?: GeminiNanoHelper(onDeviceSelected).also { geminiHelper = it }
                         val models = helper.discoverOnDeviceModels()
-                        val activeInfo = helper.checkStatus()
                         val arr = JSONArray()
                         for (m in models) {
                             arr.put(JSONObject().apply {
@@ -2403,20 +2442,56 @@ class HubActivity : ComponentActivity() {
                                 put("model", m.modelName)
                             })
                         }
-                        val payload = JSONObject().apply {
-                            put("status", activeInfo.availability.name.lowercase(Locale.US))
-                            put("model", activeInfo.modelName)
-                            put("selected", selected)
-                            put("models", arr)
+                        for (apiSpec in GeminiApiClient.MODELS) {
+                            arr.put(JSONObject().apply {
+                                put("id", apiSpec.profileId)
+                                put("label", apiSpec.label)
+                                put("subtitle", apiSpec.subtitle)
+                                put("status", if (apiKeySaved) "available" else "needs_key")
+                                put("model", apiSpec.label)
+                            })
+                        }
+                        val payload = if (GeminiApiClient.isApiProfile(selected)) {
+                            val spec = GeminiApiClient.specForProfile(selected) ?: GeminiApiClient.MODELS.first()
+                            JSONObject().apply {
+                                put("status", if (apiKeySaved) "available" else "needs_key")
+                                put("model", spec.label)
+                                put("selected", selected)
+                                put("hasApiKey", apiKeySaved)
+                                put("maskedApiKey", maskedKey)
+                                put("models", arr)
+                            }
+                        } else {
+                            val activeInfo = helper.checkStatus()
+                            JSONObject().apply {
+                                put("status", activeInfo.availability.name.lowercase(Locale.US))
+                                put("model", activeInfo.modelName)
+                                put("selected", selected)
+                                put("hasApiKey", apiKeySaved)
+                                put("maskedApiKey", maskedKey)
+                                put("models", arr)
+                            }
                         }
                         runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
                     } catch (e: Throwable) {
                         runCatching { CrashLog.append(applicationContext, CrashLog.describe(e)) }
+                        val arr = JSONArray()
+                        for (apiSpec in GeminiApiClient.MODELS) {
+                            arr.put(JSONObject().apply {
+                                put("id", apiSpec.profileId)
+                                put("label", apiSpec.label)
+                                put("subtitle", apiSpec.subtitle)
+                                put("status", if (apiKeySaved) "available" else "needs_key")
+                                put("model", apiSpec.label)
+                            })
+                        }
                         val payload = JSONObject().apply {
-                            put("status", "unavailable")
-                            put("model", "")
+                            put("status", if (GeminiApiClient.isApiProfile(selected)) (if (apiKeySaved) "available" else "needs_key") else "unavailable")
+                            put("model", GeminiApiClient.specForProfile(selected)?.label.orEmpty())
                             put("selected", selected)
-                            put("models", JSONArray())
+                            put("hasApiKey", apiKeySaved)
+                            put("maskedApiKey", maskedKey)
+                            put("models", arr)
                         }
                         runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
                     }
