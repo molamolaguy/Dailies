@@ -1,0 +1,2 @@
+• Upgraded Calendar swiping to a continuous, velocity-matched two-panel slide so the outgoing month glides smoothly off-screen while the next month slides in right beside it.
+• Upgraded Weekly Recap swiping and ‹/› week buttons to the same continuous two-panel slide so outgoing summary tiles glide off-screen instead of disappearing on release.

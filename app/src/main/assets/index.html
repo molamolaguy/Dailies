@@ -1560,7 +1560,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.15.2';
+    const APP_VERSION = '1.15.3';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5357,6 +5357,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.15.3': [
+        ['calendar', 'Fluid Two-Panel Calendar & Weekly Recap Swipes', 'Calendar and Weekly Recap swiping (plus the ‹/› week buttons) now use continuous, velocity-matched two-panel slides so outgoing months and recap tiles glide smoothly off-screen while incoming panels slide in right beside them.']
+      ],
       '1.15.2': [
         ['sparkle', 'Edge-to-Edge Game Player & Frosted Top Banner', 'The in-app WebView game player now extends seamlessly behind camera cutouts and the transparent gesture bar while keeping top controls, prompts, and the keyboard clear, paired with a frosted translucent top banner across Light, Dark, and AMOLED themes.'],
         ['refresh', 'Fluid 120fps Swiping & Scrolling', 'Coalesced touch gestures to requestAnimationFrame, upgraded tab swiping to zero-reflow Web Animations API, and removed mid-gesture layout reads across Calendar, Weekly Recap, Score History, and app page swiping.'],
