@@ -115,12 +115,71 @@ object GamePrefs {
     fun pullRefresh(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PULL_REFRESH, true)
 
     private const val KEY_FIND_RESULTS = "find_results"
+    private const val KEY_SPOOF_TOMORROW = "spoof_tomorrow"
+    private const val KEY_KEEP_AWAKE = "keep_screen_awake"
+    private const val KEY_MUTE_AUDIO = "mute_game_audio"
+    private const val KEY_SMART_TIMER_PAUSE = "smart_timer_pause"
+    private const val KEY_COLLAPSIBLE_BAR = "collapsible_game_bar"
+    private const val KEY_GEMINI_HELPER = "gemini_nano_helper"
+    private const val KEY_AGENTIC_MODEL = "agentic_model_profile"
     private const val ZOOM_PREFIX = "zoom_"
 
     /** Press a finished game's own Share button quietly to read its result (share-hook.js). */
     fun findResults(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FIND_RESULTS, true)
     fun setFindResults(ctx: Context, on: Boolean) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_FIND_RESULTS, on) }
+    }
+
+    /** Game Enhancements: shift the in-app WebView clock forward by +1 day (date-spoof.js). */
+    fun spoofTomorrow(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SPOOF_TOMORROW, false)
+    fun setSpoofTomorrow(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_SPOOF_TOMORROW, on) }
+    }
+
+    /** Game Enhancements: keep the screen awake while playing a game. */
+    fun keepScreenAwake(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_KEEP_AWAKE, false)
+
+    /** Game Enhancements: mute WebView game audio (HTMLMediaElement, Web Audio, speech). */
+    fun muteGameAudio(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MUTE_AUDIO, false)
+
+    /** Game Enhancements: pause in-game timers when idle (~0.5s after typing/touching stops). */
+    fun smartTimerPause(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SMART_TIMER_PAUSE, false)
+
+    /** Game Enhancements: allow collapsing the top game bar into a pull-down pill. */
+    fun collapsibleGameBar(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_COLLAPSIBLE_BAR, false)
+
+    /** Game Enhancements: show the on-device Agentic Assistance button in the player. */
+    fun geminiHelper(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GEMINI_HELPER, false)
+
+    /** Game Enhancements → Agentic Assistance: selected on-device model profile (auto / stable_full / stable_fast / preview_full / preview_fast). */
+    fun agenticModel(ctx: Context): String =
+        GeminiNanoHelper.normalizeProfileId(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_AGENTIC_MODEL, GeminiNanoHelper.PROFILE_AUTO))
+
+    fun setAgenticModel(ctx: Context, profileId: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY_AGENTIC_MODEL, GeminiNanoHelper.normalizeProfileId(profileId))
+        }
+    }
+
+    fun saveGameEnhancements(
+        ctx: Context,
+        spoofTomorrow: Boolean,
+        keepAwake: Boolean,
+        muteAudio: Boolean,
+        smartTimerPause: Boolean,
+        collapsibleBar: Boolean,
+        geminiHelper: Boolean,
+        agenticModel: String = GeminiNanoHelper.PROFILE_AUTO
+    ) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putBoolean(KEY_SPOOF_TOMORROW, spoofTomorrow)
+            putBoolean(KEY_KEEP_AWAKE, keepAwake)
+            putBoolean(KEY_MUTE_AUDIO, muteAudio)
+            putBoolean(KEY_SMART_TIMER_PAUSE, smartTimerPause)
+            putBoolean(KEY_COLLAPSIBLE_BAR, collapsibleBar)
+            putBoolean(KEY_GEMINI_HELPER, geminiHelper)
+            putString(KEY_AGENTIC_MODEL, GeminiNanoHelper.normalizeProfileId(agenticModel))
+        }
     }
 
     /** Page zoom remembered per site (1.0 = 100%), from 50% to 200%. */

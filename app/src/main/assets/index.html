@@ -642,6 +642,88 @@
         </div>
       </div>
 
+      <!-- 2c. Game Enhancements -->
+      <div data-fold="enhancements" class="android-only glass-card rounded-2xl p-3.5 border border-slate-800">
+        <div class="border-b border-slate-800 pb-3">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span class="icon-label"><span class="ico ico-sparkle section-icon" aria-hidden="true"></span>Game Enhancements</span>
+          </h3>
+        </div>
+        <div class="fold-body space-y-3">
+          <div class="grid grid-cols-1 text-xs">
+            <div class="set-row space-y-2">
+              <label class="flex items-center justify-between gap-3 cursor-pointer">
+                <div class="min-w-0 flex-1">
+                  <p class="font-bold text-white">Play Tomorrow's Puzzle (+1 Day)</p>
+                  <p class="text-[11px] text-slate-400">Shifts the in-app browser's date forward by 1 day after today's puzzle is completed or failed, and logs results under tomorrow's date. Server-locked games still show today's puzzle</p>
+                </div>
+                <input id="settingSpoofTomorrow" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+              </label>
+              <label id="spoofNytInDailiesSub" class="hidden flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                <div class="min-w-0 flex-1">
+                  <p class="font-bold text-slate-100">Open NYT +1d games in Dailies</p>
+                  <p class="text-[11px] text-slate-400">Keep opening today's NYT puzzles in the NYT Games app, but open tomorrow's (+1d) NYT puzzles inside Dailies so date spoofing works</p>
+                </div>
+                <input id="settingSpoofNytInDailies" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+              </label>
+            </div>
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Keep Screen Awake</p>
+                <p class="text-[11px] text-slate-400">Prevents your display from dimming or locking while a game is open</p>
+              </div>
+              <input id="settingKeepScreenAwake" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Mute Game Audio</p>
+                <p class="text-[11px] text-slate-400">Silences sound effects, music, and speech inside the in-app game player</p>
+              </div>
+              <input id="settingMuteGameAudio" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Smart Timer Pause</p>
+                <p class="text-[11px] text-slate-400">Timers only advance while you are actively typing or touching the screen, pausing ~0.5s after you stop (works on Krillion and other client-timed games)</p>
+              </div>
+              <input id="settingSmartTimerPause" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-white">Collapsible Game Bar</p>
+                <p class="text-[11px] text-slate-400">Adds a collapse button to the top player bar so you can hide it for extra board space and tap or pull the top pill to bring it back</p>
+              </div>
+              <input id="settingCollapsibleBar" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+            <div class="set-row space-y-2.5">
+              <label class="flex items-center justify-between gap-3 cursor-pointer">
+                <div class="min-w-0 flex-1">
+                  <p class="font-bold text-white flex items-center gap-1.5">
+                    <span class="gemini-wave-ico" aria-hidden="true"></span>
+                    <span>Agentic Assistance</span>
+                  </p>
+                  <p class="text-[11px] text-slate-400">Adds the Gemini icon to the game player. Opens a floating mini card that reads the screen locally on your device's TPU for private, offline hints</p>
+                </div>
+                <input id="settingGeminiHelper" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+              </label>
+              <div id="agenticModelSubmenu" class="hidden rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label for="settingAgenticModel" class="text-[11px] font-bold text-slate-200">On-Device Model</label>
+                  <button id="btnRefreshAgenticModels" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300">Rescan</button>
+                </div>
+                <select id="settingAgenticModel" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                  <option value="auto">Auto (Recommended)</option>
+                </select>
+                <div id="geminiNanoStatusRow" class="flex items-center justify-between gap-2 text-[11px]">
+                  <span id="geminiNanoStatusText" class="text-slate-400">Scanning on-device models...</span>
+                  <button id="btnDownloadGeminiNano" type="button" class="hidden px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Download model</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 3. Daily Game Refresh Notification Engine -->
       <div data-fold="alerts" class="android-only glass-card rounded-2xl p-3.5 border border-slate-800">
         <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
@@ -1560,7 +1642,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.15.3';
+    const APP_VERSION = '1.16.0';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1654,6 +1736,7 @@
         themeMode: 'dark',
         groupDone: true,
         darkGamePages: true,
+        spoofTomorrow: false,
         iconFollowsTheme: false,
         appIcon: '',
         streakReminderMinutes: 0,
@@ -2016,7 +2099,8 @@
       const s0 = state.settings || {};
       const iconForLauncher = typeof launcherIconStyle === 'function' ? launcherIconStyle() : currentAppIcon();
       const sig = JSON.stringify([s0.amoledDark, s0.dynamicWallpaper, s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
-        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck)]);
+        s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck),
+        Boolean(s0.spoofTomorrow), Boolean(s0.keepScreenAwake), Boolean(s0.muteGameAudio), Boolean(s0.smartTimerPause), Boolean(s0.collapsibleGameBar), Boolean(s0.geminiHelper), String(s0.agenticModel || 'auto')]);
       if (sig === lastLaunchPrefs) return;
       lastLaunchPrefs = sig;
       try {
@@ -2050,6 +2134,21 @@
           if (typeof window.AndroidBridge.setPreloadGames === 'function') window.AndroidBridge.setPreloadGames(s.preloadGames !== false);
           if (typeof window.AndroidBridge.setRecheckGames === 'function') window.AndroidBridge.setRecheckGames(s.recheckGames === true);
           if (typeof window.AndroidBridge.setPlayerPrefs === 'function') window.AndroidBridge.setPlayerPrefs(s.hideCookieBanners !== false, s.pullToRefresh !== false);
+          if (typeof window.AndroidBridge.setAgenticModel === 'function') {
+            window.AndroidBridge.setAgenticModel(String(s.agenticModel || 'auto'));
+          }
+          if (typeof window.AndroidBridge.setGameEnhancements === 'function') {
+            window.AndroidBridge.setGameEnhancements(
+              Boolean(s.spoofTomorrow),
+              Boolean(s.keepScreenAwake),
+              Boolean(s.muteGameAudio),
+              Boolean(s.smartTimerPause),
+              Boolean(s.collapsibleGameBar),
+              Boolean(s.geminiHelper)
+            );
+          } else if (typeof window.AndroidBridge.setSpoofTomorrow === 'function') {
+            window.AndroidBridge.setSpoofTomorrow(Boolean(s.spoofTomorrow));
+          }
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.setFindResults === 'function') {
           window.AndroidBridge.setFindResults((state.settings || {}).findResults !== false);
@@ -3465,6 +3564,63 @@
       return Boolean(key && Array.isArray(nytSyncUiState.selectedGames) && nytSyncUiState.selectedGames.includes(key));
     }
 
+    /** Game Enhancements (+1d): tomorrow's cycle key for a game. */
+    function tomorrowCycleKeyForGame(g) {
+      return getCycleDateKey(g.resetTime, g.resetZone, new Date(Date.now() + 86400000));
+    }
+
+    /** True when a game has a Completed or Failed entry logged for [cycleKey]. */
+    function hasFinishedCycleLog(g, cycleKey) {
+      if (!g || !cycleKey) return false;
+      const dh = g.dayHistory && g.dayHistory[cycleKey];
+      if (dh === 'completed' || dh === 'failed') return true;
+      const row = findLogRow(g, cycleKey);
+      const st = row ? String(row.status || '').toLowerCase() : '';
+      return st === 'completed' || st === 'failed';
+    }
+
+    /**
+     * True when Play Tomorrow's Puzzle (+1 Day) is unlocked for [g]:
+     * - setting is ON,
+     * - the game hasn't been detected as server-locked (spoofUnsupported),
+     * - it isn't launched in the external NYT app (where Dailies can't inject date-spoof.js),
+     * - AND today's real puzzle is already Completed or Failed.
+     */
+    function isTomorrowUnlockedForGame(g) {
+      if (!g || !state.settings || !state.settings.spoofTomorrow) return false;
+      if (g.spoofUnsupported) return false;
+      if (isNytSyncedGame(g) && typeof nytSyncUiState !== 'undefined' && nytSyncUiState.openInApp && !state.settings.spoofNytInDailies) return false;
+      const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
+      if (g.status === 'completed' || g.status === 'failed') return true;
+      return hasFinishedCycleLog(g, todayKey);
+    }
+
+    /** True when [g] is unlocked for +1d AND tomorrow's puzzle hasn't been logged yet. */
+    function isTomorrowReadyForGame(g) {
+      if (!isTomorrowUnlockedForGame(g)) return false;
+      return !hasFinishedCycleLog(g, tomorrowCycleKeyForGame(g));
+    }
+
+    /**
+     * Detects when a +1d play session returned the exact same puzzle as today's real logged result
+     * (meaning the game's server ignored the spoofed device clock).
+     */
+    function looksLikeDuplicateTodayPuzzle(g, capturedText) {
+      if (!g || !capturedText) return false;
+      const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
+      const todayRow = findLogRow(g, todayKey);
+      const todayRaw = todayRow ? String(todayRow.score || '').trim() : '';
+      if (!todayRaw) return false;
+      const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+      if (norm(todayRaw) === norm(capturedText)) return true;
+      const numRe = /(?:#\s*|№\s*|\b)(\d{2,5})\b/;
+      const m1 = todayRaw.match(numRe);
+      const m2 = capturedText.match(numRe);
+      if (m1 && m2 && m1[1] === m2[1]) return true;
+      if (todayKey && capturedText.includes(todayKey) && !capturedText.includes(tomorrowCycleKeyForGame(g))) return true;
+      return false;
+    }
+
     function buildGameCardHtml(g, idx, totalVisible, isCompact) {
       const status = (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') ? g.status : 'ready';
       const statusLabel = STATUS_LABELS[status];
@@ -3481,6 +3637,9 @@
       const nytManaged = isNytSyncedGame(g);
       const todayRow = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
       const loggedToday = (status === 'completed' || status === 'failed') && Boolean(todayRow);
+      const tomorrowUnlocked = isTomorrowUnlockedForGame(g);
+      const tomorrowDone = tomorrowUnlocked && hasFinishedCycleLog(g, tomorrowCycleKeyForGame(g));
+      const tomorrowReady = tomorrowUnlocked && !tomorrowDone;
       const rawTodayScore = todayRow ? String(todayRow.score || '').trim() : '';
       const hasCompletedResult = status === 'completed' && rawTodayScore.length > 0 && !/^auto-marked missed\b/i.test(rawTodayScore);
       if (!hasCompletedResult) openCardResults.delete(g.id);
@@ -3503,18 +3662,22 @@
             <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
           </div>
         </div>` : '';
-      const logBtn = (loggedToday || nytManaged) ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
-      const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
+      const logBtn = ((loggedToday && !tomorrowReady) || nytManaged) ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="${tomorrowReady ? 'Log tomorrow\'s result (+1d)' : 'Log result'}" title="${tomorrowReady ? 'Log tomorrow\'s result (+1d)' : 'Log result'}">${img('check', '')}</button>`;
+      const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">${tomorrowReady ? 'Play +1d' : 'Play'}</button>`;
+      const tomorrowPillHtml = tomorrowReady
+        ? `<span class="gc-tomorrow-pill" title="Tomorrow's puzzle unlocked (+1 day)">⏭ +1d</span>`
+        : (tomorrowDone ? `<span class="gc-tomorrow-pill is-done" title="Tomorrow's puzzle already logged (+1 day)">+1d ✓</span>` : '');
+      const tomorrowCardCls = tomorrowReady ? ' card-tomorrow' : '';
 
       if (isCompact) {
         const compactStatusMarker = status === 'completed'
           ? `<span data-role="card-status-pill" class="status-star status-completed" role="img" aria-label="${statusLabel}" title="${statusLabel}">★</span>`
           : `<span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>`;
         const compactTitle = nytManaged
-          ? `<h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>`
-          : `<h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>`;
+          ? `<h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>`
+          : `<h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>`;
         return `
-          <article data-card-game-id="${id}" class="glass-card game-card compact">
+          <article data-card-game-id="${id}" class="glass-card game-card compact${tomorrowCardCls}">
             <div class="m3-shape-avatar-compact m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-4 h-4')}</div>
             ${compactTitle}
             ${compactStatusMarker}
@@ -3546,11 +3709,11 @@
             ${resultPanelHtml}
           </div>` : '';
       return `
-        <article data-card-game-id="${id}" class="glass-card game-card">
+        <article data-card-game-id="${id}" class="glass-card game-card${tomorrowCardCls}">
           <div class="gc-top">
             <div class="m3-shape-avatar m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-6 h-6')}</div>
             <div class="gc-main">
-              <h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>
+              <h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>
               <div class="gc-meta">
                 <span data-role="card-streak" class="gc-streak"><span class="sr-only">Streak ${plural(g.streak, 'day')}</span><span aria-hidden="true">🔥 ${g.streak}d</span></span>
                 <span class="gc-sep">·</span>
@@ -3874,7 +4037,7 @@
     function gameSections(list) {
       const grouped = Boolean(state.settings && state.settings.groupDone !== false) && state.activeFilter === 'all';
       if (!grouped) return { grouped: false, open: list, done: [] };
-      const isDone = (g) => g.status === 'completed' || g.status === 'failed' || g.status === 'missed';
+      const isDone = (g) => (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') && !isTomorrowReadyForGame(g);
       const done = list.filter(isDone);
       const open = list.filter((g) => !isDone(g));
       if (!done.length || !open.length) return { grouped: false, open: list, done: [] };
@@ -4752,6 +4915,7 @@
       display: 'Theme, app icon, text and cards',
       gameplay: 'Time format, logging and reset times',
       player: 'Finding results, ads and dark pages',
+      enhancements: 'Date spoof, smart timer pause, audio, bar & Agentic Assistance',
       alerts: 'Reset alerts and streak reminders',
       sync: 'NYT Games account, sync and history',
       data: 'Backups, import, export and trash',
@@ -5357,6 +5521,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.0': [
+        ['sparkle', 'New Game Enhancements Section', 'Added Settings → Game Enhancements with Play Tomorrow\'s Puzzle (+1 Day), Keep Screen Awake, Mute Game Audio, Smart Timer Pause (only advances while typing or touching), and a Collapsible Game Bar with Material 3 pull-down controls.'],
+        ['calendar', 'Smart +1 Day Unlock & NYT WebView Override', 'Tomorrow\'s Puzzle (+1 Day) now stays on today\'s real puzzle until you finish it, then highlights eligible cards on the Daily Hub with a dashed accent outline and +1d badge. Automatically detects server-clock games and includes a sub-option to open NYT +1d puzzles inside Dailies.'],
+        ['palette', 'On-Device Agentic Assistance & Settings Polish', 'Added on-device AI assistance powered by Android AICore (Nano / Gemma model selector + waving Gemini sparkle) with a freely draggable Neural Expressive chat popup that reads the unobstructed game underneath, plus uniform icon and text spacing across all Settings menus.']
+      ],
       '1.15.3': [
         ['calendar', 'Fluid Two-Panel Calendar & Weekly Recap Swipes', 'Calendar and Weekly Recap swiping (plus the ‹/› week buttons) now use continuous, velocity-matched two-panel slides so outgoing months and recap tiles glide smoothly off-screen while incoming panels slide in right beside them.']
       ],
@@ -5942,13 +6111,15 @@
           const at = Math.max(0, all.findIndex((g) => g.id === game.id));
           const from = Math.max(0, Math.min(at - 50, all.length - 100));
           const toLineupItem = (g) => {
-            const cKey = getCycleDateKey(g.resetTime, g.resetZone);
+            const spoof = isTomorrowReadyForGame(g);
+            const cKey = spoof ? tomorrowCycleKeyForGame(g) : getCycleDateKey(g.resetTime, g.resetZone);
             return {
               id: g.id,
               name: String(g.name || '').slice(0, 80),
               url: String(g.url || '').slice(0, 2000),
-              done: g.status !== 'ready',
-              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs)
+              done: spoof ? false : g.status !== 'ready',
+              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs),
+              spoofTomorrow: spoof
             };
           };
           const lineup = all.slice(from, from + 100).map(toLineupItem);
@@ -5997,7 +6168,8 @@
       const localResetLabel = formatLocalResetTime(game.resetTime, game.resetZone);
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
-      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey))
+      const maxDayOffset = (state.settings && state.settings.spoofTomorrow) ? 1 : 0;
+      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey) + maxDayOffset)
         ? wanted : currentKey;
       const isCurrentCycle = todayKey === currentKey;
       if (!game.dayHistory || typeof game.dayHistory !== 'object') {
@@ -7589,6 +7761,16 @@
       updateTrashButton();
       renderRubyAccentsSetting();
       setChk('settingDarkPages', s.darkGamePages !== false);
+      setChk('settingSpoofTomorrow', Boolean(s.spoofTomorrow));
+      setChk('settingSpoofNytInDailies', Boolean(s.spoofNytInDailies));
+      syncSpoofTomorrowSubmenuVisibility();
+      setChk('settingKeepScreenAwake', Boolean(s.keepScreenAwake));
+      setChk('settingMuteGameAudio', Boolean(s.muteGameAudio));
+      setChk('settingSmartTimerPause', Boolean(s.smartTimerPause));
+      setChk('settingCollapsibleBar', Boolean(s.collapsibleGameBar));
+      setChk('settingGeminiHelper', Boolean(s.geminiHelper));
+      syncAgenticSubmenuVisibility();
+      requestGeminiNanoStatus();
       renderIconChoices();
       renderGoldAccentsSetting();
       renderArchivedList();
@@ -7599,6 +7781,81 @@
       const v = document.getElementById('aboutVersion');
       if (v) v.textContent = `Dailies ${APP_VERSION} · free and open source (GPL-3.0)`;
     }
+
+    let geminiStatusChecked = false;
+    function syncSpoofTomorrowSubmenuVisibility() {
+      const sub = document.getElementById('spoofNytInDailiesSub');
+      const chk = document.getElementById('settingSpoofTomorrow');
+      if (!sub) return;
+      const on = Boolean((state.settings && state.settings.spoofTomorrow) || (chk && chk.checked));
+      sub.classList.toggle('hidden', !on);
+    }
+
+    function syncAgenticSubmenuVisibility() {
+      const sub = document.getElementById('agenticModelSubmenu');
+      const chk = document.getElementById('settingGeminiHelper');
+      if (!sub) return;
+      const on = Boolean((state.settings && state.settings.geminiHelper) || (chk && chk.checked));
+      sub.classList.toggle('hidden', !on);
+    }
+
+    function requestGeminiNanoStatus(force) {
+      const txt = document.getElementById('geminiNanoStatusText');
+      const btn = document.getElementById('btnDownloadGeminiNano');
+      if (!txt) return;
+      if (!window.AndroidBridge || typeof window.AndroidBridge.checkGeminiNanoStatus !== 'function') {
+        txt.textContent = 'Available in the Android app on supported devices';
+        if (btn) btn.classList.add('hidden');
+        return;
+      }
+      if (geminiStatusChecked && !force) return;
+      geminiStatusChecked = true;
+      txt.textContent = 'Scanning on-device models...';
+      try { window.AndroidBridge.checkGeminiNanoStatus(); } catch (e) {}
+    }
+
+    window.onGeminiNanoStatus = function (jsonStr) {
+      const txt = document.getElementById('geminiNanoStatusText');
+      const btn = document.getElementById('btnDownloadGeminiNano');
+      const sel = document.getElementById('settingAgenticModel');
+      if (!txt) return;
+      let data = {};
+      try { data = JSON.parse(jsonStr || '{}'); } catch (e) {}
+      const status = String(data.status || 'unavailable');
+      const model = String(data.model || 'Gemini Nano').trim() || 'Gemini Nano';
+      const selected = String((state.settings && state.settings.agenticModel) || data.selected || 'auto');
+
+      if (sel && Array.isArray(data.models) && data.models.length > 0) {
+        sel.innerHTML = '';
+        data.models.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = String(m.id || 'auto');
+          const stTag = m.status === 'available' ? ' · Ready' : (m.status === 'downloadable' ? ' · Downloadable' : '');
+          opt.textContent = `${m.label || m.id}${stTag}`;
+          sel.appendChild(opt);
+        });
+        const valid = Array.from(sel.options).some((o) => o.value === selected);
+        sel.value = valid ? selected : 'auto';
+      } else if (sel) {
+        sel.value = selected;
+      }
+
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.add('hidden');
+      }
+      if (status === 'available') {
+        txt.textContent = `Ready on-device (${model})`;
+      } else if (status === 'downloadable') {
+        txt.textContent = data.error ? `Download failed: ${data.error}` : 'Supported on this phone — ready to download via AICore';
+        if (btn) btn.classList.remove('hidden');
+      } else if (status === 'downloading') {
+        const mb = Math.max(0, Math.round((Number(data.bytes) || 0) / (1024 * 1024)));
+        txt.textContent = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
+      } else {
+        txt.textContent = 'Not supported on this device (requires Android AICore)';
+      }
+    };
 
     // ---- New York Times Games Account Syncing (Settings → Account Syncing) ----
     let nytSyncUiState = {
@@ -10082,8 +10339,10 @@
         setReturnPromptCycle(returnPromptCycles.opened);
       } else {
         // Pin the sheet to the puzzle live when it appeared, so tapping Solved after a reset
-        // doesn't log the result against the new puzzle.
-        returnPromptCycleKey = getCycleDateKey(game.resetTime, game.resetZone);
+        // doesn't log the result against the new puzzle (or use tomorrow's date when +1d is unlocked).
+        const spoof = isTomorrowReadyForGame(game);
+        const refDate = spoof ? new Date(Date.now() + 86400000) : undefined;
+        returnPromptCycleKey = (cycles && cycles.target) || getCycleDateKey(game.resetTime, game.resetZone, refDate);
       }
       document.getElementById('returnPromptTitle').textContent = returnPromptCycles
         ? `Reset while you played: ${game.name}` : `Finished ${game.name}?`;
@@ -10278,8 +10537,17 @@
       const captured = (typeof shareText === 'string' && (confirmed || HubCore.isStrictShareResult(shareText, game)))
         ? shareText.replace(/\r\n/g, '\n').trim() : '';
       const autoLog = !state.settings || state.settings.autoLogFromShare !== false;
-      const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
-      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt))) : '';
+      const spoofTomorrow = isTomorrowReadyForGame(game);
+      if (spoofTomorrow && captured && looksLikeDuplicateTodayPuzzle(game, captured)) {
+        game.spoofUnsupported = true;
+        saveState({ sync: false });
+        renderGamesGrid();
+        showToast('+1 day not supported', `${game.name} uses a server clock, so tomorrow's puzzle isn't available early.`, 'amber');
+        return;
+      }
+      const spoofOffsetMs = spoofTomorrow ? 86400000 : 0;
+      const currentKey = getCycleDateKey(game.resetTime, game.resetZone, new Date(Date.now() + spoofOffsetMs));
+      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt) + spoofOffsetMs)) : '';
       const resetWhilePlaying = Boolean(openedKey && openedKey !== currentKey && cycleKeyToDay(openedKey) < cycleKeyToDay(currentKey));
       const playedMs = Number(elapsedMs) || 0;
       addPlayTime(game, resetWhilePlaying ? openedKey : currentKey, playedMs);
@@ -10296,7 +10564,7 @@
         return;
       }
       if (openLog && !interrupted) {
-        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : undefined);
+        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : (spoofTomorrow ? { cycleKey: currentKey } : undefined));
         logOpenedFromPlayer = true;
         const box = document.getElementById('inputLogScoreText');
         if (captured && box && !box.value.trim()) {
@@ -10330,7 +10598,7 @@
       const hasLoggedResult = HubCore.hasLoggedResultForCycle(game, currentKey, state.historyLogs);
       const askEnabled = !state.settings || state.settings.askToLogOnReturn !== false;
       if (askEnabled && !hasLoggedResult && awayEnough) {
-        showReturnPrompt(game, playedMs);
+        showReturnPrompt(game, playedMs, spoofTomorrow ? { target: currentKey } : undefined);
       }
     };
 
@@ -10971,7 +11239,7 @@
             try { window.AndroidBridge && window.AndroidBridge.setStreakReminder && window.AndroidBridge.setStreakReminder(state.settings.streakReminderMinutes); } catch (e) {}
           }
           if (key === 'themeMode' || key === 'darkGamePages' || key === 'dynamicWallpaper' || key === 'preloadGames' || key === 'recheckGames' || key === 'blockAdsInGames'
-            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck') saveLaunchPrefs();
+            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck' || key === 'spoofTomorrow') saveLaunchPrefs();
           if (key === 'autoFixReset' && el.checked) checkAllResetSuggestions();
           if (key === 'updateCheck' && el.checked) {
             try {
@@ -11087,6 +11355,49 @@
       bindSetting('settingPullRefresh', 'pullToRefresh', true);
       bindSetting('settingCelebrate', 'celebrate', true);
       bindSetting('settingDarkPages', 'darkGamePages', true);
+      bindSetting('settingSpoofTomorrow', 'spoofTomorrow', true);
+      const spoofChk = document.getElementById('settingSpoofTomorrow');
+      if (spoofChk) spoofChk.addEventListener('change', () => { syncSpoofTomorrowSubmenuVisibility(); renderGamesGrid(); });
+      bindSetting('settingSpoofNytInDailies', 'spoofNytInDailies', true);
+      const spoofNytChk = document.getElementById('settingSpoofNytInDailies');
+      if (spoofNytChk) spoofNytChk.addEventListener('change', () => { renderGamesGrid(); });
+      bindSetting('settingKeepScreenAwake', 'keepScreenAwake', true);
+      bindSetting('settingMuteGameAudio', 'muteGameAudio', true);
+      bindSetting('settingSmartTimerPause', 'smartTimerPause', true);
+      bindSetting('settingCollapsibleBar', 'collapsibleGameBar', true);
+      bindSetting('settingGeminiHelper', 'geminiHelper', true);
+      const geminiChk = document.getElementById('settingGeminiHelper');
+      if (geminiChk) {
+        geminiChk.addEventListener('change', () => {
+          syncAgenticSubmenuVisibility();
+          if (geminiChk.checked) requestGeminiNanoStatus(true);
+        });
+      }
+      const agenticSel = document.getElementById('settingAgenticModel');
+      if (agenticSel) {
+        agenticSel.addEventListener('change', () => {
+          if (!state.settings) state.settings = getDefaultSettings();
+          state.settings.agenticModel = agenticSel.value || 'auto';
+          saveState({ sync: false });
+          try {
+            window.AndroidBridge && window.AndroidBridge.setAgenticModel && window.AndroidBridge.setAgenticModel(state.settings.agenticModel);
+          } catch (e) {}
+          requestGeminiNanoStatus(true);
+        });
+      }
+      const rescanBtn = document.getElementById('btnRefreshAgenticModels');
+      if (rescanBtn) {
+        rescanBtn.addEventListener('click', () => requestGeminiNanoStatus(true));
+      }
+      const dlGeminiBtn = document.getElementById('btnDownloadGeminiNano');
+      if (dlGeminiBtn) {
+        dlGeminiBtn.addEventListener('click', () => {
+          dlGeminiBtn.disabled = true;
+          const stEl = document.getElementById('geminiNanoStatusText');
+          if (stEl) stEl.textContent = 'Starting download via Android AICore...';
+          try { window.AndroidBridge && window.AndroidBridge.downloadGeminiNano && window.AndroidBridge.downloadGeminiNano(); } catch (e) {}
+        });
+      }
       document.getElementById('iconChoices').addEventListener('click', (e) => {
         const b = e.target && e.target.closest ? e.target.closest('[data-icon-style]') : null;
         if (b) chooseAppIcon(b.getAttribute('data-icon-style'));
@@ -11742,7 +12053,7 @@
         if (action === 'play') {
           openGameInPlayer(game.id);
         } else if (action === 'log') {
-          openLogModal(game.id);
+          openLogModal(game.id, isTomorrowReadyForGame(game) ? { cycleKey: tomorrowCycleKeyForGame(game) } : undefined);
         } else if (action === 'toggle-card-result') {
           toggleCardResult(game.id);
         } else if (action === 'copy-card-result') {
