@@ -715,8 +715,6 @@
                   <option value="auto">Auto · On-Device (Recommended)</option>
                   <option value="api:gemini-4-hydrogen">Gemini 4 Hydrogen (API)</option>
                   <option value="api:gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (API)</option>
-                  <option value="api:gemini-4-neon">Gemini 4 Neon (API)</option>
-                  <option value="api:gemini-4-carbon">Gemini 4 Carbon (API)</option>
                 </select>
                 <div id="agenticApiKeyBox" class="hidden space-y-2 pt-1 border-t border-slate-800/80">
                   <div class="flex items-center justify-between gap-2">
@@ -1659,7 +1657,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.3';
+    const APP_VERSION = '1.16.4';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -5542,6 +5540,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.4': [
+        ['sparkle', 'Fixed Gemini 4 Hydrogen "Thinking..." Hang & Free-Tier Only API Models', 'Set Gemini 4 Hydrogen to thinkingLevel=LOW with default temperature and a 4096-token output budget so answers stream back in ~1–2s, and removed paid-only Neon and Carbon models so Agentic Assistance only allows free-tier API models (Hydrogen & 3.5 Flash-Lite).']
+      ],
       '1.16.3': [
         ['sparkle', 'Gemini API (Hydrogen, Neon, Carbon & Flash-Lite) + Stronger Nano', 'You can now choose Gemini 4 Hydrogen, 3.5 Flash-Lite, 4 Neon, or 4 Carbon via your own Google AI Studio API key right inside Agentic Assistance (with a built-in Save/Test key UI), plus fixed on-device Nano error code 4 on photo games like Farflung and fixed Nano refusing to give direct answers.']
       ],
