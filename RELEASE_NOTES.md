@@ -1,3 +1,20 @@
+# Dailies 1.16.0
+
+Added the new **Settings → Game Enhancements** suite—featuring smart per-game **Play Tomorrow's Puzzle (+1 Day)**, **Keep Screen Awake**, **Mute Game Audio**, **Smart Timer Pause**, a **Collapsible Game Bar**, and on-device **Agentic Assistance** powered by Android AICore—plus uniform icon and text spacing across all Settings menus. It installs over 1.15.3 and keeps everything, every setting included. If you're on 1.15.3, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Play Tomorrow's Puzzle (+1 Day) with Smart Unlock.** Only activates per-game after today's real puzzle is logged as Completed or Failed—unfinished games stay on today's real device clock. Eligible `+1d` cards on the Daily Hub display a dashed accent outline, `⏭ +1d` pill, and `Play +1d` button, auto-detect server-clock games if a `+1d` share duplicates today's puzzle, and include a sub-option to **Open NYT +1d games in Dailies** while keeping today's NYT games in the NYT Games app.
+- **Keep Screen Awake, Mute Game Audio & Smart Timer Pause.** Added `FLAG_KEEP_SCREEN_ON` in the WebView game player, document-start audio muting (`<audio>`, `<video>`, Web Audio API, and `speechSynthesis`), and a settings-only Smart Timer Pause that advances in-game clocks only while actively typing or touching (compatible with `krillion.io` and composable with `+1 Day` date spoofing).
+- **Collapsible Game Bar.** Added a Material 3 Rounded tuck-to-top bar toggle in the WebView player paired with a translucent pull-down pill to maximize play space.
+- **On-Device Agentic Assistance.** Integrated Android AICore (`com.google.mlkit:genai-prompt`) with an **On-Device Model** picker submenu (`Nano 4`, `Nano 3`, `Gemma`, etc.), one-tap model download/rescan, animated waving multi-color Gemini sparkle in Settings and the Game Player, and a freely draggable **Google Neural Expressive** floating chat popup that reads the unobstructed game underneath via `PixelCopy` and closes only by tapping the top bar button again.
+- **Uniform Settings Icon & Text Spacing.** Standardized all Settings section headers to an identical `8px` horizontal icon-to-text gap and `3px` vertical title-to-subtitle gap, and balanced the Account Syncing icon's optical padding to match the rest of the Material icons.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.15.3
 
 Upgraded **Calendar** and **Weekly Recap** swiping to smooth, continuous, velocity-matched two-panel slides matching the main app pager—so outgoing months and recap tiles glide all the way off-screen at your finger's release speed while incoming panels slide in right beside them. It installs over 1.15.2 and keeps everything, every setting included. If you're on 1.15.2, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

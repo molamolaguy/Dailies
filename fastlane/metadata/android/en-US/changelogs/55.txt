@@ -1,0 +1,3 @@
+• New Settings → Game Enhancements: Play Tomorrow's Puzzle (+1 Day) with smart per-game unlock & NYT WebView override, Keep Screen Awake, Mute Game Audio, Smart Timer Pause, and Collapsible Game Bar.
+• Added on-device Agentic Assistance (Android AICore / Nano & Gemma model picker) with a draggable Neural Expressive chat popup that reads the game underneath.
+• Standardized icon and text spacing across all Settings menus.
