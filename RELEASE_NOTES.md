@@ -1,3 +1,17 @@
+# Dailies 1.15.3
+
+Upgraded **Calendar** and **Weekly Recap** swiping to smooth, continuous, velocity-matched two-panel slides matching the main app pager—so outgoing months and recap tiles glide all the way off-screen at your finger's release speed while incoming panels slide in right beside them. It installs over 1.15.2 and keeps everything, every setting included. If you're on 1.15.2, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Continuous two-panel Calendar swiping.** Removed the 1-frame animation delay, short ghost fade-out, and abrupt incoming pop-in in `shiftCalendarMonth`. Both the outgoing month (`.cal-ghost`) and incoming month (`#calendarDaysGrid`) now move together across the full card width on the same velocity-matched `Pager.settleCurve` curve (`250–360ms`), with crisp non-fading drag under your finger and a softer `280ms` snap-back.
+- **Continuous two-panel Weekly Recap swiping & buttons.** Added `shiftRecapWithSlide`, cloning the outgoing `.recap-swipe` boxes into a positioned `.recap-ghost` before `renderRecap()` so the outgoing week glides off-screen instead of vanishing on finger lift, while the incoming week slides in seamlessly beside it (also applied to the `‹` / `›` week buttons).
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.15.2
 
 Brought **edge-to-edge display** to the in-app **WebView game player** (extending seamlessly behind camera cutouts and the transparent gesture pill while keeping top controls, prompts, and the keyboard clear), added a **frosted translucent top banner** across Light, Dark, and AMOLED themes, and upgraded every scroll, dropdown, search, Settings fold, and swipe animation to feel fluid and 120fps—including fixing stutter on large Settings menus and the dark-mode Settings background flash. It installs over 1.15.1 and keeps everything, every setting included. If you're on 1.15.1, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
