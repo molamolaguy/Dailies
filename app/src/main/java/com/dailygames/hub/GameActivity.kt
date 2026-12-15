@@ -13,7 +13,9 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -21,17 +23,21 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
@@ -43,7 +49,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ProgressBar
@@ -78,6 +86,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen Material 3 Expressive game player with Edge-to-Edge display, Scaffold window insets
@@ -141,7 +155,8 @@ class GameActivity : ComponentActivity() {
         val name: String,
         val url: String,
         var done: Boolean,
-        var loggedResult: Boolean = false
+        var loggedResult: Boolean = false,
+        var spoofTomorrow: Boolean = false
     )
     private val lineup = ArrayList<LineupGame>()
     /** This game's files preloaded after its reset (PageCache), or null. */
@@ -171,6 +186,7 @@ class GameActivity : ComponentActivity() {
     /** Results of games played earlier in this player session, handed to the hub on return. */
     private var earlierResults = JSONArray()
     private var titleView: TextView? = null
+    private var spoofBadgeView: TextView? = null
     private var logPill: TextView? = null
     private var clearHistoryOnLoad = false
     /** History is cleared again once the new game's page has finished loading (see [switchToGame]). */
@@ -184,6 +200,7 @@ class GameActivity : ComponentActivity() {
     private var currentGameLoggedResult = false
     private var shareHookScriptHandler: androidx.webkit.ScriptHandler? = null
     private var darkPagesScriptHandler: androidx.webkit.ScriptHandler? = null
+    private var dateSpoofScriptHandler: androidx.webkit.ScriptHandler? = null
     /** Marks the page hook's messages as the app's own; the page can't read it (see share-hook.js). */
     private val pageKey: String = UUID.randomUUID().toString().replace("-", "")
     /** After the hook says it pressed a Share button: windows, other apps and downloads stay shut. */
@@ -297,7 +314,17 @@ class GameActivity : ComponentActivity() {
         autoLogEnabled = GamePrefs.autoLogShare(this)
         findResults = GamePrefs.findResults(this)
         blockAdsSetting = GamePrefs.blockAds(this)
-        spoofTomorrowActive = GamePrefs.spoofTomorrow(this)
+        val perGameSpoof = lineup.firstOrNull { it.id == gameId }?.spoofTomorrow
+            ?: intent.getBooleanExtra(EXTRA_SPOOF_TOMORROW, false)
+        spoofTomorrowActive = GamePrefs.spoofTomorrow(this) && perGameSpoof
+        keepScreenAwakeActive = GamePrefs.keepScreenAwake(this)
+        muteGameAudioActive = GamePrefs.muteGameAudio(this)
+        smartTimerPauseActive = GamePrefs.smartTimerPause(this)
+        collapsibleBarActive = GamePrefs.collapsibleGameBar(this)
+        geminiHelperActive = GamePrefs.geminiHelper(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        if (keepScreenAwakeActive) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         PublicSuffix.ensureLoaded(this) // so per-site choices use the same "site" as the blocker
         initialHost = gameUrl.toUri().host?.lowercase(Locale.US).orEmpty()
         gameHost = effectiveGameUrl.toUri().host?.lowercase(Locale.US).orEmpty().ifEmpty { initialHost }
@@ -402,27 +429,26 @@ class GameActivity : ComponentActivity() {
             }
         }
         bar.addView(titleView)
-        if (spoofTomorrowActive) {
-            val badge = TextView(this).apply {
-                text = "+1d"
-                contentDescription = "Playing tomorrow's date (+1 day)"
-                setTextColor(onPrimaryContainerColor)
-                textSize = 11.5f
-                typeface = googleSansBold
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(4), dp(8), dp(4))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(999).toFloat()
-                    setColor(primaryContainerColor)
-                }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(2)
-                }
+        spoofBadgeView = TextView(this).apply {
+            text = "+1d"
+            contentDescription = "Playing tomorrow's date (+1 day)"
+            setTextColor(onPrimaryContainerColor)
+            textSize = 11.5f
+            typeface = googleSansBold
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(primaryContainerColor)
             }
-            bar.addView(badge)
+            visibility = if (spoofTomorrowActive) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(4)
+                marginEnd = dp(2)
+            }
         }
+        bar.addView(spoofBadgeView)
         if (switchable) {
             bar.addView(pill("", "Next game", primaryContainerColor, onPrimaryContainerColor, R.drawable.ic_bar_next) { playNextGame() })
         }
@@ -431,6 +457,20 @@ class GameActivity : ComponentActivity() {
                 if (adBlockActive) R.drawable.ic_bar_shield else R.drawable.ic_bar_shield_off) { toggleSiteAdBlocking() }
             bar.addView(shieldPill)
             updateShieldPill()
+        }
+        if (geminiHelperActive) {
+            val waveIcon = GeminiSparkleDrawable(dp(20)).also { geminiSparkles.add(it); it.start() }
+            bar.addView(pill("", "Agentic Assistance", primaryContainerColor, onPrimaryContainerColor) {
+                toggleGeminiOverlay()
+            }.apply {
+                setCompoundDrawablesRelative(waveIcon, null, null, null)
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this, null)
+            })
+        }
+        if (collapsibleBarActive) {
+            bar.addView(pill("", "Collapse game bar", primaryContainerColor, onPrimaryContainerColor, R.drawable.ic_bar_collapse) {
+                setTopBarCollapsed(true)
+            })
         }
         // Reload, Open in browser and Zoom live in a menu so the bar has room for Next.
         bar.addView(pill("", "More options", primaryContainerColor, onPrimaryContainerColor, R.drawable.ic_bar_more) { v -> showMoreMenu(v) })
@@ -441,6 +481,7 @@ class GameActivity : ComponentActivity() {
             visibility = if (currentGameLoggedResult) View.GONE else View.VISIBLE
         }
         bar.addView(logPill)
+        topBarView = bar
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -487,6 +528,18 @@ class GameActivity : ComponentActivity() {
             addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(28); marginStart = dp(16); marginEnd = dp(16) })
         }
+        if (collapsibleBarActive) {
+            collapsedBarPill = buildCollapsedBarPill(containerColor, titleColor).also { pillView ->
+                container.addView(
+                    pillView,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    ).apply { topMargin = dp(8) }
+                )
+            }
+        }
         setUpPageHooks()
         installServiceWorkerFilter(this)
 
@@ -502,6 +555,9 @@ class GameActivity : ComponentActivity() {
             lastSafeBottomDp = (sysBars.bottom / density).toInt()
             lastSafeLeftDp = (sysBars.left / density).toInt()
             lastSafeRightDp = (sysBars.right / density).toInt()
+            lastTopInsetPx = sysBars.top
+            lastLeftInsetPx = sysBars.left
+            lastRightInsetPx = sysBars.right
             bar.setPadding(
                 dp(BAR_SIDE_PADDING) + sysBars.left,
                 dp(6) + sysBars.top,
@@ -509,9 +565,14 @@ class GameActivity : ComponentActivity() {
                 dp(7)
             )
             val bottomInset = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(0, 0, 0, ime.bottom)
+            lastBottomInsetPx = bottomInset
+            root.setPadding(0, if (barCollapsed) sysBars.top else 0, 0, ime.bottom)
+            (collapsedBarPill?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                lp.topMargin = sysBars.top + dp(6)
+                collapsedBarPill?.layoutParams = lp
+            }
             // The floating cards and banner follow the keyboard, navigation bar, and horizontal cutouts.
-            listOfNotNull(donePrompt, screenPrompt).forEach { card ->
+            listOfNotNull(donePrompt, screenPrompt, geminiCard).forEach { card ->
                 (card.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     lp.leftMargin = dp(12) + sysBars.left
                     lp.rightMargin = dp(12) + sysBars.right
@@ -544,6 +605,29 @@ class GameActivity : ComponentActivity() {
     }
 
     private var spoofTomorrowActive = false
+    private var keepScreenAwakeActive = false
+    private var muteGameAudioActive = false
+    private var smartTimerPauseActive = false
+    private var collapsibleBarActive = false
+    private var geminiHelperActive = false
+    private var topBarView: LinearLayout? = null
+    private var collapsedBarPill: View? = null
+    private var barCollapsed = false
+    private var lastTopInsetPx = 0
+    private var lastBottomInsetPx = 0
+    private var lastLeftInsetPx = 0
+    private var lastRightInsetPx = 0
+    private val geminiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var geminiHelper: GeminiNanoHelper? = null
+    private var geminiJob: Job? = null
+    private var geminiCard: View? = null
+    private var geminiOutputView: TextView? = null
+    private var geminiTitleView: TextView? = null
+    private var geminiInputView: EditText? = null
+    private var geminiDownloadBtn: TextView? = null
+    private var geminiScrollView: ScrollView? = null
+    private var geminiModelLabel = "Nano"
+    private val geminiSparkles = ArrayList<android.graphics.drawable.Animatable>()
     private var lastSafeBottomDp = 0
     private var lastSafeLeftDp = 0
     private var lastSafeRightDp = 0
@@ -1228,8 +1312,12 @@ class GameActivity : ComponentActivity() {
                 }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                if (spoofTomorrowActive) {
-                    WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/date-spoof.js"), anyOrigin)
+                syncDateSpoofRegistration()
+                if (smartTimerPauseActive) {
+                    WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/timer-pause.js"), anyOrigin)
+                }
+                if (muteGameAudioActive) {
+                    WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/mute-audio.js"), anyOrigin)
                 }
                 syncShareHookRegistration()
                 syncDarkPagesRegistration()
@@ -1276,6 +1364,17 @@ class GameActivity : ComponentActivity() {
             darkPagesScriptHandler = null
             if (isDarkPagesActive()) {
                 darkPagesScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, darkPagesScript(), setOf("*"))
+            }
+        }
+    }
+
+    private fun syncDateSpoofRegistration() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) || !::webView.isInitialized) return
+        runCatching {
+            dateSpoofScriptHandler?.remove()
+            dateSpoofScriptHandler = null
+            if (spoofTomorrowActive) {
+                dateSpoofScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/date-spoof.js"), setOf("*"))
             }
         }
     }
@@ -1968,6 +2067,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        geminiSparkles.forEach { it.stop() }
         stopAutoNext()
         if (resumedAt > 0) foregroundMs += SystemClock.elapsedRealtime() - resumedAt
         resumedAt = 0L
@@ -1995,6 +2095,7 @@ class GameActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumedAt = SystemClock.elapsedRealtime()
+        geminiSparkles.forEach { it.start() }
         activeFilter = WeakReference(this)
         if (gameId.isNotEmpty()) {
             val loggedNow = GameStore.completedWithLoggedResultOrNull(this, gameId)
@@ -2012,6 +2113,12 @@ class GameActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        geminiSparkles.forEach { it.stop() }
+        geminiSparkles.clear()
+        geminiJob?.cancel()
+        geminiScope.cancel()
+        geminiHelper?.close()
+        geminiHelper = null
         if (activeFilter.get() === this) activeFilter = WeakReference(null)
         cosmeticExecutor.shutdownNow()
         if (::banner.isInitialized) { banner.removeCallbacks(hideBanner); banner.removeCallbacks(endSwitch) }
@@ -2027,6 +2134,574 @@ class GameActivity : ComponentActivity() {
             webView.destroy()
         }
         super.onDestroy()
+    }
+
+    // ---- Collapsible Game Bar (Game Enhancements) ----
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildCollapsedBarPill(containerColor: Int, fgColor: Int): View {
+        val bgAlpha = if (ThemePrefs.isLight(this)) 0xD8 else 0xCC
+        val bg = (containerColor and 0x00FFFFFF) or (bgAlpha shl 24)
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(bg)
+                setStroke(maxOf(1, dp(1)), sheetStrokeColor())
+            }
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+            alpha = 0f
+            contentDescription = "Expand game bar"
+            isClickable = true
+            isFocusable = true
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_bar_expand_m3)
+            imageTintList = ColorStateList.valueOf(fgColor)
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+        }
+        val label = TextView(this).apply {
+            text = "Bar"
+            setTextColor(fgColor)
+            textSize = 11.5f
+            typeface = googleSansBold
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(4)
+            }
+        }
+        pill.addView(icon)
+        pill.addView(label)
+
+        var downY = 0f
+        pill.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = ev.rawY; false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.rawY - downY
+                    if (dy > dp(18)) {
+                        setTopBarCollapsed(false)
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+        pill.setOnClickListener { setTopBarCollapsed(false) }
+        return pill
+    }
+
+    private fun setTopBarCollapsed(collapsed: Boolean) {
+        val bar = topBarView ?: return
+        val pill = collapsedBarPill ?: return
+        if (barCollapsed == collapsed) return
+        barCollapsed = collapsed
+        if (collapsed) {
+            bar.animate().cancel()
+            bar.animate()
+                .translationY(-bar.height.coerceAtLeast(dp(56)).toFloat())
+                .alpha(0f)
+                .setDuration(200)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .withEndAction {
+                    if (barCollapsed) {
+                        bar.visibility = View.GONE
+                        bar.translationY = 0f
+                        bar.alpha = 1f
+                        root.setPadding(0, lastTopInsetPx, 0, root.paddingBottom)
+                    }
+                }
+                .start()
+            pill.visibility = View.VISIBLE
+            pill.translationY = -dp(14).toFloat()
+            pill.alpha = 0f
+            pill.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(220)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+        } else {
+            pill.animate().cancel()
+            pill.animate()
+                .translationY(-dp(12).toFloat())
+                .alpha(0f)
+                .setDuration(150)
+                .withEndAction {
+                    if (!barCollapsed) pill.visibility = View.GONE
+                }
+                .start()
+            root.setPadding(0, 0, 0, root.paddingBottom)
+            bar.visibility = View.VISIBLE
+            bar.translationY = -dp(48).toFloat()
+            bar.alpha = 0f
+            bar.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(220)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+        }
+    }
+
+    // ---- On-Device Gemini Nano Floating Mini Overlay Card (Game Enhancements) ----
+
+    private fun toggleGeminiOverlay() {
+        val card = geminiCard
+        if (card != null && card.visibility == View.VISIBLE) {
+            dismissGeminiOverlay()
+            return
+        }
+        showGeminiOverlay()
+    }
+
+    private fun showGeminiOverlay() {
+        if (geminiCard == null) {
+            buildGeminiOverlayViews()
+        }
+        val card = geminiCard ?: return
+        card.visibility = View.VISIBLE
+        card.alpha = 0f
+        card.scaleX = 0.96f
+        card.scaleY = 0.96f
+        card.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator(2.0f))
+            .start()
+        card.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+        refreshGeminiStatusInCard()
+    }
+
+    private fun dismissGeminiOverlay() {
+        geminiJob?.cancel()
+        geminiJob = null
+        val card = geminiCard ?: return
+        card.animate().cancel()
+        card.animate()
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .setDuration(160)
+            .withEndAction {
+                card.visibility = View.GONE
+                card.scaleX = 1f
+                card.scaleY = 1f
+            }
+            .start()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun buildGeminiOverlayViews() {
+        val light = ThemePrefs.isLight(this)
+        val surfaceBg = if (light) 0xF5F7FAFF.toInt() else if (ThemePrefs.isAmoled(this)) 0xF507090F.toInt() else 0xF50E1322.toInt()
+        val accentBg = accentColors[0]
+        val accentFg = accentColors[1]
+        val subtleText = if (light) 0xFF525866.toInt() else 0xFFA8B3C7.toInt()
+        val inputBg = if (light) 0xD9FFFFFF.toInt() else 0xB8080C17.toInt()
+
+        val auroraBg = GeminiAuroraDrawable(
+            baseSurfaceColor = surfaceBg,
+            cornerRadiusPx = dp(28).toFloat(),
+            strokeWidthPx = dp(2).toFloat(),
+            lightTheme = light
+        ).also { geminiSparkles.add(it); it.start() }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(16))
+            background = auroraBg
+            elevation = dp(14).toFloat()
+            visibility = View.GONE
+            isClickable = true
+        }
+
+        // Subtle Neural Expressive centered drag handle
+        val handlePill = View(this).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(if (light) 0x33000000 else 0x38FFFFFF)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(10)
+            }
+        }
+        card.addView(handlePill)
+
+        // Clean header row: waving Gemini logo + short model name only
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val logo = ImageView(this).apply {
+            setImageDrawable(GeminiSparkleDrawable(dp(22)).also { geminiSparkles.add(it); it.start() })
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+        }
+        val title = TextView(this).apply {
+            text = geminiModelLabel
+            setTextColor(titleColor)
+            textSize = 16f
+            typeface = googleSansBold
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            }
+        }
+        geminiTitleView = title
+        header.addView(logo)
+        header.addView(title)
+
+        // Freely draggable anywhere on screen (both X and Y), clamped inside visible player bounds.
+        var dragStartRawX = 0f
+        var dragStartRawY = 0f
+        var dragStartTransX = 0f
+        var dragStartTransY = 0f
+        val dragListener = View.OnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragStartRawX = ev.rawX
+                    dragStartRawY = ev.rawY
+                    dragStartTransX = card.translationX
+                    dragStartTransY = card.translationY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val minLeft = (lastLeftInsetPx + dp(6)).toFloat()
+                    val maxRight = (container.width - lastRightInsetPx - dp(6)).toFloat()
+                    val minX = minLeft - card.left
+                    val maxX = maxRight - card.right
+
+                    val topBound = (topBarView?.takeIf { it.visibility == View.VISIBLE }?.bottom ?: lastTopInsetPx) + dp(6)
+                    val bottomBound = (container.height - lastBottomInsetPx - dp(6)).coerceAtLeast(topBound + card.height)
+                    val minY = topBound - card.top.toFloat()
+                    val maxY = bottomBound - card.bottom.toFloat()
+
+                    val nextX = (dragStartTransX + (ev.rawX - dragStartRawX)).coerceIn(minOf(minX, maxX), maxOf(minX, maxX))
+                    val nextY = (dragStartTransY + (ev.rawY - dragStartRawY)).coerceIn(minOf(minY, maxY), maxOf(minY, maxY))
+                    card.translationX = nextX
+                    card.translationY = nextY
+                    true
+                }
+                else -> false
+            }
+        }
+        header.setOnTouchListener(dragListener)
+        handlePill.setOnTouchListener(dragListener)
+        card.setOnTouchListener(dragListener)
+        card.addView(header)
+
+        // Scrollable streaming response area (hidden until the user asks or model status needs attention)
+        val outView = TextView(this).apply {
+            text = ""
+            setTextColor(titleColor)
+            textSize = 14f
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(2), dp(2), dp(2), dp(8))
+        }
+        geminiOutputView = outView
+        val scroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = dp(176)
+                val constrained = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, constrained)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = true
+            visibility = View.GONE
+            addView(outView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        geminiScrollView = scroll
+        card.addView(scroll)
+
+        // Optional Download button (shown only if AICore says DOWNLOADABLE)
+        val dlBtn = TextView(this).apply {
+            text = "Download on-device model"
+            setTextColor(accentFg)
+            textSize = 12.5f
+            typeface = googleSansBold
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(accentBg)
+            }
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener { startGeminiDownloadInCard() }
+        }
+        geminiDownloadBtn = dlBtn
+        card.addView(dlBtn)
+
+        // Clean Neural Expressive full-pill prompt box with circular send button
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(5), dp(5), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(inputBg)
+                setStroke(maxOf(1, dp(1)), if (light) 0x26000000 else 0x26FFFFFF)
+            }
+        }
+        val input = EditText(this).apply {
+            hint = "Ask $geminiModelLabel..."
+            setHintTextColor(subtleText)
+            setTextColor(titleColor)
+            textSize = 14f
+            setSingleLine(true)
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(2), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    submitCustomGeminiPrompt()
+                    true
+                } else false
+            }
+        }
+        geminiInputView = input
+        val sendBtn = TextView(this).apply {
+            text = "↑"
+            contentDescription = "Send"
+            setTextColor(accentFg)
+            textSize = 16f
+            typeface = googleSansBold
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accentBg)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            setOnClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                submitCustomGeminiPrompt()
+            }
+        }
+        inputRow.addView(input)
+        inputRow.addView(sendBtn)
+        card.addView(inputRow)
+
+        val cardWidth = minOf(resources.displayMetrics.widthPixels - dp(24), dp(380))
+        container.addView(
+            card,
+            FrameLayout.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                leftMargin = dp(12) + lastLeftInsetPx
+                rightMargin = dp(12) + lastRightInsetPx
+                bottomMargin = dp(20) + lastBottomInsetPx
+            }
+        )
+        geminiCard = card
+    }
+
+    private fun ensureGeminiHelper(): GeminiNanoHelper {
+        val profile = GamePrefs.agenticModel(this)
+        return geminiHelper?.also { it.setProfile(profile) }
+            ?: GeminiNanoHelper(profile).also { geminiHelper = it }
+    }
+
+    private fun setGeminiOutputText(text: String) {
+        geminiOutputView?.text = text
+        geminiScrollView?.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun submitCustomGeminiPrompt() {
+        val q = geminiInputView?.text?.toString()?.trim().orEmpty()
+        if (q.isEmpty()) return
+        geminiInputView?.setText("")
+        runGeminiScreenPrompt(q)
+    }
+
+    private fun refreshGeminiStatusInCard() {
+        geminiScope.launch {
+            val helper = ensureGeminiHelper()
+            val info = helper.checkStatus()
+            val shortName = GeminiNanoHelper.formatShortModelName(info.modelName)
+            when (info.availability) {
+                GeminiNanoHelper.Availability.AVAILABLE -> {
+                    geminiModelLabel = shortName
+                    geminiTitleView?.text = shortName
+                    geminiInputView?.hint = "Ask $shortName..."
+                    geminiDownloadBtn?.visibility = View.GONE
+                }
+                GeminiNanoHelper.Availability.DOWNLOADABLE -> {
+                    geminiTitleView?.text = shortName
+                    geminiDownloadBtn?.visibility = View.VISIBLE
+                    setGeminiOutputText("An on-device model is ready to download via Android AICore.")
+                }
+                GeminiNanoHelper.Availability.DOWNLOADING -> {
+                    geminiTitleView?.text = shortName
+                    geminiDownloadBtn?.visibility = View.GONE
+                    setGeminiOutputText("Android AICore is downloading the on-device model. Try again in a moment.")
+                }
+                GeminiNanoHelper.Availability.UNAVAILABLE -> {
+                    geminiTitleView?.text = shortName
+                    geminiDownloadBtn?.visibility = View.GONE
+                    setGeminiOutputText("No supported on-device model is available for the selected profile (check Settings → Game Enhancements → Agentic Assistance).")
+                }
+            }
+        }
+    }
+
+    private fun startGeminiDownloadInCard() {
+        geminiDownloadBtn?.isEnabled = false
+        setGeminiOutputText("Starting on-device model download via AICore...")
+        geminiScope.launch {
+            val helper = ensureGeminiHelper()
+            try {
+                helper.downloadModel().collect { upd ->
+                    when (upd) {
+                        is GeminiNanoHelper.DownloadUpdate.Started -> {
+                            setGeminiOutputText("Downloading on-device model via AICore...")
+                        }
+                        is GeminiNanoHelper.DownloadUpdate.Progress -> {
+                            val mb = upd.bytesDownloaded / (1024L * 1024L)
+                            setGeminiOutputText("Downloading on-device model (${mb} MB)...")
+                        }
+                        is GeminiNanoHelper.DownloadUpdate.Completed -> {
+                            geminiDownloadBtn?.visibility = View.GONE
+                            geminiDownloadBtn?.isEnabled = true
+                            refreshGeminiStatusInCard()
+                            setGeminiOutputText("")
+                        }
+                        is GeminiNanoHelper.DownloadUpdate.Failed -> {
+                            geminiDownloadBtn?.isEnabled = true
+                            setGeminiOutputText("Download failed: ${upd.message}")
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                geminiDownloadBtn?.isEnabled = true
+                setGeminiOutputText("Could not download model: ${e.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    private fun runGeminiScreenPrompt(userPrompt: String) {
+        if (!::webView.isInitialized) return
+        geminiJob?.cancel()
+        setGeminiOutputText("Reading screen...")
+
+        captureWebViewSnapshot { bitmap ->
+            extractVisiblePageText { pageText ->
+                geminiJob = geminiScope.launch {
+                    val helper = ensureGeminiHelper()
+                    val status = helper.checkStatus()
+                    if (status.availability != GeminiNanoHelper.Availability.AVAILABLE) {
+                        bitmap?.let { if (!it.isRecycled) it.recycle() }
+                        refreshGeminiStatusInCard()
+                        return@launch
+                    }
+                    geminiModelLabel = GeminiNanoHelper.formatShortModelName(status.modelName)
+                    geminiTitleView?.text = geminiModelLabel
+                    setGeminiOutputText("Thinking...")
+                    val sb = StringBuilder()
+                    try {
+                        helper.streamHint(bitmap, pageText, gameName, userPrompt).collect { chunk ->
+                            sb.append(chunk)
+                            setGeminiOutputText(sb.toString().trim())
+                            geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                        }
+                        if (sb.isEmpty()) {
+                            setGeminiOutputText("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        setGeminiOutputText("Couldn't complete that request: ${e.message ?: "try again"}.")
+                    } finally {
+                        bitmap?.let { if (!it.isRecycled) it.recycle() }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Captures the live WebView via PixelCopy (captures WebGL/canvas cleanly) with the overlay briefly hidden. */
+    private fun captureWebViewSnapshot(onCaptured: (Bitmap?) -> Unit) {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) {
+            onCaptured(null)
+            return
+        }
+        val card = geminiCard
+        val wasVisible = card?.visibility == View.VISIBLE
+        if (wasVisible) card?.visibility = View.INVISIBLE
+        val restoreCard = {
+            if (wasVisible && !isFinishing && !isDestroyed) card?.visibility = View.VISIBLE
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.post {
+                val loc = IntArray(2)
+                webView.getLocationInWindow(loc)
+                val rect = Rect(loc[0], loc[1], loc[0] + w, loc[1] + h)
+                val bmp = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
+                if (bmp == null || rect.width() <= 0 || rect.height() <= 0) {
+                    restoreCard()
+                    onCaptured(null)
+                    return@post
+                }
+                try {
+                    PixelCopy.request(window, rect, bmp, { result ->
+                        restoreCard()
+                        if (result == PixelCopy.SUCCESS) {
+                            onCaptured(bmp)
+                        } else {
+                            bmp.recycle()
+                            onCaptured(fallbackDrawWebView())
+                        }
+                    }, Handler(Looper.getMainLooper()))
+                } catch (_: Throwable) {
+                    restoreCard()
+                    bmp.recycle()
+                    onCaptured(fallbackDrawWebView())
+                }
+            }
+        } else {
+            val bmp = fallbackDrawWebView()
+            restoreCard()
+            onCaptured(bmp)
+        }
+    }
+
+    private fun fallbackDrawWebView(): Bitmap? {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return null
+        return runCatching {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            webView.draw(canvas)
+            bmp
+        }.getOrNull()
+    }
+
+    private fun extractVisiblePageText(onText: (String) -> Unit) {
+        val js = "(function(){try{var t=(document.body&&document.body.innerText)||'';return t.replace(/\\s+/g,' ').trim().slice(0,1800);}catch(e){return '';}})();"
+        runCatching {
+            webView.evaluateJavascript(js) { raw ->
+                val decoded = runCatching {
+                    if (raw.isNullOrBlank() || raw == "null") "" else JSONArray("[$raw]").optString(0, "")
+                }.getOrDefault("")
+                onText(decoded)
+            }
+        }.onFailure { onText("") }
     }
 
     private fun setResultWithLog(openLog: Boolean) {
@@ -2087,7 +2762,8 @@ class GameActivity : ComponentActivity() {
                 o.optString("name").ifBlank { "Daily Game" },
                 url,
                 o.optBoolean("done"),
-                o.optBoolean("loggedResult", false)
+                o.optBoolean("loggedResult", false),
+                o.optBoolean("spoofTomorrow", false)
             )
         }
         if (lineup.none { it.id == gameId }) lineup.clear()
@@ -2102,6 +2778,7 @@ class GameActivity : ComponentActivity() {
                     .put("url", it.url)
                     .put("done", it.done)
                     .put("loggedResult", it.loggedResult)
+                    .put("spoofTomorrow", it.spoofTomorrow)
             )
         }
     }.toString()
@@ -2411,6 +3088,9 @@ class GameActivity : ComponentActivity() {
         gameUrl = target.url
         effectiveGameUrl = gameUrl
         currentGameLoggedResult = target.loggedResult
+        spoofTomorrowActive = GamePrefs.spoofTomorrow(this) && target.spoofTomorrow
+        spoofBadgeView?.visibility = if (spoofTomorrowActive) View.VISIBLE else View.GONE
+        syncDateSpoofRegistration()
         initialHost = gameUrl.toUri().host?.lowercase(Locale.US).orEmpty()
         gameHost = initialHost
         pageHost = gameHost.ifEmpty { null }
@@ -2929,6 +3609,7 @@ class GameActivity : ComponentActivity() {
         const val EXTRA_LINEUP = "lineup"
         const val EXTRA_PLAY_ALL = "play_all"
         const val EXTRA_LOGGED_RESULT = "logged_result"
+        const val EXTRA_SPOOF_TOMORROW = "spoof_tomorrow"
         private const val STATE_PLAY_ALL = "state_play_all"
         private const val STATE_LOGGED_RESULT = "state_logged_result"
         private const val AUTO_NEXT_SECONDS = 4
