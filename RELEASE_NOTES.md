@@ -1,3 +1,19 @@
+# Dailies 1.15.2
+
+Brought **edge-to-edge display** to the in-app **WebView game player** (extending seamlessly behind camera cutouts and the transparent gesture pill while keeping top controls, prompts, and the keyboard clear), added a **frosted translucent top banner** across Light, Dark, and AMOLED themes, and upgraded every scroll, dropdown, search, Settings fold, and swipe animation to feel fluid and 120fps—including fixing stutter on large Settings menus and the dark-mode Settings background flash. It installs over 1.15.1 and keeps everything, every setting included. If you're on 1.15.1, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Edge-to-edge in-app WebView game player.** Migrated `GameActivity` to modern `enableEdgeToEdge(...)` with `LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` (API 30+) / `SHORT_EDGES` (API 28–29) and removed the opaque bottom dead-zone padding when the keyboard is closed, letting games bleed behind the transparent gesture navigation pill while keeping the top bar, floating prompts, banners, popup dialogs, and soft keyboard clear of system bars and cutouts.
+- **Frosted translucent top banner.** Updated `.app-topbar-shell` and `.add-page-topbar` with a GPU-friendly translucent frosted blur (`blur(12px)`) across Light, Dark, and Pure Black (AMOLED) themes while keeping the rest of the Hub layout unchanged.
+- **Fluid 120fps dropdown, search, and Settings fold animations.** Replaced per-frame `grid-template-rows` layout reflows in the Daily Hub result preview dropdown with single-pass GPU FLIP (`translate3d` + `opacity`), animated opening/closing the Daily Hub search box with GPU FLIP and `requestAnimationFrame`-deferred input focus, kept folded Settings section bodies warm (`height: 0; visibility: hidden; contain: strict`) to eliminate stutter on large menus like **Display** and **Account Syncing**, and fixed the dark-mode Settings background flash by painting `html` with `--md-surface` and promoting the radial glow layer (`body::before`) to its own persistent GPU layer.
+- **Smoother app page, Calendar, Weekly Recap & Score History swiping.** Coalesced `touchmove` updates to `requestAnimationFrame` across all swipe surfaces, migrated tab page settling (`Pager.settle`) to zero-reflow Web Animations API (eliminating 5 forced `getComputedStyle` flushes on finger lift), cached container widths and history page counts so gestures never force layout or re-paginate mid-drag, switched to recent-window flick velocity, and added gentle rubber-band resistance at swipe boundaries.
+
+## Requirements
+- Android 7.0 or newer.
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.14.3
 
 Added mistake-based and hint-based score tracking for **Connections** (`0–3` mistakes = Completed, `4` mistakes = Failed) and **Strands** (`💡` hints used, fewer is better), a theme-colored **"All done!"** header badge when every game is completed for the day, instant first-tap response during tab transitions, and full **Light**, **Dark**, and **Pure Black (AMOLED)** theme support across **Continue with Apple**, **Continue with work or school**, and the NYT Sign-In back button. It installs over 1.14.2 and keeps everything, every setting included. If you're on 1.14.2, you can install it from **Settings → About → Check now**.

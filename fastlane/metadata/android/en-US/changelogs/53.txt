@@ -1,0 +1,4 @@
+• Edge-to-edge display in the in-app WebView game player, drawing behind cutouts and the gesture bar while keeping controls clear.
+• Frosted translucent top banner across Light, Dark, and AMOLED themes.
+• Fluid 120fps scroll, dropdown, search, Settings fold, and swipe animations across Daily Hub, Calendar, Weekly Recap, Score History, and tabs.
+• Fixed stutter when opening large Settings menus and eliminated the dark-mode Settings background flash.
