@@ -1,0 +1,3 @@
+- Auto-disable +1 Day on known server-clock games (Krillion, NYT Games, Nintendoku) + per-game +1 Day toggle in Edit Game.
+- Fix Smart Timer Pause freezing animations (Krillion sinking, Farflung map) by keeping rAF, performance.now(), and setTimeout real-time while pausing Date and setInterval clocks.
+- Fix auto result detection & copying with Smart Timer Pause and edge-to-edge mode (register share-hook first with unhooked timers + detect off-screen/covered Share buttons).
