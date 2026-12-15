@@ -43,28 +43,14 @@ object GeminiApiClient {
             modelId = "gemini-4-hydrogen",
             label = "Gemini 4 Hydrogen (API)",
             shortName = "Hydrogen",
-            subtitle = "Fast Gemini 4 multimodal model (free & paid API tiers)"
+            subtitle = "Fast Gemini 4 multimodal model (free tier)"
         ),
         ApiModelSpec(
             profileId = "api:gemini-3.5-flash-lite",
             modelId = "gemini-3.5-flash-lite",
             label = "Gemini 3.5 Flash-Lite (API)",
             shortName = "Flash-Lite",
-            subtitle = "Ultra-fast, lightweight API model (free & paid tiers)"
-        ),
-        ApiModelSpec(
-            profileId = "api:gemini-4-neon",
-            modelId = "gemini-4-neon",
-            label = "Gemini 4 Neon (API)",
-            shortName = "Neon",
-            subtitle = "Deeper reasoning & analysis (paid API tier)"
-        ),
-        ApiModelSpec(
-            profileId = "api:gemini-4-carbon",
-            modelId = "gemini-4-carbon",
-            label = "Gemini 4 Carbon (API)",
-            shortName = "Carbon",
-            subtitle = "Strongest frontier reasoning model (paid API tier)"
+            subtitle = "Ultra-fast, lightweight API model (free tier)"
         )
     )
 
@@ -149,6 +135,20 @@ object GeminiApiClient {
         }
         parts.put(JSONObject().apply { put("text", prompt) })
 
+        val isGemini4 = spec.modelId.startsWith("gemini-4-")
+        val genConfig = JSONObject().apply {
+            put("maxOutputTokens", 4096)
+            if (isGemini4) {
+                // Gemini 4 models default to HIGH thinking and count thinking tokens against
+                // maxOutputTokens; LOW thinking + default temperature gives fast ~1-2s answers
+                // without burning the output budget or looping in internal reasoning.
+                put("thinkingConfig", JSONObject().apply {
+                    put("thinkingLevel", "LOW")
+                })
+            } else {
+                put("temperature", 0.4)
+            }
+        }
         val body = JSONObject().apply {
             put("contents", JSONArray().apply {
                 put(JSONObject().apply {
@@ -156,10 +156,7 @@ object GeminiApiClient {
                     put("parts", parts)
                 })
             })
-            put("generationConfig", JSONObject().apply {
-                put("temperature", 0.4)
-                put("maxOutputTokens", 512)
-            })
+            put("generationConfig", genConfig)
         }
 
         var conn: HttpURLConnection? = null
@@ -169,7 +166,7 @@ object GeminiApiClient {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 15_000
-                readTimeout = 45_000
+                readTimeout = 60_000
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream")
                 setRequestProperty("x-goog-api-key", key)
