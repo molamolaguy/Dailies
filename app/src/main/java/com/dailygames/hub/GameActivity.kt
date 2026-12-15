@@ -86,6 +86,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Locale
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -617,7 +618,12 @@ class GameActivity : ComponentActivity() {
     private var lastBottomInsetPx = 0
     private var lastLeftInsetPx = 0
     private var lastRightInsetPx = 0
-    private val geminiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var geminiScopeRef: CoroutineScope? = null
+    private fun geminiScope(): CoroutineScope = geminiScopeRef ?: CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
+            runCatching { CrashLog.append(applicationContext, CrashLog.describe(t)) }
+        }
+    ).also { geminiScopeRef = it }
     private var geminiHelper: GeminiNanoHelper? = null
     private var geminiJob: Job? = null
     private var geminiCard: View? = null
@@ -2116,7 +2122,8 @@ class GameActivity : ComponentActivity() {
         geminiSparkles.forEach { it.stop() }
         geminiSparkles.clear()
         geminiJob?.cancel()
-        geminiScope.cancel()
+        geminiScopeRef?.cancel()
+        geminiScopeRef = null
         geminiHelper?.close()
         geminiHelper = null
         if (activeFilter.get() === this) activeFilter = WeakReference(null)
@@ -2527,7 +2534,7 @@ class GameActivity : ComponentActivity() {
     }
 
     private fun refreshGeminiStatusInCard() {
-        geminiScope.launch {
+        geminiScope().launch {
             val helper = ensureGeminiHelper()
             val info = helper.checkStatus()
             val shortName = GeminiNanoHelper.formatShortModelName(info.modelName)
@@ -2560,7 +2567,7 @@ class GameActivity : ComponentActivity() {
     private fun startGeminiDownloadInCard() {
         geminiDownloadBtn?.isEnabled = false
         setGeminiOutputText("Starting on-device model download via AICore...")
-        geminiScope.launch {
+        geminiScope().launch {
             val helper = ensureGeminiHelper()
             try {
                 helper.downloadModel().collect { upd ->
@@ -2598,7 +2605,7 @@ class GameActivity : ComponentActivity() {
 
         captureWebViewSnapshot { bitmap ->
             extractVisiblePageText { pageText ->
-                geminiJob = geminiScope.launch {
+                geminiJob = geminiScope().launch {
                     val helper = ensureGeminiHelper()
                     val status = helper.checkStatus()
                     if (status.availability != GeminiNanoHelper.Availability.AVAILABLE) {

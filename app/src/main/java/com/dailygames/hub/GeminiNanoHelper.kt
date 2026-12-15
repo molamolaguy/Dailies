@@ -102,7 +102,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
     @RequiresApi(Build.VERSION_CODES.O)
     private suspend fun checkStatusFor(pid: String): StatusInfo {
         val useCached = (pid == profileId)
-        val m = if (useCached) model() else runCatching { createClientFor(pid) }.getOrNull()
+        val m = runCatching { if (useCached) model() else createClientFor(pid) }.getOrNull()
             ?: return StatusInfo(Availability.UNAVAILABLE, "", pid)
         return try {
             val status = m.checkStatus()
@@ -197,13 +197,20 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun downloadModelApi26(): Flow<DownloadUpdate> {
-        return model().download().map { st ->
-            when (st) {
-                is DownloadStatus.DownloadStarted -> DownloadUpdate.Started
-                is DownloadStatus.DownloadProgress -> DownloadUpdate.Progress(st.totalBytesDownloaded)
-                is DownloadStatus.DownloadCompleted -> DownloadUpdate.Completed
-                is DownloadStatus.DownloadFailed -> DownloadUpdate.Failed(st.e.message ?: "Download failed")
+        val m = runCatching { model() }.getOrElse { e ->
+            return flow { emit(DownloadUpdate.Failed(e.message ?: "On-device AI unavailable")) }
+        }
+        return runCatching {
+            m.download().map { st ->
+                when (st) {
+                    is DownloadStatus.DownloadStarted -> DownloadUpdate.Started
+                    is DownloadStatus.DownloadProgress -> DownloadUpdate.Progress(st.totalBytesDownloaded)
+                    is DownloadStatus.DownloadCompleted -> DownloadUpdate.Completed
+                    is DownloadStatus.DownloadFailed -> DownloadUpdate.Failed(st.e.message ?: "Download failed")
+                }
             }
+        }.getOrElse { e ->
+            flow { emit(DownloadUpdate.Failed(e.message ?: "Download failed")) }
         }
     }
 
