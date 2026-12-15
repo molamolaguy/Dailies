@@ -91,8 +91,6 @@
           if (tc && typeof tc === 'object') {
             if (typeof tc.topPx === 'number' && tc.topPx > 0) root.style.setProperty('--safe-top', tc.topPx + 'px');
             if (typeof tc.bottomPx === 'number' && tc.bottomPx >= 0) root.style.setProperty('--safe-bottom', tc.bottomPx + 'px');
-            if (typeof tc.leftPx === 'number' && tc.leftPx >= 0) root.style.setProperty('--safe-left', tc.leftPx + 'px');
-            if (typeof tc.rightPx === 'number' && tc.rightPx >= 0) root.style.setProperty('--safe-right', tc.rightPx + 'px');
             if (tc.palette && typeof tc.palette === 'object') cachedPalette = tc.palette;
           }
         }
@@ -108,12 +106,6 @@
             if (typeof env.bottomPx === 'number' && env.bottomPx >= 0) {
               root.style.setProperty('--safe-bottom', env.bottomPx + 'px');
             }
-            if (typeof env.leftPx === 'number' && env.leftPx >= 0) {
-              root.style.setProperty('--safe-left', env.leftPx + 'px');
-            }
-            if (typeof env.rightPx === 'number' && env.rightPx >= 0) {
-              root.style.setProperty('--safe-right', env.rightPx + 'px');
-            }
             if (env.palette && typeof env.palette === 'object' && Object.keys(env.palette).length > 0) {
               cachedPalette = env.palette;
             }
@@ -122,8 +114,6 @@
               localStorage.setItem('dailydeck_launch_theme_cache_v1', JSON.stringify({
                 topPx: env.topPx,
                 bottomPx: env.bottomPx,
-                leftPx: env.leftPx || 0,
-                rightPx: env.rightPx || 0,
                 palette: cachedPalette
               }));
             } catch (e) {}
@@ -146,11 +136,9 @@
 
       // Defined here (not in the main script) so native inset updates apply even while the rest of the
       // page is still parsing or images are still downloading.
-      window.applySafeAreaInsets = function (topPx, bottomPx, imeOpen, leftPx, rightPx) {
+      window.applySafeAreaInsets = function (topPx, bottomPx, imeOpen) {
         if (typeof topPx === 'number' && topPx >= 0) root.style.setProperty('--safe-top', topPx + 'px');
         if (typeof bottomPx === 'number' && bottomPx >= 0) root.style.setProperty('--safe-bottom', bottomPx + 'px');
-        if (typeof leftPx === 'number' && leftPx >= 0) root.style.setProperty('--safe-left', leftPx + 'px');
-        if (typeof rightPx === 'number' && rightPx >= 0) root.style.setProperty('--safe-right', rightPx + 'px');
         const bottomNav = document.getElementById('bottomNavWrapper');
         if (bottomNav) bottomNav.classList.toggle('hidden', Boolean(imeOpen));
       };
@@ -2241,12 +2229,9 @@
       if (!palette || typeof palette !== 'object') return;
       deviceWallpaperPalette = palette;
       try {
-        const cs = getComputedStyle(document.documentElement);
         localStorage.setItem('dailydeck_launch_theme_cache_v1', JSON.stringify({
-          topPx: parseInt(cs.getPropertyValue('--safe-top'), 10) || 0,
-          bottomPx: parseInt(cs.getPropertyValue('--safe-bottom'), 10) || 0,
-          leftPx: parseInt(cs.getPropertyValue('--safe-left'), 10) || 0,
-          rightPx: parseInt(cs.getPropertyValue('--safe-right'), 10) || 0,
+          topPx: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'), 10) || 0,
+          bottomPx: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'), 10) || 0,
           palette: palette
         }));
       } catch (e) {}
@@ -3408,13 +3393,77 @@
       if (!card) { renderGamesGrid(); return; }
       const wrap = card.querySelector('.gc-result-wrap');
       const panel = card.querySelector('.gc-result-panel');
-      if (wrap) wrap.classList.toggle('is-open', willOpen);
-      if (panel) {
-        panel.classList.toggle('is-open', willOpen);
-        panel.setAttribute('aria-hidden', String(!willOpen));
+      const applyState = () => {
+        if (wrap) wrap.classList.toggle('is-open', willOpen);
+        if (panel) {
+          panel.classList.toggle('is-open', willOpen);
+          panel.setAttribute('aria-hidden', String(!willOpen));
+        }
+        card.querySelectorAll('[data-action="toggle-card-result"]').forEach((btn) => {
+          btn.setAttribute('aria-expanded', String(willOpen));
+        });
+      };
+      if (REDUCED_MOTION || typeof card.animate !== 'function') {
+        applyState();
+        return;
       }
-      card.querySelectorAll('[data-action="toggle-card-result"]').forEach((btn) => {
-        btn.setAttribute('aria-expanded', String(willOpen));
+      // Collect visible siblings after `card` in its container, plus any siblings after #gamesGrid.
+      const movers = [];
+      for (let n = card.nextElementSibling; n; n = n.nextElementSibling) movers.push(n);
+      const container = card.parentElement;
+      if (container && container.parentElement && container.id === 'gamesGrid') {
+        for (let n = container.nextElementSibling; n; n = n.nextElementSibling) movers.push(n);
+      }
+      const vh = window.innerHeight;
+      // Read phase 1 (before DOM change)
+      const cardBeforeH = card.offsetHeight;
+      const beforeTops = movers.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
+      // Write phase (single layout mutation)
+      applyState();
+      // Read phase 2 (single layout pass)
+      const cardAfterH = card.offsetHeight;
+      const deltas = movers.map((n, i) => {
+        const prev = beforeTops[i];
+        if (prev === null || !n.animate || n.offsetParent === null) return 0;
+        const next = n.getBoundingClientRect().top;
+        if (Math.min(prev, next) > vh) return 0;
+        return prev - next;
+      });
+      // Animate phase (100% GPU compositor, zero reflows)
+      const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+      const dur = 230;
+      if (willOpen && cardAfterH > cardBeforeH) {
+        const clipped = Math.max(0, cardAfterH - cardBeforeH);
+        card.getAnimations().forEach((a) => a.cancel());
+        card.animate(
+          [{ clipPath: `inset(0 0 ${clipped}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
+          { duration: dur, easing: ease }
+        );
+      }
+      if (willOpen && panel && typeof panel.animate === 'function') {
+        panel.getAnimations().forEach((a) => a.cancel());
+        panel.animate(
+          [{ opacity: 0, transform: 'translate3d(0,-6px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+          { duration: dur, easing: ease }
+        );
+      } else if (!willOpen) {
+        const toggleBtn = card.querySelector('.gc-result-toggle');
+        if (toggleBtn && typeof toggleBtn.animate === 'function') {
+          toggleBtn.getAnimations().forEach((a) => a.cancel());
+          toggleBtn.animate(
+            [{ opacity: 0.35, transform: 'translate3d(0,4px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+            { duration: 190, easing: ease }
+          );
+        }
+      }
+      movers.forEach((n, i) => {
+        const dy = deltas[i];
+        if (!dy) return;
+        n.getAnimations().forEach((a) => a.cancel());
+        n.animate(
+          [{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }],
+          { duration: dur, easing: ease }
+        );
       });
     }
 
@@ -4604,7 +4653,7 @@
         el.getAnimations().forEach((a) => a.cancel());
         el.animate(
           [{ opacity: 0, transform: 'translate3d(0,-6px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
-          { duration: 170, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
         );
       });
     }
@@ -4618,9 +4667,20 @@
         if (head) head.setAttribute('aria-expanded', String(open));
       };
       if (animate && !REDUCED_MOTION) {
-        // Two-phase FLIP without interleaved reads/writes, plus single .fold-body animation.
+        // Two-phase FLIP without interleaved reads/writes, plus smooth card clip-path & .fold-body reveal.
+        const beforeH = card.offsetHeight;
         glideSiblingsAfter(card, change);
-        if (open) animateFoldBody(card);
+        if (open) {
+          const afterH = card.offsetHeight;
+          if (afterH > beforeH && typeof card.animate === 'function') {
+            card.getAnimations().forEach((a) => a.cancel());
+            card.animate(
+              [{ clipPath: `inset(0 0 ${afterH - beforeH}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
+              { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            );
+          }
+          animateFoldBody(card);
+        }
       } else {
         change();
       }
@@ -4651,7 +4711,7 @@
         const dy = deltas[i];
         if (!dy) return;
         n.getAnimations().forEach((a) => a.cancel());
-        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       });
     }
     function initFolds() {
@@ -4748,7 +4808,10 @@
       }
 
       // Single Read Phase 1 (before any DOM mutations).
+      const hdr = document.getElementById('appHeader');
+      const hdrBottom = hdr ? hdr.getBoundingClientRect().bottom : 56;
       const cardBeforeTop = card.getBoundingClientRect().top;
+      const cardBeforeH = card.offsetHeight;
       const scrollY0 = window.scrollY;
       const siblingBeforeTops = after.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
 
@@ -4787,7 +4850,18 @@
       }
 
       // Single Animation Phase (compositor-only, zero layout reads).
-      if (!wasOpen) animateFoldBody(card);
+      const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+      const dur = 230;
+      if (!wasOpen) {
+        if (cardHeight > cardBeforeH && typeof card.animate === 'function') {
+          card.getAnimations().forEach((a) => a.cancel());
+          card.animate(
+            [{ clipPath: `inset(0 0 ${cardHeight - cardBeforeH}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
+            { duration: dur, easing: ease }
+          );
+        }
+        animateFoldBody(card);
+      }
       after.forEach((n, i) => {
         const prevTop = siblingBeforeTops[i];
         const nextTop = siblingAfterTops[i];
@@ -4797,23 +4871,21 @@
         const dy = prevTop - visualNextTop;
         if (!dy) return;
         n.getAnimations().forEach((a) => a.cancel());
-        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: dur, easing: ease });
       });
 
-      // Defer gentle scroll-into-view until after the 180ms FLIP animation finishes.
+      // Defer gentle scroll-into-view until after the FLIP animation finishes.
       if (!keepScroll) {
         const finalCardTop = cardAfterTop - actualScroll;
         const dockTop = vh - 96;
         if (finalCardTop + Math.min(cardHeight, 260) > dockTop || finalCardTop > vh * 0.55) {
-          const hdr = document.getElementById('appHeader');
-          const hdrBottom = hdr ? hdr.getBoundingClientRect().bottom : 56;
-          const targetTop = Math.max(0, window.scrollY + finalCardTop - hdrBottom - 10);
+          const targetTop = Math.max(0, scrollY0 + actualScroll + finalCardTop - hdrBottom - 10);
           settingsScrollTimer = setTimeout(() => {
             settingsScrollTimer = 0;
             if (settingsSection === name && activeTab === 'settings') {
               window.scrollTo({ top: targetTop, behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
             }
-          }, 185);
+          }, dur + 10);
         }
       }
       setTimeout(syncBackInterceptState, 0);
@@ -5087,13 +5159,33 @@
       const btn = document.getElementById('btnHubSearch');
       const input = document.getElementById('hubSearchInput');
       if (!row || !btn || !input) return;
-      row.classList.toggle('hidden', !open);
-      btn.setAttribute('aria-pressed', String(open));
-      if (open) {
-        input.focus();
+      const wasOpen = !row.classList.contains('hidden');
+      const sticky = row.closest('.hub-sticky');
+      const applyToggle = () => {
+        row.classList.toggle('hidden', !open);
+        btn.setAttribute('aria-pressed', String(open));
+        if (!open) {
+          input.value = '';
+          if (hubSearch) { hubSearch = ''; renderGamesGrid(); }
+        }
+      };
+      if (wasOpen !== open && sticky && !REDUCED_MOTION && typeof row.animate === 'function') {
+        glideSiblingsAfter(sticky, applyToggle);
+        if (open) {
+          row.getAnimations().forEach((a) => a.cancel());
+          row.animate(
+            [
+              { opacity: 0, transform: 'translate3d(0,-10px,0) scale(0.985)' },
+              { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }
+            ],
+            { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          );
+        }
       } else {
-        input.value = '';
-        if (hubSearch) { hubSearch = ''; renderGamesGrid(); }
+        applyToggle();
+      }
+      if (open) {
+        requestAnimationFrame(() => { try { input.focus(); } catch (e) {} });
       }
       syncBackInterceptState();
     }
@@ -7296,6 +7388,7 @@
      * and filtering redraw only the list (they used to redraw the whole page, calendar and recap included,
      * which held up the slide-in of the next page).
      */
+    let historyTotalPages = 1;
     function renderHistoryList() {
       const tbody = document.getElementById('historyTableBody');
       renderHistoryFilterOptions();
@@ -7303,6 +7396,7 @@
       const total = shown.length;
       const pages = HubUiHelpers.paginateHistoryByDay(shown, HISTORY_PAGE_SIZE);
       const pageCount = pages.length;
+      historyTotalPages = pageCount;
       historyPage = Math.min(Math.max(0, historyPage), pageCount - 1);
       const curPage = pages[historyPage] || { rows: [], start: 0 };
       const pageRows = curPage.rows;
@@ -8756,28 +8850,51 @@
         const n = this.neighbour;
         const w = this.width();
         const target = go && n ? -n.dir * w : 0;
-        // The drag's animations hand over to the glide exactly where the finger left the pages.
-        this.stopDrag(dx);
-        // The page moved at a fifth of the finger's speed while it stretched at the first or last page.
         const { ms, ease, start } = this.settleCurve(dx, target, n ? (v || 0) : (v || 0) * 0.2, w);
+        const useWaapi = Boolean(cur && typeof cur.animate === 'function' && (!n || typeof n.el.animate === 'function'));
+        // With WAAPI we start the glide directly from `start` -> `target` with zero forced style flushes.
+        if (useWaapi) {
+          this.stopDrag();
+        } else {
+          this.stopDrag(dx);
+        }
         tabAnimating = true;
         this._settlingEl = (go && n) ? n.el : null;
         if (go && n) this.activateIncomingHitTest(cur, n);
-        // 1.8.9: the glide starts where the page would be a frame after the finger lifts (it used to wait a
-        // frame in place) and at the finger's speed (it used to set off at up to 3.6x that, or from a stop).
-        if (start !== dx) {
-          if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${start}px,0,0)`; }
-          if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${start + n.dir * w}px,0,0)`; }
-          if (cur) getComputedStyle(cur).transform; // the glide starts from here
-          if (n) getComputedStyle(n.el).transform;
+
+        const settleAnims = [];
+        let watchAnim = null;
+        const watchEl = (go && n) ? n.el : cur;
+        if (useWaapi) {
+          const opts = { duration: ms, easing: ease, fill: 'forwards' };
+          if (cur) {
+            const a = cur.animate([{ transform: `translate3d(${start}px,0,0)` }, { transform: `translate3d(${target}px,0,0)` }], opts);
+            settleAnims.push(a);
+            if (watchEl === cur) watchAnim = a;
+          }
+          if (n) {
+            const a = n.el.animate(
+              [{ transform: `translate3d(${start + n.dir * w}px,0,0)` }, { transform: `translate3d(${target + n.dir * w}px,0,0)` }],
+              opts
+            );
+            settleAnims.push(a);
+            if (watchEl === n.el) watchAnim = a;
+          }
+        } else {
+          if (start !== dx) {
+            if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${start}px,0,0)`; }
+            if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${start + n.dir * w}px,0,0)`; }
+            if (cur) getComputedStyle(cur).transform;
+            if (n) getComputedStyle(n.el).transform;
+          }
+          const tr = `transform ${ms}ms ${ease}`;
+          if (cur) { cur.style.transition = tr; cur.style.transform = `translate3d(${target}px,0,0)`; }
+          if (n) { n.el.style.transition = tr; n.el.style.transform = `translate3d(${target + n.dir * w}px,0,0)`; }
         }
-        const tr = `transform ${ms}ms ${ease}`;
-        if (cur) { cur.style.transition = tr; cur.style.transform = `translate3d(${target}px,0,0)`; }
-        if (n) { n.el.style.transition = tr; n.el.style.transform = `translate3d(${target + n.dir * w}px,0,0)`; }
         // The highlight glides to the tab the page lands on, with the same timing.
         if (n) NavIndicator.set(activeTab, n.tab, go ? 1 : 0, ms, ease); else NavIndicator.set(activeTab, activeTab, 0, ms, ease);
+
         let finished = false;
-        const watchEl = (go && n) ? n.el : cur;
         let timerId = 0;
         const finish = () => {
           if (finished) return;
@@ -8791,6 +8908,7 @@
           if (this._settlingEl === (n && n.el)) this._settlingEl = null;
           if (timerId) { clearTimeout(timerId); timerId = 0; }
           if (watchEl) watchEl.removeEventListener('transitionend', onTrEnd);
+          settleAnims.forEach((a) => { try { a.cancel(); } catch (e) {} });
           if (cur) { cur.style.transition = ''; cur.style.transform = ''; cur.style.pointerEvents = ''; }
           if (n && n.el) n.el.classList.remove('tab-settling');
           if (go && n) {
@@ -8807,8 +8925,12 @@
           if (!ev || (ev.target === watchEl && ev.propertyName === 'transform')) finish();
         };
         this._activeFinish = finish;
-        if (watchEl) watchEl.addEventListener('transitionend', onTrEnd);
-        timerId = setTimeout(finish, ms + 30);
+        if (watchAnim && watchAnim.finished) {
+          watchAnim.finished.then(finish, finish);
+        } else if (watchEl) {
+          watchEl.addEventListener('transitionend', onTrEnd);
+        }
+        timerId = setTimeout(finish, ms + 40);
       }
     };
 
@@ -10538,7 +10660,7 @@
 
       // Score History pages: ‹ › buttons, and a sideways swipe that the list follows (like the calendar).
       const goHistoryPage = (delta, fromSwipe) => {
-        const pageCount = HubUiHelpers.paginateHistoryByDay(filteredHistoryLogs(), HISTORY_PAGE_SIZE).length;
+        const pageCount = Math.max(1, historyTotalPages || HubUiHelpers.paginateHistoryByDay(filteredHistoryLogs(), HISTORY_PAGE_SIZE).length);
         const next = Math.min(Math.max(0, historyPage + delta), pageCount - 1);
         if (next === historyPage) return false;
         historyPage = next;
@@ -10546,15 +10668,19 @@
         statsRenderedKey = statsRenderKey();
         if (REDUCED_MOTION) return true;
         const from = delta > 0 ? 1 : -1;
-        const ease = 'cubic-bezier(0.2, 0, 0, 1)';
+        const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
         const list = document.getElementById('historyTableBody');
         if (list && typeof list.animate === 'function') {
-          list.animate([{ transform: `translate3d(${from * (fromSwipe ? 40 : 28)}%,0,0)`, opacity: fromSwipe ? 0.4 : 0 }, { transform: 'none', opacity: 1 }],
-            { duration: 300, easing: ease });
+          list.getAnimations().forEach((a) => a.cancel());
+          list.animate(
+            [{ transform: `translate3d(${from * (fromSwipe ? 28 : 22)}%,0,0)`, opacity: fromSwipe ? 0.35 : 0.15 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+            { duration: 240, easing: ease }
+          );
         }
         const label = document.querySelector('#historyPager .page-label');
         if (label && typeof label.animate === 'function') {
-          label.animate([{ transform: `translate3d(${from * 24}px,0,0)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: ease });
+          label.getAnimations().forEach((a) => a.cancel());
+          label.animate([{ transform: `translate3d(${from * 16}px,0,0)`, opacity: 0.25 }, { transform: 'translate3d(0,0,0)', opacity: 1 }], { duration: 220, easing: ease });
         }
         return true;
       };
@@ -10562,9 +10688,22 @@
       document.getElementById('btnHistoryNext').addEventListener('click', () => goHistoryPage(1));
       const historyBlock = document.getElementById('historyBlock');
       let hs = null;
+      let histRaf = 0;
       const histList = () => document.getElementById('historyTableBody');
+      const flushHistFrame = () => {
+        histRaf = 0;
+        if (!hs || !hs.locked || REDUCED_MOTION) return;
+        const l = hs.el || histList();
+        if (!l) return;
+        l.style.transition = 'none';
+        l.style.transform = `translate3d(${hs.dx}px,0,0)`;
+        l.style.opacity = String(1 - Math.min(0.55, Math.abs(hs.dx) / hs.w));
+      };
       historyBlock.addEventListener('touchstart', (e) => {
-        hs = e.touches && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, t: performance.now() } : null;
+        if (histRaf) { cancelAnimationFrame(histRaf); histRaf = 0; }
+        hs = e.touches && e.touches.length === 1
+          ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, w: historyBlock.offsetWidth || 320, el: histList(), samples: [] }
+          : null;
       }, { passive: true });
       historyBlock.addEventListener('touchmove', (e) => {
         if (!hs || !e.touches || e.touches.length !== 1) return;
@@ -10574,44 +10713,53 @@
           if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { hs = null; return; }
           if (Math.abs(dx) < 10) return;
           hs.locked = true;
-          // Counted once per swipe, not on every move.
-          hs.pages = HubUiHelpers.paginateHistoryByDay(filteredHistoryLogs(), HISTORY_PAGE_SIZE).length;
+          hs.x += dx > 0 ? 10 : -10;
+          hs.pages = Math.max(1, historyTotalPages);
+          if (hs.el && typeof hs.el.getAnimations === 'function') hs.el.getAnimations().forEach((a) => a.cancel());
         }
-        // Stop cleanly at the first and last page (no rubber-band stretch).
-        const pageCount = hs.pages;
-        const blocked = (dx < 0 && historyPage >= pageCount - 1) || (dx > 0 && historyPage <= 0);
-        hs.dx = blocked ? 0 : dx;
-        if (hs.dx === 0 && !hs.moved) return;
+        const raw = e.touches[0].clientX - hs.x;
+        const blocked = (raw < 0 && historyPage >= hs.pages - 1) || (raw > 0 && historyPage <= 0);
+        // Subtle rubber-band feedback at page bounds instead of hard freezing.
+        hs.dx = blocked ? Math.max(-22, Math.min(22, raw * 0.16)) : raw;
+        hs.blocked = blocked;
         if (hs.dx !== 0) hs.moved = true;
-        const l = histList();
-        if (l && !REDUCED_MOTION) {
-          l.style.transition = 'none';
-          l.style.transform = `translate3d(${hs.dx}px,0,0)`;
-          l.style.opacity = String(1 - Math.min(0.6, Math.abs(hs.dx) / (historyBlock.offsetWidth || 320)));
-        }
+        const now = performance.now();
+        hs.samples.push({ t: now, x: raw });
+        while (hs.samples.length > 2 && now - hs.samples[0].t > 90) hs.samples.shift();
+        if (!REDUCED_MOTION && !histRaf) histRaf = requestAnimationFrame(flushHistFrame);
       }, { passive: true });
       const histEnd = (e) => {
+        if (histRaf) { cancelAnimationFrame(histRaf); histRaf = 0; }
         const c = hs;
         hs = null;
         if (!c || !c.locked) return;
-        const l = histList();
+        const l = c.el || histList();
         if (c.dx === 0 && !c.moved) {
           if (l) { l.style.transition = ''; l.style.transform = ''; l.style.opacity = ''; }
           return;
         }
-        const w = historyBlock.offsetWidth || 320;
-        const fast = Math.abs(c.dx) / Math.max(1, performance.now() - c.t) > 0.5;
-        // A cancelled touch (the system took it) only snaps back.
+        const first = c.samples[0];
+        const last = c.samples[c.samples.length - 1];
+        const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
         const cancelled = Boolean(e && e.type === 'touchcancel');
-        if (!cancelled && (Math.abs(c.dx) > w * 0.2 || (fast && Math.abs(c.dx) > 30))) {
+        const canTurn = !cancelled && !c.blocked && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24));
+        if (canTurn) {
           if (l) { l.style.transition = ''; l.style.transform = ''; l.style.opacity = ''; }
           if (goHistoryPage(c.dx < 0 ? 1 : -1, true)) { haptic('tick'); return; }
         }
         if (l) {
-          l.style.transition = 'transform 240ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms';
+          const fromX = c.dx;
+          const fromOp = l.style.opacity || '1';
+          l.style.transition = '';
           l.style.transform = '';
           l.style.opacity = '';
-          setTimeout(() => { l.style.transition = ''; }, 260);
+          if (!REDUCED_MOTION && typeof l.animate === 'function' && fromX !== 0) {
+            l.getAnimations().forEach((a) => a.cancel());
+            l.animate(
+              [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+              { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            );
+          }
         }
       };
       historyBlock.addEventListener('touchend', histEnd, { passive: true });
@@ -10679,7 +10827,16 @@
       // Horizontal swipe left/right to switch tabs (Daily Hub <-> Streaks & Log <-> Settings).
       // The current page and its real neighbour follow the finger, then glide or spring back.
       let swipe = null;
+      let swipeRaf = 0;
+      const flushPageSwipe = () => {
+        swipeRaf = 0;
+        if (!swipe || !swipe.locked || REDUCED_MOTION) return;
+        if (swipe.blocked) Pager.detach();
+        else Pager.attach(TAB_ORDER[swipe.nextIdx], swipe.raw < 0 ? 1 : -1);
+        Pager.follow(swipe.dx);
+      };
       document.addEventListener('touchstart', (e) => {
+        if (swipeRaf) { cancelAnimationFrame(swipeRaf); swipeRaf = 0; }
         swipe = null;
         if (Pager._skipPrimeOnce) {
           Pager._skipPrimeOnce = false;
@@ -10688,7 +10845,7 @@
         if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
         const el = e.target;
         if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .overflow-x-auto, #historyBlock, #calendarSwipeArea, .recap-swipe, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer')) return;
-        swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false };
+        swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, raw: 0, nextIdx: -1, blocked: false, locked: false, samples: [] };
         Pager.prime();
       }, { passive: true });
 
@@ -10707,22 +10864,31 @@
         const idx = TAB_ORDER.indexOf(activeTab);
         const nextIdx = raw < 0 ? idx + 1 : idx - 1;
         const blocked = nextIdx < 0 || nextIdx >= TAB_ORDER.length;
+        swipe.raw = raw;
+        swipe.nextIdx = nextIdx;
+        swipe.blocked = blocked;
         swipe.dx = blocked ? 0 : raw; // stop cleanly at the first and last tab (no stretch)
         const now = performance.now();
-        swipe.samples = (swipe.samples || []).filter((p) => now - p.t < 100);
         swipe.samples.push({ t: now, x: raw });
+        while (swipe.samples.length > 2 && now - swipe.samples[0].t > 100) swipe.samples.shift();
         if (REDUCED_MOTION) return;
-        if (blocked) Pager.detach();
-        else Pager.attach(TAB_ORDER[nextIdx], raw < 0 ? 1 : -1);
-        Pager.follow(swipe.dx);
+        if (!swipeRaf) swipeRaf = requestAnimationFrame(flushPageSwipe);
       }, { passive: true });
 
       const endSwipe = (e, cancelled) => {
+        if (swipeRaf) {
+          cancelAnimationFrame(swipeRaf);
+          swipeRaf = 0;
+          if (swipe && swipe.locked && !REDUCED_MOTION) {
+            if (swipe.blocked) Pager.detach();
+            else Pager.attach(TAB_ORDER[swipe.nextIdx], swipe.raw < 0 ? 1 : -1);
+          }
+        }
         const sw = swipe;
         swipe = null;
         if (!sw || !sw.locked) { Pager.unprime(); return; }
         if (Date.now() - cardDragEndedAt < 400) cancelled = true; // that touch reordered a card
-        const w = window.innerWidth || 400;
+        const w = Pager.width() || window.innerWidth || 400;
         const samples = sw.samples || [];
         const first = samples[0];
         const last = samples[samples.length - 1];
@@ -10732,7 +10898,7 @@
         // A flick back against the drag direction cancels it.
         const flickBack = Math.abs(velocity) > 0.3 && Math.sign(velocity) !== Math.sign(sw.dx);
         const go = !cancelled && !flickBack && next >= 0 && next < TAB_ORDER.length &&
-          (Math.abs(sw.dx) > w * 0.35 || (Math.abs(velocity) > 0.35 && Math.abs(sw.dx) > 24));
+          (Math.abs(sw.dx) > w * 0.32 || (Math.abs(velocity) > 0.32 && Math.abs(sw.dx) > 22));
         if (REDUCED_MOTION) {
           if (go) switchNavigation(TAB_ORDER[next], { settled: true });
           return;
@@ -11314,9 +11480,22 @@
       const calArea = document.getElementById('calendarSwipeArea');
       if (calArea) {
         let cs = null;
+        let calRaf = 0;
         const calGrid = () => document.getElementById('calendarDaysGrid');
+        const flushCalFrame = () => {
+          calRaf = 0;
+          if (!cs || !cs.locked || REDUCED_MOTION) return;
+          const g = cs.el || calGrid();
+          if (!g) return;
+          g.style.transition = 'none';
+          g.style.transform = `translate3d(${cs.dx}px,0,0)`;
+          g.style.opacity = String(1 - Math.min(0.55, Math.abs(cs.dx) / cs.w));
+        };
         calArea.addEventListener('touchstart', (e) => {
-          cs = e.touches && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, t: performance.now() } : null;
+          if (calRaf) { cancelAnimationFrame(calRaf); calRaf = 0; }
+          cs = e.touches && e.touches.length === 1
+            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, w: calArea.offsetWidth || 320, el: calGrid(), samples: [] }
+            : null;
         }, { passive: true });
         calArea.addEventListener('touchmove', (e) => {
           if (!cs || !e.touches || e.touches.length !== 1) return;
@@ -11326,30 +11505,42 @@
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { cs = null; return; }
             if (Math.abs(dx) < 10) return;
             cs.locked = true;
+            cs.x += dx > 0 ? 10 : -10;
+            if (cs.el && typeof cs.el.getAnimations === 'function') cs.el.getAnimations().forEach((a) => a.cancel());
           }
-          cs.dx = dx;
-          const g = calGrid();
-          if (g && !REDUCED_MOTION) {
-            g.style.transition = 'none';
-            g.style.transform = `translate3d(${dx}px,0,0)`;
-            g.style.opacity = String(1 - Math.min(0.6, Math.abs(dx) / (calArea.offsetWidth || 320)));
-          }
+          const raw = e.touches[0].clientX - cs.x;
+          cs.dx = raw;
+          const now = performance.now();
+          cs.samples.push({ t: now, x: raw });
+          while (cs.samples.length > 2 && now - cs.samples[0].t > 90) cs.samples.shift();
+          if (!REDUCED_MOTION && !calRaf) calRaf = requestAnimationFrame(flushCalFrame);
         }, { passive: true });
-        const calEnd = () => {
+        const calEnd = (e) => {
+          if (calRaf) { cancelAnimationFrame(calRaf); calRaf = 0; }
           const c = cs;
           cs = null;
           if (!c || !c.locked) return;
-          const g = calGrid();
-          const w = calArea.offsetWidth || 320;
-          const fast = Math.abs(c.dx) / Math.max(1, performance.now() - c.t) > 0.5;
-          if (Math.abs(c.dx) > w * 0.2 || (fast && Math.abs(c.dx) > 30)) {
+          const g = c.el || calGrid();
+          const first = c.samples[0];
+          const last = c.samples[c.samples.length - 1];
+          const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+          const cancelled = Boolean(e && e.type === 'touchcancel');
+          if (!cancelled && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24))) {
             haptic('tick');
             shiftCalendarMonth(c.dx < 0 ? 1 : -1, c.dx);
           } else if (g) {
-            g.style.transition = 'transform 220ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms';
+            const fromX = c.dx;
+            const fromOp = g.style.opacity || '1';
+            g.style.transition = '';
             g.style.transform = '';
             g.style.opacity = '';
-            setTimeout(() => { g.style.transition = ''; }, 240);
+            if (!REDUCED_MOTION && typeof g.animate === 'function' && fromX !== 0) {
+              g.getAnimations().forEach((a) => a.cancel());
+              g.animate(
+                [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+                { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              );
+            }
           }
         };
         calArea.addEventListener('touchend', calEnd, { passive: true });
@@ -11358,15 +11549,28 @@
 
       // Recap (1.8.3): swipe the three big boxes left or right, like the calendar, for the next or the
       // previous week / month. A month moves the calendar too (the month recap follows it); a week
-      // stops cleanly at this week (no stretch). The card is redrawn on every change, so listen on the card.
+      // gives subtle rubber-band resistance at this week.
       const recapCardEl = document.getElementById('recapCard');
       if (recapCardEl) {
         let rs = null;
+        let recapRaf = 0;
         const swipeEl = () => recapCardEl.querySelector('.recap-swipe');
         const canGo = (dir) => recapPeriod === 'month' || dir < 0 || recapWeekOffset < 0;
+        const flushRecapFrame = () => {
+          recapRaf = 0;
+          if (!rs || !rs.locked || REDUCED_MOTION) return;
+          const b = rs.el || swipeEl();
+          if (!b) return;
+          b.style.transition = 'none';
+          b.style.transform = `translate3d(${rs.dx}px,0,0)`;
+          b.style.opacity = String(1 - Math.min(0.55, Math.abs(rs.dx) / rs.w));
+        };
         recapCardEl.addEventListener('touchstart', (e) => {
+          if (recapRaf) { cancelAnimationFrame(recapRaf); recapRaf = 0; }
           const onBoxes = e.target && e.target.closest && e.target.closest('.recap-swipe');
-          rs = onBoxes && e.touches && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, t: performance.now() } : null;
+          rs = onBoxes && e.touches && e.touches.length === 1
+            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, blocked: false, w: recapCardEl.offsetWidth || 320, el: swipeEl(), samples: [] }
+            : null;
         }, { passive: true });
         recapCardEl.addEventListener('touchmove', (e) => {
           if (!rs || !e.touches || e.touches.length !== 1) return;
@@ -11376,43 +11580,60 @@
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { rs = null; return; }
             if (Math.abs(dx) < 10) return;
             rs.locked = true;
+            rs.x += dx > 0 ? 10 : -10;
+            if (rs.el && typeof rs.el.getAnimations === 'function') rs.el.getAnimations().forEach((a) => a.cancel());
           }
-          const dir = dx < 0 ? 1 : -1;
-          rs.dx = canGo(dir) ? dx : 0;
-          if (rs.dx === 0 && !rs.moved) return;
+          const raw = e.touches[0].clientX - rs.x;
+          const dir = raw < 0 ? 1 : -1;
+          const blocked = !canGo(dir);
+          rs.blocked = blocked;
+          rs.dx = blocked ? Math.max(-22, Math.min(22, raw * 0.16)) : raw;
           if (rs.dx !== 0) rs.moved = true;
-          const b = swipeEl();
-          if (b && !REDUCED_MOTION) {
-            b.style.transition = 'none';
-            b.style.transform = `translate3d(${rs.dx}px,0,0)`;
-            b.style.opacity = String(1 - Math.min(0.6, Math.abs(rs.dx) / (recapCardEl.offsetWidth || 320)));
-          }
+          const now = performance.now();
+          rs.samples.push({ t: now, x: raw });
+          while (rs.samples.length > 2 && now - rs.samples[0].t > 90) rs.samples.shift();
+          if (!REDUCED_MOTION && !recapRaf) recapRaf = requestAnimationFrame(flushRecapFrame);
         }, { passive: true });
-        const recapEnd = () => {
+        const recapEnd = (e) => {
+          if (recapRaf) { cancelAnimationFrame(recapRaf); recapRaf = 0; }
           const c = rs;
           rs = null;
           if (!c || !c.locked) return;
-          const b = swipeEl();
+          const b = c.el || swipeEl();
           if (c.dx === 0 && !c.moved) {
             if (b) { b.style.transition = ''; b.style.transform = ''; b.style.opacity = ''; }
             return;
           }
-          const w = recapCardEl.offsetWidth || 320;
           const dir = c.dx < 0 ? 1 : -1;
-          const fast = Math.abs(c.dx) / Math.max(1, performance.now() - c.t) > 0.5;
-          if (canGo(dir) && (Math.abs(c.dx) > w * 0.2 || (fast && Math.abs(c.dx) > 30))) {
+          const first = c.samples[0];
+          const last = c.samples[c.samples.length - 1];
+          const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+          const cancelled = Boolean(e && e.type === 'touchcancel');
+          if (!cancelled && !c.blocked && canGo(dir) && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24))) {
             haptic('tick');
             if (recapPeriod === 'month') shiftCalendarMonth(dir, c.dx);
             else { recapWeekOffset = Math.min(0, recapWeekOffset + dir); renderRecap(); }
             const nb = swipeEl();
             if (nb && !REDUCED_MOTION && typeof nb.animate === 'function') {
-              nb.animate([{ transform: `translate3d(${dir * 40}%,0,0)`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+              nb.getAnimations().forEach((a) => a.cancel());
+              nb.animate(
+                [{ transform: `translate3d(${dir * 28}%,0,0)`, opacity: 0.25 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+                { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              );
             }
           } else if (b) {
-            b.style.transition = 'transform 240ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms';
+            const fromX = c.dx;
+            const fromOp = b.style.opacity || '1';
+            b.style.transition = '';
             b.style.transform = '';
             b.style.opacity = '';
-            setTimeout(() => { b.style.transition = ''; }, 260);
+            if (!REDUCED_MOTION && typeof b.animate === 'function' && fromX !== 0) {
+              b.getAnimations().forEach((a) => a.cancel());
+              b.animate(
+                [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+                { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              );
+            }
           }
         };
         recapCardEl.addEventListener('touchend', recapEnd, { passive: true });
