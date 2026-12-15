@@ -2739,7 +2739,8 @@ html[data-theme="light"] .recheck-from, html[data-theme="light"] .recheck-field 
 .hist-streak, .hist-time { display: inline-flex; align-items: center; gap: 2px; line-height: 1; }
 .hist-fire { display: inline-block; font-size: 10.5px; line-height: 1; transform: translateY(-0.5px); }
 /* Recap (1.8.7): the boxes swiped sideways stay inside the recap card instead of sliding off it. */
-#recapCard { overflow: clip; }
+#recapCard { position: relative; overflow: clip; }
+.recap-ghost { position: absolute; pointer-events: none; z-index: 2; will-change: transform, opacity; }
 .hist-side > .hist-status { order: 2; }
 html.theme-switch *, html.theme-switch *::before, html.theme-switch *::after { transition: none !important; }
 /* Gold and ruby buttons (1.8.7): an even rim all round. A bright line along the top and a dark one along
