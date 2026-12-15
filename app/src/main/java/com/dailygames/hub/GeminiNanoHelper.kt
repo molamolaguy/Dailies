@@ -14,6 +14,7 @@ import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -105,7 +106,15 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         val m = runCatching { if (useCached) model() else createClientFor(pid) }.getOrNull()
             ?: return StatusInfo(Availability.UNAVAILABLE, "", pid)
         return try {
-            val status = m.checkStatus()
+            val status = try {
+                m.checkStatus()
+            } catch (_: NullPointerException) {
+                delay(250)
+                m.checkStatus()
+            } catch (_: IllegalStateException) {
+                delay(250)
+                m.checkStatus()
+            }
             val availability = when (status) {
                 FeatureStatus.AVAILABLE -> Availability.AVAILABLE
                 FeatureStatus.DOWNLOADABLE -> Availability.DOWNLOADABLE
@@ -136,6 +145,8 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private suspend fun discoverOnDeviceModelsApi26(): List<ModelOption> {
+        // Probe default Auto client first so AICore warms up cleanly before optional profile probes.
+        val defaultAuto = checkStatusFor(PROFILE_AUTO)
         val probes = listOf(
             Triple(PROFILE_STABLE_FULL, "Full (Stable)", "Highest quality on-device model"),
             Triple(PROFILE_STABLE_FAST, "Fast (Stable)", "Lower-latency on-device variant"),
@@ -143,7 +154,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             Triple(PROFILE_PREVIEW_FAST, "Fast (Preview)", "Compact preview on-device build")
         )
         val found = ArrayList<ModelOption>()
-        var bestAuto: StatusInfo? = null
+        var bestAuto: StatusInfo? = if (defaultAuto.availability != Availability.UNAVAILABLE) defaultAuto else null
         val seenKeys = HashSet<String>()
 
         for ((id, tierLabel, desc) in probes) {
@@ -169,7 +180,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             }
         }
 
-        val autoStatus = bestAuto ?: checkStatusFor(PROFILE_AUTO)
+        val autoStatus = bestAuto ?: defaultAuto
         val autoSubtitle = when (autoStatus.availability) {
             Availability.AVAILABLE -> "Automatically uses ${autoStatus.modelName.ifEmpty { "best on-device model" }}"
             Availability.DOWNLOADABLE -> "Ready to download via Android AICore"

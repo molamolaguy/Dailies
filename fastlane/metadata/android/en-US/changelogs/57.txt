@@ -1,0 +1,2 @@
+• Fixed on-device AI model detection in release builds by keeping ML Kit ComponentRegistrar no-arg constructors under R8 full mode (so MlKitContext registers SharedPrefManager properly for Gemini Nano / AICore and screenshot OCR).
+• Upgraded kotlinx-coroutines-android to 1.11.0 and added a brief retry for AICore first-contact binding.
