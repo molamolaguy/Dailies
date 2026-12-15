@@ -60,6 +60,7 @@ html {
   -webkit-text-size-adjust: 100%;
   tab-size: 4;
   font-family: 'Google Sans Flex', 'Google Sans', 'Google Sans Text', Roboto, system-ui, sans-serif;
+  background-color: var(--md-surface);
   overscroll-behavior: none;
   overscroll-behavior-x: none;
   overscroll-behavior-y: none;
@@ -67,6 +68,8 @@ html {
 
 body {
   margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
   line-height: inherit;
   font-optical-sizing: auto;
   font-family: 'Google Sans Flex', 'Google Sans', 'Google Sans Text', Roboto, system-ui, sans-serif;
@@ -82,9 +85,12 @@ body {
 
 /* The background glow (1.8.7) is a fixed layer the size of the screen. It was drawn on the page itself and
    sized to it, so each tab (a different length) drew it a different size: it changed brightness, a flash,
-   the moment a new tab landed. */
+   the moment a new tab landed. Promoting it to its own GPU layer prevents re-compositing flashes when
+   switching to Settings or folding sections in dark mode. */
 body::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  transform: translateZ(0);
+  will-change: transform;
   /* The same size as it was on the hub. */
   background-image: radial-gradient(circle 1760px at 15% 0%, var(--md-glow), transparent 45%),
                     radial-gradient(circle 1780px at 85% 170px, rgba(255, 183, 134, 0.07), transparent 40%);
@@ -3518,5 +3524,29 @@ html[data-theme="light"] .add-page-topbar {
 #historyBlock,
 .recap-swipe {
   contain: layout style;
+}
+/* Keep large Settings fold bodies laid-out/warm instead of destroying their box tree with display:none,
+   so opening sections with many sub-menus (Display, Gameplay, Account Syncing) never stutters. */
+#viewSettings > .fold:not(.fold-open) > .fold-body {
+  display: block !important;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  contain: strict;
+}
+#viewSettings > .fold.fold-open > .fold-body {
+  height: auto;
+  overflow: visible;
+  visibility: visible;
+  pointer-events: auto;
+  contain: layout style;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  #viewSettings > .fold.fold-open > .fold-body { will-change: auto; }
 }
 

@@ -3416,12 +3416,10 @@
       }
       const vh = window.innerHeight;
       // Read phase 1 (before DOM change)
-      const cardBeforeH = card.offsetHeight;
       const beforeTops = movers.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
       // Write phase (single layout mutation)
       applyState();
       // Read phase 2 (single layout pass)
-      const cardAfterH = card.offsetHeight;
       const deltas = movers.map((n, i) => {
         const prev = beforeTops[i];
         if (prev === null || !n.animate || n.offsetParent === null) return 0;
@@ -3429,17 +3427,9 @@
         if (Math.min(prev, next) > vh) return 0;
         return prev - next;
       });
-      // Animate phase (100% GPU compositor, zero reflows)
+      // Animate phase (100% GPU compositor: transform + opacity only, zero software clip-path rasterization)
       const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
-      const dur = 230;
-      if (willOpen && cardAfterH > cardBeforeH) {
-        const clipped = Math.max(0, cardAfterH - cardBeforeH);
-        card.getAnimations().forEach((a) => a.cancel());
-        card.animate(
-          [{ clipPath: `inset(0 0 ${clipped}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
-          { duration: dur, easing: ease }
-        );
-      }
+      const dur = 220;
       if (willOpen && panel && typeof panel.animate === 'function') {
         panel.getAnimations().forEach((a) => a.cancel());
         panel.animate(
@@ -4667,20 +4657,9 @@
         if (head) head.setAttribute('aria-expanded', String(open));
       };
       if (animate && !REDUCED_MOTION) {
-        // Two-phase FLIP without interleaved reads/writes, plus smooth card clip-path & .fold-body reveal.
-        const beforeH = card.offsetHeight;
+        // Two-phase FLIP without interleaved reads/writes, plus compositor-only .fold-body reveal.
         glideSiblingsAfter(card, change);
-        if (open) {
-          const afterH = card.offsetHeight;
-          if (afterH > beforeH && typeof card.animate === 'function') {
-            card.getAnimations().forEach((a) => a.cancel());
-            card.animate(
-              [{ clipPath: `inset(0 0 ${afterH - beforeH}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
-              { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
-            );
-          }
-          animateFoldBody(card);
-        }
+        if (open) animateFoldBody(card);
       } else {
         change();
       }
@@ -4811,7 +4790,6 @@
       const hdr = document.getElementById('appHeader');
       const hdrBottom = hdr ? hdr.getBoundingClientRect().bottom : 56;
       const cardBeforeTop = card.getBoundingClientRect().top;
-      const cardBeforeH = card.offsetHeight;
       const scrollY0 = window.scrollY;
       const siblingBeforeTops = after.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
 
@@ -4849,19 +4827,10 @@
         }
       }
 
-      // Single Animation Phase (compositor-only, zero layout reads).
+      // Single Animation Phase (100% GPU compositor: transform + opacity only, zero software clip-path rasterization).
       const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
-      const dur = 230;
-      if (!wasOpen) {
-        if (cardHeight > cardBeforeH && typeof card.animate === 'function') {
-          card.getAnimations().forEach((a) => a.cancel());
-          card.animate(
-            [{ clipPath: `inset(0 0 ${cardHeight - cardBeforeH}px 0 round 16px)` }, { clipPath: 'inset(0 0 0px 0 round 16px)' }],
-            { duration: dur, easing: ease }
-          );
-        }
-        animateFoldBody(card);
-      }
+      const dur = 220;
+      if (!wasOpen) animateFoldBody(card);
       after.forEach((n, i) => {
         const prevTop = siblingBeforeTops[i];
         const nextTop = siblingAfterTops[i];
