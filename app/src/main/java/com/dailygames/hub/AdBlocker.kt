@@ -122,6 +122,7 @@ object GamePrefs {
     private const val KEY_COLLAPSIBLE_BAR = "collapsible_game_bar"
     private const val KEY_GEMINI_HELPER = "gemini_nano_helper"
     private const val KEY_AGENTIC_MODEL = "agentic_model_profile"
+    private const val KEY_AGENTIC_API_KEY = "agentic_gemini_api_key"
     private const val ZOOM_PREFIX = "zoom_"
 
     /** Press a finished game's own Share button quietly to read its result (share-hook.js). */
@@ -158,6 +159,19 @@ object GamePrefs {
     fun setAgenticModel(ctx: Context, profileId: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putString(KEY_AGENTIC_MODEL, GeminiNanoHelper.normalizeProfileId(profileId))
+        }
+    }
+
+    /** Local-only Google AI Studio API key (BYOK) — stored only in app-private SharedPreferences. */
+    fun agenticApiKey(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_AGENTIC_API_KEY, "")?.trim().orEmpty()
+
+    fun hasAgenticApiKey(ctx: Context): Boolean = agenticApiKey(ctx).isNotEmpty()
+
+    fun setAgenticApiKey(ctx: Context, key: String) {
+        val clean = key.trim()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            if (clean.isEmpty()) remove(KEY_AGENTIC_API_KEY) else putString(KEY_AGENTIC_API_KEY, clean)
         }
     }
 

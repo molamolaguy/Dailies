@@ -1,3 +1,18 @@
+# Dailies 1.16.3
+
+Adds **Gemini API (BYOK)** support—letting you use **Gemini 4 Hydrogen**, **3.5 Flash-Lite**, **4 Neon**, or **4 Carbon** right inside the draggable Neural Expressive popup with your own Google AI Studio API key—plus fixes on-device Nano **error code 4** on photo-heavy games like Farflung and fixes Nano refusing to give direct answers. It installs over 1.16.2 and keeps all your games, scores, and settings. If you're on 1.16.2, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Gemini API (Cloud · BYOK) in Agentic Assistance.** Added a lightweight, zero-dependency streaming SSE client (`GeminiApiClient`) supporting **Gemini 4 Hydrogen** (`gemini-4-hydrogen`), **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`), **Gemini 4 Neon** (`gemini-4-neon`), and **Gemini 4 Carbon** (`gemini-4-carbon`). Paste a free Google AI Studio API key in **Settings → Game Enhancements → Agentic Assistance** (stored locally on your device only, never exported in backups) with one-tap **Save**, **Test**, and **Clear** controls.
+- **Automatic 4-step fallback ladder for on-device AICore error code 4.** When Android AICore rejects a request (`REQUEST_PROCESSING_ERROR`, `INVALID_INPUT_IMAGE`, `REQUEST_TOO_LARGE`, `NOT_SUPPORTED`, or `RESPONSE_GENERATION_ERROR`) before streaming begins, `GeminiNanoHelper` now automatically retries across: (1) `768px` screenshot + page text, (2) compact `512px` screenshot without scraped DOM text, (3) text-only with visible page text, and (4) minimal text-only with just the game name and your question.
+- **Direct answers when asked & plain-English errors.** Updated `GeminiNanoHelper.buildPrompt` so Gemini Nano gives direct answers/guesses whenever you ask (only withholding the answer if you specifically ask for a hint or clue) and replaced raw numeric error codes with clear messages.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.2
 
 Fixes on-device AI model detection (**Agentic Assistance** / Gemini Nano via Android AICore) on Pixel and other AICore-capable phones in release builds. It installs over 1.16.1 and keeps all your games, scores, and settings. If you're on 1.16.1, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

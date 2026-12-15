@@ -1,0 +1,2 @@
+• Added Gemini API (BYOK) in Agentic Assistance: pick Gemini 4 Hydrogen, 3.5 Flash-Lite, 4 Neon, or 4 Carbon with your own Google AI Studio API key (saved locally only, with Save/Test/Clear).
+• Fixed on-device Nano error code 4 on photo games like Farflung with an automatic 4-step fallback ladder, fixed Nano refusing direct answers, and replaced raw error codes with plain-English messages.
