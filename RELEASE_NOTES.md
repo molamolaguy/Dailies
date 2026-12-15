@@ -1,3 +1,17 @@
+# Dailies 1.16.4
+
+Fixes **Gemini 4 Hydrogen** getting stuck on `"Thinking..."` in Agentic Assistance and restricts Gemini API models strictly to free-tier models (**Gemini 4 Hydrogen** and **Gemini 3.5 Flash-Lite**). It installs over 1.16.3 and keeps all your games, scores, API key, and settings. If you're on 1.16.3, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Fixed Gemini 4 Hydrogen `Thinking...` hang.** Gemini 4 Hydrogen defaults to `thinkingLevel = HIGH` and counts internal thinking tokens against `maxOutputTokens` (plus low `temperature` can cause thinking loops). Updated `GeminiApiClient` to pass `thinkingConfig: { thinkingLevel: "LOW" }`, omit custom `temperature` on Gemini 4, and raise `maxOutputTokens` from `512` to `4096` so answers stream back in ~1–2 seconds.
+- **Free-tier API models only (removed Neon & Carbon).** Removed `Gemini 4 Neon` and `Gemini 4 Carbon` from both the Settings selector and `GeminiApiClient` allowlist so the app can only ever access free-tier API models (`gemini-4-hydrogen` and `gemini-3.5-flash-lite`).
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.3
 
 Adds **Gemini API (BYOK)** support—letting you use **Gemini 4 Hydrogen**, **3.5 Flash-Lite**, **4 Neon**, or **4 Carbon** right inside the draggable Neural Expressive popup with your own Google AI Studio API key—plus fixes on-device Nano **error code 4** on photo-heavy games like Farflung and fixes Nano refusing to give direct answers. It installs over 1.16.2 and keeps all your games, scores, and settings. If you're on 1.16.2, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
