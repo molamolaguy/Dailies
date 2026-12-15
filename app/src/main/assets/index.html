@@ -91,8 +91,6 @@
           if (tc && typeof tc === 'object') {
             if (typeof tc.topPx === 'number' && tc.topPx > 0) root.style.setProperty('--safe-top', tc.topPx + 'px');
             if (typeof tc.bottomPx === 'number' && tc.bottomPx >= 0) root.style.setProperty('--safe-bottom', tc.bottomPx + 'px');
-            if (typeof tc.leftPx === 'number' && tc.leftPx >= 0) root.style.setProperty('--safe-left', tc.leftPx + 'px');
-            if (typeof tc.rightPx === 'number' && tc.rightPx >= 0) root.style.setProperty('--safe-right', tc.rightPx + 'px');
             if (tc.palette && typeof tc.palette === 'object') cachedPalette = tc.palette;
           }
         }
@@ -108,12 +106,6 @@
             if (typeof env.bottomPx === 'number' && env.bottomPx >= 0) {
               root.style.setProperty('--safe-bottom', env.bottomPx + 'px');
             }
-            if (typeof env.leftPx === 'number' && env.leftPx >= 0) {
-              root.style.setProperty('--safe-left', env.leftPx + 'px');
-            }
-            if (typeof env.rightPx === 'number' && env.rightPx >= 0) {
-              root.style.setProperty('--safe-right', env.rightPx + 'px');
-            }
             if (env.palette && typeof env.palette === 'object' && Object.keys(env.palette).length > 0) {
               cachedPalette = env.palette;
             }
@@ -122,8 +114,6 @@
               localStorage.setItem('dailydeck_launch_theme_cache_v1', JSON.stringify({
                 topPx: env.topPx,
                 bottomPx: env.bottomPx,
-                leftPx: env.leftPx || 0,
-                rightPx: env.rightPx || 0,
                 palette: cachedPalette
               }));
             } catch (e) {}
@@ -146,11 +136,9 @@
 
       // Defined here (not in the main script) so native inset updates apply even while the rest of the
       // page is still parsing or images are still downloading.
-      window.applySafeAreaInsets = function (topPx, bottomPx, imeOpen, leftPx, rightPx) {
+      window.applySafeAreaInsets = function (topPx, bottomPx, imeOpen) {
         if (typeof topPx === 'number' && topPx >= 0) root.style.setProperty('--safe-top', topPx + 'px');
         if (typeof bottomPx === 'number' && bottomPx >= 0) root.style.setProperty('--safe-bottom', bottomPx + 'px');
-        if (typeof leftPx === 'number' && leftPx >= 0) root.style.setProperty('--safe-left', leftPx + 'px');
-        if (typeof rightPx === 'number' && rightPx >= 0) root.style.setProperty('--safe-right', rightPx + 'px');
         const bottomNav = document.getElementById('bottomNavWrapper');
         if (bottomNav) bottomNav.classList.toggle('hidden', Boolean(imeOpen));
       };
@@ -2241,12 +2229,9 @@
       if (!palette || typeof palette !== 'object') return;
       deviceWallpaperPalette = palette;
       try {
-        const cs = getComputedStyle(document.documentElement);
         localStorage.setItem('dailydeck_launch_theme_cache_v1', JSON.stringify({
-          topPx: parseInt(cs.getPropertyValue('--safe-top'), 10) || 0,
-          bottomPx: parseInt(cs.getPropertyValue('--safe-bottom'), 10) || 0,
-          leftPx: parseInt(cs.getPropertyValue('--safe-left'), 10) || 0,
-          rightPx: parseInt(cs.getPropertyValue('--safe-right'), 10) || 0,
+          topPx: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-top'), 10) || 0,
+          bottomPx: parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'), 10) || 0,
           palette: palette
         }));
       } catch (e) {}
