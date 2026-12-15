@@ -1,0 +1,2 @@
+• Fixed Gemini 4 Hydrogen getting stuck on "Thinking..." by setting thinkingLevel=LOW, omitting low temperature, and raising maxOutputTokens to 4096 so answers stream back in ~1–2s.
+• Removed paid-only Gemini 4 Neon and Carbon from both the Settings selector and API allowlist so the app only allows free-tier API models (Hydrogen and 3.5 Flash-Lite).
