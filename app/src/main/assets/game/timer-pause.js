@@ -1,25 +1,21 @@
 // Dailies: Smart Timer Pause (document-start hook).
 // In-game timers only advance while the user is actively typing or touching/drawing on the screen,
 // freezing ~500ms after input stops. Composes cleanly with date-spoof.js (runs after it).
-// Covers Date.now(), new Date(), performance.now(), requestAnimationFrame timestamps,
-// setInterval (>= 50ms), and setTimeout (>= 250ms) so countdowns like Krillion's 25s timer
-// pause cleanly without ever blocking typing, button clicks, or React UI transitions.
+// Hooks Date.now(), new Date(), and setInterval (>= 100ms) so puzzle countdowns and stopwatches
+// (like Krillion's 25s timer) pause cleanly while keeping performance.now(), requestAnimationFrame,
+// and setTimeout real-time so animations (sinking effects, map pans, UI transitions) never freeze.
 (function () {
   if (window.__dailiesTimerPause) return;
   window.__dailiesTimerPause = true;
 
   var IDLE_DELAY_MS = 500;
   var INITIAL_GRACE_MS = 750;
-  var MIN_PAUSABLE_TIMEOUT_MS = 250;
-  var MIN_PAUSABLE_INTERVAL_MS = 50;
+  var MIN_PAUSABLE_INTERVAL_MS = 100;
 
   var realSetTimeout = window.setTimeout.bind(window);
   var realClearTimeout = window.clearTimeout.bind(window);
   var realSetInterval = window.setInterval.bind(window);
   var realClearInterval = window.clearInterval.bind(window);
-  var realRaf = typeof window.requestAnimationFrame === 'function'
-    ? window.requestAnimationFrame.bind(window)
-    : null;
   var realPerf = window.performance;
   var realPerfNow = realPerf && typeof realPerf.now === 'function'
     ? realPerf.now.bind(realPerf)
@@ -37,17 +33,13 @@
   var activePointers = 0;
   var idleTimerId = null;
 
-  // Virtual timer entries: id -> { fn, args, delay, remaining, repeat, handle, scheduledAtReal, cancelled }
+  // Virtual interval entries: id -> { fn, args, delay, remaining, handle, scheduledAtReal, cancelled }
   var timers = new Map();
   var nextVirtualId = 900000000;
 
   function currentPausedMs() {
     if (isActive) return totalPausedMs;
     return totalPausedMs + Math.max(0, realPerfNow() - pausedAtReal);
-  }
-
-  function virtualPerfNow() {
-    return Math.max(0, realPerfNow() - currentPausedMs());
   }
 
   function virtualDateNow() {
@@ -66,12 +58,8 @@
         entry.remaining = 0;
         return;
       }
-      if (entry.repeat) {
-        entry.remaining = entry.delay;
-        scheduleEntry(id, entry);
-      } else {
-        timers.delete(id);
-      }
+      entry.remaining = entry.delay;
+      scheduleEntry(id, entry);
       try {
         if (typeof entry.fn === 'function') {
           entry.fn.apply(window, entry.args);
@@ -183,17 +171,6 @@
     }, false);
   } catch (_) {}
 
-  // Hook performance.now()
-  try {
-    if (realPerf) {
-      Object.defineProperty(realPerf, 'now', {
-        configurable: true,
-        writable: true,
-        value: function now() { return virtualPerfNow(); }
-      });
-    }
-  } catch (_) {}
-
   // Hook Date.now() and Date constructor (preserving prototype, static methods, and instanceof Date)
   try {
     function VirtualDate() {
@@ -218,19 +195,7 @@
     window.Date = VirtualDate;
   } catch (_) {}
 
-  // Hook requestAnimationFrame to deliver virtual timestamps while keeping rendering at 120fps.
-  if (realRaf) {
-    try {
-      window.requestAnimationFrame = function (cb) {
-        if (typeof cb !== 'function') return realRaf(cb);
-        return realRaf(function () {
-          return cb(virtualPerfNow());
-        });
-      };
-    } catch (_) {}
-  }
-
-  // Hook setInterval / clearInterval
+  // Hook setInterval / clearInterval (pauses puzzle clock intervals >= MIN_PAUSABLE_INTERVAL_MS when idle)
   window.setInterval = function (fn, delay) {
     var ms = Number(delay) || 0;
     var args = Array.prototype.slice.call(arguments, 2);
@@ -243,7 +208,6 @@
       args: args,
       delay: ms,
       remaining: ms,
-      repeat: true,
       handle: null,
       scheduledAtReal: 0,
       cancelled: false
@@ -264,42 +228,8 @@
     realClearInterval(id);
   };
 
-  // Hook setTimeout / clearTimeout (only timers >= MIN_PAUSABLE_TIMEOUT_MS pause when idle)
-  window.setTimeout = function (fn, delay) {
-    var ms = Number(delay) || 0;
-    var args = Array.prototype.slice.call(arguments, 2);
-    if (ms < MIN_PAUSABLE_TIMEOUT_MS) {
-      return realSetTimeout.apply(window, arguments);
-    }
-    var id = ++nextVirtualId;
-    var entry = {
-      fn: fn,
-      args: args,
-      delay: ms,
-      remaining: ms,
-      repeat: false,
-      handle: null,
-      scheduledAtReal: 0,
-      cancelled: false
-    };
-    timers.set(id, entry);
-    if (isActive) scheduleEntry(id, entry);
-    return id;
-  };
-
-  window.clearTimeout = function (id) {
-    var entry = timers.get(id);
-    if (entry) {
-      entry.cancelled = true;
-      if (entry.handle !== null) realClearTimeout(entry.handle);
-      timers.delete(id);
-      return;
-    }
-    realClearTimeout(id);
-  };
-
   // Diagnostic hook for unit/Playwright testing.
   window.__dailiesTimerPauseState = function () {
-    return { active: isActive, pausedMs: currentPausedMs(), virtualNow: virtualPerfNow() };
+    return { active: isActive, pausedMs: currentPausedMs(), virtualNow: virtualDateNow() };
   };
 })();

@@ -1066,6 +1066,14 @@
             <input id="inputNotifyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
           </label>
 
+          <div id="editSpoofWrap" class="hidden pt-1">
+            <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
+              <span class="text-xs text-slate-200">Allow +1 Day (Play Tomorrow's Puzzle) for this game</span>
+              <input id="inputSpoofEligible" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
+            </label>
+            <p id="inputSpoofEligibleNote" class="mt-1 text-[11px] text-amber-300/90 hidden"></p>
+          </div>
+
           <div class="modal-footer flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
             <button id="btnRemoveFromEdit" type="button" class="hidden px-3.5 py-2 rounded-full text-rose-300 text-xs font-semibold border border-rose-500/30">Remove</button>
             <button id="btnArchiveFromEdit" type="button" class="hidden mr-auto px-3.5 py-2 rounded-full text-slate-300 text-xs font-semibold border border-slate-700">Archive</button>
@@ -1657,7 +1665,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.4';
+    const APP_VERSION = '1.16.5';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -3595,15 +3603,53 @@
     }
 
     /**
+     * True when [g] is a known server-clock game whose puzzles cannot be advanced via device date spoofing
+     * (checked against KnownGames catalogue `noDateSpoof: true` plus hostname/path fallbacks for custom URLs).
+     */
+    function isKnownNoDateSpoof(g) {
+      if (!g) return false;
+      const urls = [g.url].concat(Array.isArray(g.altUrls) ? g.altUrls : []).filter(Boolean);
+      for (const rawUrl of urls) {
+        try {
+          if (typeof KnownGames !== 'undefined' && KnownGames && typeof KnownGames.find === 'function') {
+            const entry = KnownGames.find(rawUrl);
+            if (entry && entry.noDateSpoof) return true;
+          }
+          const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+          const host = u.hostname.toLowerCase().replace(/^www\./, '');
+          const path = (u.pathname || '').toLowerCase();
+          if (host === 'nytimes.com' || host.endsWith('.nytimes.com')) return true;
+          if (host === 'krillion.io' || host.endsWith('.krillion.io')) return true;
+          if (host === 'pokekrillion.com' || host.endsWith('.pokekrillion.com')) return true;
+          if (host === 'noillirk.com' || host.endsWith('.noillirk.com')) return true;
+          if (host === 'playdaily.org' && path.includes('/noillirk')) return true;
+          if (host === 'nintendoku.com' || host.endsWith('.nintendoku.com')) return true;
+          if (host === 'n-puzzle.com' && path.includes('/nintendoku')) return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    /** True when [g] is eligible for +1 Day spoofing (respecting manual per-game override). */
+    function isSpoofEligibleForGame(g) {
+      if (!g) return false;
+      if (g.spoofOverride === 'allow') return true;
+      if (g.spoofOverride === 'block') return false;
+      if (g.spoofUnsupported) return false;
+      if (isKnownNoDateSpoof(g)) return false;
+      return true;
+    }
+
+    /**
      * True when Play Tomorrow's Puzzle (+1 Day) is unlocked for [g]:
      * - setting is ON,
-     * - the game hasn't been detected as server-locked (spoofUnsupported),
+     * - the game is eligible (not known/detected server-locked and not manually disabled),
      * - it isn't launched in the external NYT app (where Dailies can't inject date-spoof.js),
      * - AND today's real puzzle is already Completed or Failed.
      */
     function isTomorrowUnlockedForGame(g) {
       if (!g || !state.settings || !state.settings.spoofTomorrow) return false;
-      if (g.spoofUnsupported) return false;
+      if (!isSpoofEligibleForGame(g)) return false;
       if (isNytSyncedGame(g) && typeof nytSyncUiState !== 'undefined' && nytSyncUiState.openInApp && !state.settings.spoofNytInDailies) return false;
       const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
       if (g.status === 'completed' || g.status === 'failed') return true;
@@ -3623,16 +3669,43 @@
     function looksLikeDuplicateTodayPuzzle(g, capturedText) {
       if (!g || !capturedText) return false;
       const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
+      const tomorrowKey = tomorrowCycleKeyForGame(g);
       const todayRow = findLogRow(g, todayKey);
       const todayRaw = todayRow ? String(todayRow.score || '').trim() : '';
-      if (!todayRaw) return false;
       const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-      if (norm(todayRaw) === norm(capturedText)) return true;
-      const numRe = /(?:#\s*|№\s*|\b)(\d{2,5})\b/;
-      const m1 = todayRaw.match(numRe);
-      const m2 = capturedText.match(numRe);
-      if (m1 && m2 && m1[1] === m2[1]) return true;
-      if (todayKey && capturedText.includes(todayKey) && !capturedText.includes(tomorrowCycleKeyForGame(g))) return true;
+      if (todayRaw) {
+        if (norm(todayRaw) === norm(capturedText)) return true;
+        const numRe = /(?:#\s*|№\s*|\b)(\d{2,5})\b/;
+        const m1 = todayRaw.match(numRe);
+        const m2 = capturedText.match(numRe);
+        if (m1 && m2 && m1[1] === m2[1]) return true;
+      }
+      if (todayKey && capturedText.includes(todayKey) && !capturedText.includes(tomorrowKey)) return true;
+      // Also catch human-formatted today dates (e.g. "Dec 15", "December 15", "15 Dec", "12/15/2026")
+      // when tomorrow's date isn't present.
+      const dateTokens = (key) => {
+        const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return [];
+        const y = m[1], mo = Number(m[2]), d = Number(m[3]);
+        const shortM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1];
+        const longM = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][mo - 1];
+        if (!shortM) return [];
+        const d2 = String(d).padStart(2, '0');
+        const mo2 = String(mo).padStart(2, '0');
+        return [
+          new RegExp(`\\b${shortM}\\.?\\s+0?${d}\\b`, 'i'),
+          new RegExp(`\\b${longM}\\s+0?${d}\\b`, 'i'),
+          new RegExp(`\\b0?${d}\\s+${shortM}\\.?\\b`, 'i'),
+          new RegExp(`\\b0?${mo}[/-]0?${d}[/-](?:${y}|${y.slice(2)})\\b`),
+          new RegExp(`\\b0?${d}[/-]0?${mo}[/-](?:${y}|${y.slice(2)})\\b`),
+          new RegExp(`\\b${y}[./-]${mo2}[./-]${d2}\\b`)
+        ];
+      };
+      const todayRes = dateTokens(todayKey);
+      const tomorrowRes = dateTokens(tomorrowKey);
+      if (todayRes.some((re) => re.test(capturedText)) && !tomorrowRes.some((re) => re.test(capturedText))) {
+        return true;
+      }
       return false;
     }
 
@@ -5540,6 +5613,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.5': [
+        ['calendar', 'Smart +1 Day Eligibility & Per-Game Control', 'Automatically turns off +1 Day for known server-clock games (Krillion, PokéKrillion, NYT Games, and Nintendoku), strengthens live duplicate-puzzle date detection, and adds a per-game +1 Day toggle in Edit Game.'],
+        ['sparkle', 'Smooth Game Animations with Smart Timer Pause', 'Smart Timer Pause now keeps requestAnimationFrame, performance.now(), and setTimeout real-time so animations like Krillion\'s sinking sequence and Farflung\'s map pans play smoothly while puzzle clocks still pause when idle.'],
+        ['check', 'Fixed Auto Result Detection & Copying', 'Registered share-hook.js before Smart Timer Pause using unhooked real-time timers, and widened off-screen/covered Share and Copy button detection so edge-to-edge bars and Smart Timer Pause never block automatic result logging.']
+      ],
       '1.16.4': [
         ['sparkle', 'Fixed Gemini 4 Hydrogen "Thinking..." Hang & Free-Tier Only API Models', 'Set Gemini 4 Hydrogen to thinkingLevel=LOW with default temperature and a 4096-token output budget so answers stream back in ~1–2s, and removed paid-only Neon and Carbon models so Agentic Assistance only allows free-tier API models (Hydrogen & 3.5 Flash-Lite).']
       ],
@@ -10123,6 +10201,22 @@
       document.getElementById('inputGameDesc').value = source.desc || '';
       document.getElementById('inputNotifyEnabled').checked = source.notifyEnabled !== false;
       document.getElementById('inputGameReminder').value = String(normalizeReminderMinutes(source.reminderMinutes));
+      const spoofWrap = document.getElementById('editSpoofWrap');
+      const spoofChk = document.getElementById('inputSpoofEligible');
+      const spoofNote = document.getElementById('inputSpoofEligibleNote');
+      if (spoofWrap && spoofChk) {
+        const showSpoofOpt = Boolean(existingGame && ((state.settings && state.settings.spoofTomorrow) || existingGame.spoofUnsupported || existingGame.spoofOverride || isKnownNoDateSpoof(existingGame)));
+        spoofWrap.classList.toggle('hidden', !showSpoofOpt);
+        if (existingGame) {
+          const eligible = isSpoofEligibleForGame(existingGame);
+          spoofChk.checked = eligible;
+          if (spoofNote) {
+            const autoBlocked = !eligible && existingGame.spoofOverride !== 'block' && (isKnownNoDateSpoof(existingGame) || existingGame.spoofUnsupported);
+            spoofNote.textContent = autoBlocked ? 'Auto-disabled: this game uses a server clock, so +1 Day is not available.' : '';
+            spoofNote.classList.toggle('hidden', !autoBlocked);
+          }
+        }
+      }
       updateModalIconPreview();
 
       const btn = document.getElementById('btnAutoDetectMeta');
@@ -10625,6 +10719,7 @@
       const spoofTomorrow = isTomorrowReadyForGame(game);
       if (spoofTomorrow && captured && looksLikeDuplicateTodayPuzzle(game, captured)) {
         game.spoofUnsupported = true;
+        delete game.spoofOverride;
         saveState({ sync: false });
         renderGamesGrid();
         showToast('+1 day not supported', `${game.name} uses a server clock, so tomorrow's puzzle isn't available early.`, 'amber');
@@ -12649,6 +12744,21 @@
             existing.desc = desc;
             existing.notifyEnabled = notifyEnabled;
             existing.reminderMinutes = reminderMinutes;
+            const spoofWrap = document.getElementById('editSpoofWrap');
+            const spoofChk = document.getElementById('inputSpoofEligible');
+            if (spoofWrap && !spoofWrap.classList.contains('hidden') && spoofChk) {
+              const wantSpoof = Boolean(spoofChk.checked);
+              const knownBlocked = isKnownNoDateSpoof(existing);
+              if (wantSpoof) {
+                existing.spoofUnsupported = false;
+                if (knownBlocked) existing.spoofOverride = 'allow';
+                else delete existing.spoofOverride;
+              } else {
+                existing.spoofUnsupported = true;
+                if (knownBlocked) delete existing.spoofOverride;
+                else existing.spoofOverride = 'block';
+              }
+            }
             existing.lastCycleKey = newCycleKey;
             existing.status = (existing.dayHistory && existing.dayHistory[newCycleKey]) || 'ready';
             existing.todayScore = (findLogRow(existing, newCycleKey) || {}).score || '';
