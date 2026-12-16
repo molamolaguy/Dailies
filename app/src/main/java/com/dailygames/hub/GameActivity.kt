@@ -1319,6 +1319,7 @@ class GameActivity : ComponentActivity() {
                 }
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                syncShareHookRegistration()
                 syncDateSpoofRegistration()
                 if (smartTimerPauseActive) {
                     WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/timer-pause.js"), anyOrigin)
@@ -1326,7 +1327,6 @@ class GameActivity : ComponentActivity() {
                 if (muteGameAudioActive) {
                     WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/mute-audio.js"), anyOrigin)
                 }
-                syncShareHookRegistration()
                 syncDarkPagesRegistration()
                 if (blockAdsSetting) WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/cosmetic.js"), anyOrigin)
                 WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/download-hook.js"), anyOrigin)
