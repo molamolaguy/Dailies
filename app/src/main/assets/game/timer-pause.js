@@ -1,6 +1,6 @@
 // Dailies: Smart Timer Pause (document-start hook).
 // In-game timers only advance while the user is actively typing or touching/drawing on the screen,
-// freezing ~500ms after input stops. Composes cleanly with date-spoof.js (runs after it).
+// freezing ~500ms after input stops.
 // Hooks Date.now(), new Date(), and setInterval (>= 100ms) so puzzle countdowns and stopwatches
 // (like Krillion's 25s timer) pause cleanly while keeping performance.now(), requestAnimationFrame,
 // and setTimeout real-time so animations (sinking effects, map pans, UI transitions) never freeze.
