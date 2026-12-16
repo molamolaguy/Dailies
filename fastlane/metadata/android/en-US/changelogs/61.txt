@@ -1,0 +1,2 @@
+- Removed the Play Tomorrow's Puzzle (+1 Day) date-spoofing enhancement and date-spoof.js WebView hook so daily games always run cleanly with your device's real clock.
+- All other Game Enhancements (Keep Screen Awake, Mute Game Audio, Smart Timer Pause, Collapsible Game Bar, and Agentic Assistance) remain intact.

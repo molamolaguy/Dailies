@@ -1708,8 +1708,7 @@ class HubActivity : ComponentActivity() {
             }.getOrNull()
         }
         val loggedFromLineup = lineupEntry?.let { if (it.has("loggedResult")) it.optBoolean("loggedResult", false) else null }
-        val spoofFromLineup = lineupEntry?.optBoolean("spoofTomorrow", false) ?: false
-        if (!playAll && !spoofFromLineup && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
+        if (!playAll && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
             return
         }
         val loggedResult = loggedFromLineup ?: GameStore.isCompletedWithLoggedResult(applicationContext, gameId)
@@ -1719,7 +1718,6 @@ class HubActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_URL, url)
             .putExtra(GameActivity.EXTRA_PLAY_ALL, playAll)
             .putExtra(GameActivity.EXTRA_LOGGED_RESULT, loggedResult)
-            .putExtra(GameActivity.EXTRA_SPOOF_TOMORROW, spoofFromLineup)
         if (!lineup.isNullOrEmpty() && lineup.length < 200_000) i.putExtra(GameActivity.EXTRA_LINEUP, lineup)
         gameLauncher.launch(i)
     }
@@ -2347,16 +2345,9 @@ class HubActivity : ComponentActivity() {
             GamePrefs.savePlayer(applicationContext, hideCookies, pullRefresh)
         }
 
-        /** Settings → Game Enhancements → Play Tomorrow's Puzzle (+1 Day). */
-        @JavascriptInterface
-        fun setSpoofTomorrow(on: Boolean) {
-            GamePrefs.setSpoofTomorrow(applicationContext, on)
-        }
-
-        /** Settings → Game Enhancements (all 6 toggles + Agentic Assistance model profile). */
+        /** Settings → Game Enhancements (all 5 toggles + Agentic Assistance model profile). */
         @JavascriptInterface
         fun setGameEnhancements(
-            spoofTomorrow: Boolean,
             keepAwake: Boolean,
             muteAudio: Boolean,
             smartTimerPause: Boolean,
@@ -2365,7 +2356,6 @@ class HubActivity : ComponentActivity() {
         ) {
             GamePrefs.saveGameEnhancements(
                 applicationContext,
-                spoofTomorrow,
                 keepAwake,
                 muteAudio,
                 smartTimerPause,

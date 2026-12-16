@@ -1,3 +1,16 @@
+# Dailies 1.16.6
+
+Removes the **Play Tomorrow's Puzzle (+1 Day)** date-spoofing enhancement so every daily game runs cleanly with your device's real clock. It installs over 1.16.5 and keeps all your games, scores, API key, and settings. If you're on 1.16.5, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Removed Play Tomorrow's Puzzle (+1 Day).** Removed the `+1 Day` toggle, NYT `+1d` sub-option, per-game Edit toggle, `+1d` badges/card highlights, and `date-spoof.js` WebView clock hook so games no longer break from spoofed dates. All other Game Enhancements (**Keep Screen Awake**, **Mute Game Audio**, **Smart Timer Pause**, **Collapsible Game Bar**, and **Agentic Assistance**) remain intact.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.5
 
 Polishes **Game Enhancements** and **Automatic Result Detection**: automatically disables **+1 Day** on known server-clock games (Krillion, NYT Games, Nintendoku), fixes **Smart Timer Pause** freezing in-game animations (like Krillion's sinking sequence and Farflung's map pans), and fixes automatic result detection & copying when Smart Timer Pause or edge-to-edge mode is active. It installs over 1.16.4 and keeps all your games, scores, API key, and settings. If you're on 1.16.4, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

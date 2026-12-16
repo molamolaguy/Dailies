@@ -651,22 +651,6 @@
         </div>
         <div class="fold-body space-y-3">
           <div class="grid grid-cols-1 text-xs">
-            <div class="set-row space-y-2">
-              <label class="flex items-center justify-between gap-3 cursor-pointer">
-                <div class="min-w-0 flex-1">
-                  <p class="font-bold text-white">Play Tomorrow's Puzzle (+1 Day)</p>
-                  <p class="text-[11px] text-slate-400">Shifts the in-app browser's date forward by 1 day after today's puzzle is completed or failed, and logs results under tomorrow's date. Server-locked games still show today's puzzle</p>
-                </div>
-                <input id="settingSpoofTomorrow" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
-              </label>
-              <label id="spoofNytInDailiesSub" class="hidden flex items-center justify-between gap-3 cursor-pointer rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                <div class="min-w-0 flex-1">
-                  <p class="font-bold text-slate-100">Open NYT +1d games in Dailies</p>
-                  <p class="text-[11px] text-slate-400">Keep opening today's NYT puzzles in the NYT Games app, but open tomorrow's (+1d) NYT puzzles inside Dailies so date spoofing works</p>
-                </div>
-                <input id="settingSpoofNytInDailies" type="checkbox" class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
-              </label>
-            </div>
             <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
               <div class="min-w-0 flex-1">
                 <p class="font-bold text-white">Keep Screen Awake</p>
@@ -1065,14 +1049,6 @@
             <span class="text-xs text-slate-200">Notify me right when this game's next puzzle reset occurs</span>
             <input id="inputNotifyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
           </label>
-
-          <div id="editSpoofWrap" class="hidden pt-1">
-            <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
-              <span class="text-xs text-slate-200">Allow +1 Day (Play Tomorrow's Puzzle) for this game</span>
-              <input id="inputSpoofEligible" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
-            </label>
-            <p id="inputSpoofEligibleNote" class="mt-1 text-[11px] text-amber-300/90 hidden"></p>
-          </div>
 
           <div class="modal-footer flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
             <button id="btnRemoveFromEdit" type="button" class="hidden px-3.5 py-2 rounded-full text-rose-300 text-xs font-semibold border border-rose-500/30">Remove</button>
@@ -1665,7 +1641,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.5';
+    const APP_VERSION = '1.16.6';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1759,7 +1735,6 @@
         themeMode: 'dark',
         groupDone: true,
         darkGamePages: true,
-        spoofTomorrow: false,
         iconFollowsTheme: false,
         appIcon: '',
         streakReminderMinutes: 0,
@@ -2123,7 +2098,7 @@
       const iconForLauncher = typeof launcherIconStyle === 'function' ? launcherIconStyle() : currentAppIcon();
       const sig = JSON.stringify([s0.amoledDark, s0.dynamicWallpaper, s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
         s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck),
-        Boolean(s0.spoofTomorrow), Boolean(s0.keepScreenAwake), Boolean(s0.muteGameAudio), Boolean(s0.smartTimerPause), Boolean(s0.collapsibleGameBar), Boolean(s0.geminiHelper), String(s0.agenticModel || 'auto')]);
+        Boolean(s0.keepScreenAwake), Boolean(s0.muteGameAudio), Boolean(s0.smartTimerPause), Boolean(s0.collapsibleGameBar), Boolean(s0.geminiHelper), String(s0.agenticModel || 'auto')]);
       if (sig === lastLaunchPrefs) return;
       lastLaunchPrefs = sig;
       try {
@@ -2162,15 +2137,12 @@
           }
           if (typeof window.AndroidBridge.setGameEnhancements === 'function') {
             window.AndroidBridge.setGameEnhancements(
-              Boolean(s.spoofTomorrow),
               Boolean(s.keepScreenAwake),
               Boolean(s.muteGameAudio),
               Boolean(s.smartTimerPause),
               Boolean(s.collapsibleGameBar),
               Boolean(s.geminiHelper)
             );
-          } else if (typeof window.AndroidBridge.setSpoofTomorrow === 'function') {
-            window.AndroidBridge.setSpoofTomorrow(Boolean(s.spoofTomorrow));
           }
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.setFindResults === 'function') {
@@ -3587,128 +3559,6 @@
       return Boolean(key && Array.isArray(nytSyncUiState.selectedGames) && nytSyncUiState.selectedGames.includes(key));
     }
 
-    /** Game Enhancements (+1d): tomorrow's cycle key for a game. */
-    function tomorrowCycleKeyForGame(g) {
-      return getCycleDateKey(g.resetTime, g.resetZone, new Date(Date.now() + 86400000));
-    }
-
-    /** True when a game has a Completed or Failed entry logged for [cycleKey]. */
-    function hasFinishedCycleLog(g, cycleKey) {
-      if (!g || !cycleKey) return false;
-      const dh = g.dayHistory && g.dayHistory[cycleKey];
-      if (dh === 'completed' || dh === 'failed') return true;
-      const row = findLogRow(g, cycleKey);
-      const st = row ? String(row.status || '').toLowerCase() : '';
-      return st === 'completed' || st === 'failed';
-    }
-
-    /**
-     * True when [g] is a known server-clock game whose puzzles cannot be advanced via device date spoofing
-     * (checked against KnownGames catalogue `noDateSpoof: true` plus hostname/path fallbacks for custom URLs).
-     */
-    function isKnownNoDateSpoof(g) {
-      if (!g) return false;
-      const urls = [g.url].concat(Array.isArray(g.altUrls) ? g.altUrls : []).filter(Boolean);
-      for (const rawUrl of urls) {
-        try {
-          if (typeof KnownGames !== 'undefined' && KnownGames && typeof KnownGames.find === 'function') {
-            const entry = KnownGames.find(rawUrl);
-            if (entry && entry.noDateSpoof) return true;
-          }
-          const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
-          const host = u.hostname.toLowerCase().replace(/^www\./, '');
-          const path = (u.pathname || '').toLowerCase();
-          if (host === 'nytimes.com' || host.endsWith('.nytimes.com')) return true;
-          if (host === 'krillion.io' || host.endsWith('.krillion.io')) return true;
-          if (host === 'pokekrillion.com' || host.endsWith('.pokekrillion.com')) return true;
-          if (host === 'noillirk.com' || host.endsWith('.noillirk.com')) return true;
-          if (host === 'playdaily.org' && path.includes('/noillirk')) return true;
-          if (host === 'nintendoku.com' || host.endsWith('.nintendoku.com')) return true;
-          if (host === 'n-puzzle.com' && path.includes('/nintendoku')) return true;
-        } catch (_) {}
-      }
-      return false;
-    }
-
-    /** True when [g] is eligible for +1 Day spoofing (respecting manual per-game override). */
-    function isSpoofEligibleForGame(g) {
-      if (!g) return false;
-      if (g.spoofOverride === 'allow') return true;
-      if (g.spoofOverride === 'block') return false;
-      if (g.spoofUnsupported) return false;
-      if (isKnownNoDateSpoof(g)) return false;
-      return true;
-    }
-
-    /**
-     * True when Play Tomorrow's Puzzle (+1 Day) is unlocked for [g]:
-     * - setting is ON,
-     * - the game is eligible (not known/detected server-locked and not manually disabled),
-     * - it isn't launched in the external NYT app (where Dailies can't inject date-spoof.js),
-     * - AND today's real puzzle is already Completed or Failed.
-     */
-    function isTomorrowUnlockedForGame(g) {
-      if (!g || !state.settings || !state.settings.spoofTomorrow) return false;
-      if (!isSpoofEligibleForGame(g)) return false;
-      if (isNytSyncedGame(g) && typeof nytSyncUiState !== 'undefined' && nytSyncUiState.openInApp && !state.settings.spoofNytInDailies) return false;
-      const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
-      if (g.status === 'completed' || g.status === 'failed') return true;
-      return hasFinishedCycleLog(g, todayKey);
-    }
-
-    /** True when [g] is unlocked for +1d AND tomorrow's puzzle hasn't been logged yet. */
-    function isTomorrowReadyForGame(g) {
-      if (!isTomorrowUnlockedForGame(g)) return false;
-      return !hasFinishedCycleLog(g, tomorrowCycleKeyForGame(g));
-    }
-
-    /**
-     * Detects when a +1d play session returned the exact same puzzle as today's real logged result
-     * (meaning the game's server ignored the spoofed device clock).
-     */
-    function looksLikeDuplicateTodayPuzzle(g, capturedText) {
-      if (!g || !capturedText) return false;
-      const todayKey = getCycleDateKey(g.resetTime, g.resetZone);
-      const tomorrowKey = tomorrowCycleKeyForGame(g);
-      const todayRow = findLogRow(g, todayKey);
-      const todayRaw = todayRow ? String(todayRow.score || '').trim() : '';
-      const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-      if (todayRaw) {
-        if (norm(todayRaw) === norm(capturedText)) return true;
-        const numRe = /(?:#\s*|№\s*|\b)(\d{2,5})\b/;
-        const m1 = todayRaw.match(numRe);
-        const m2 = capturedText.match(numRe);
-        if (m1 && m2 && m1[1] === m2[1]) return true;
-      }
-      if (todayKey && capturedText.includes(todayKey) && !capturedText.includes(tomorrowKey)) return true;
-      // Also catch human-formatted today dates (e.g. "Dec 15", "December 15", "15 Dec", "12/15/2026")
-      // when tomorrow's date isn't present.
-      const dateTokens = (key) => {
-        const m = String(key || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!m) return [];
-        const y = m[1], mo = Number(m[2]), d = Number(m[3]);
-        const shortM = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1];
-        const longM = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][mo - 1];
-        if (!shortM) return [];
-        const d2 = String(d).padStart(2, '0');
-        const mo2 = String(mo).padStart(2, '0');
-        return [
-          new RegExp(`\\b${shortM}\\.?\\s+0?${d}\\b`, 'i'),
-          new RegExp(`\\b${longM}\\s+0?${d}\\b`, 'i'),
-          new RegExp(`\\b0?${d}\\s+${shortM}\\.?\\b`, 'i'),
-          new RegExp(`\\b0?${mo}[/-]0?${d}[/-](?:${y}|${y.slice(2)})\\b`),
-          new RegExp(`\\b0?${d}[/-]0?${mo}[/-](?:${y}|${y.slice(2)})\\b`),
-          new RegExp(`\\b${y}[./-]${mo2}[./-]${d2}\\b`)
-        ];
-      };
-      const todayRes = dateTokens(todayKey);
-      const tomorrowRes = dateTokens(tomorrowKey);
-      if (todayRes.some((re) => re.test(capturedText)) && !tomorrowRes.some((re) => re.test(capturedText))) {
-        return true;
-      }
-      return false;
-    }
-
     function buildGameCardHtml(g, idx, totalVisible, isCompact) {
       const status = (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') ? g.status : 'ready';
       const statusLabel = STATUS_LABELS[status];
@@ -3725,9 +3575,6 @@
       const nytManaged = isNytSyncedGame(g);
       const todayRow = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
       const loggedToday = (status === 'completed' || status === 'failed') && Boolean(todayRow);
-      const tomorrowUnlocked = isTomorrowUnlockedForGame(g);
-      const tomorrowDone = tomorrowUnlocked && hasFinishedCycleLog(g, tomorrowCycleKeyForGame(g));
-      const tomorrowReady = tomorrowUnlocked && !tomorrowDone;
       const rawTodayScore = todayRow ? String(todayRow.score || '').trim() : '';
       const hasCompletedResult = status === 'completed' && rawTodayScore.length > 0 && !/^auto-marked missed\b/i.test(rawTodayScore);
       if (!hasCompletedResult) openCardResults.delete(g.id);
@@ -3750,22 +3597,18 @@
             <pre class="hist-score gc-result-score">${escapeHtml(rawTodayScore)}</pre>
           </div>
         </div>` : '';
-      const logBtn = ((loggedToday && !tomorrowReady) || nytManaged) ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="${tomorrowReady ? 'Log tomorrow\'s result (+1d)' : 'Log result'}" title="${tomorrowReady ? 'Log tomorrow\'s result (+1d)' : 'Log result'}">${img('check', '')}</button>`;
-      const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">${tomorrowReady ? 'Play +1d' : 'Play'}</button>`;
-      const tomorrowPillHtml = tomorrowReady
-        ? `<span class="gc-tomorrow-pill" title="Tomorrow's puzzle unlocked (+1 day)">⏭ +1d</span>`
-        : (tomorrowDone ? `<span class="gc-tomorrow-pill is-done" title="Tomorrow's puzzle already logged (+1 day)">+1d ✓</span>` : '');
-      const tomorrowCardCls = tomorrowReady ? ' card-tomorrow' : '';
+      const logBtn = (loggedToday || nytManaged) ? '' : `<button type="button" data-action="log" data-id="${id}" class="icon-btn" aria-label="Log result" title="Log result">${img('check', '')}</button>`;
+      const playBtn = `<button type="button" data-action="play" data-id="${id}" class="play-btn m4-primary-fab">Play</button>`;
 
       if (isCompact) {
         const compactStatusMarker = status === 'completed'
           ? `<span data-role="card-status-pill" class="status-star status-completed" role="img" aria-label="${statusLabel}" title="${statusLabel}">★</span>`
           : `<span data-role="card-status-pill" class="status-dot status-${status}" role="img" aria-label="${statusLabel}" title="${statusLabel}"></span>`;
         const compactTitle = nytManaged
-          ? `<h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>`
-          : `<h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>`;
+          ? `<h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>`
+          : `<h3 class="gc-title" dir="auto" title="Edit ${escapeHtml(g.name)}" aria-label="Edit ${escapeHtml(g.name)}" data-action="edit" data-id="${id}" role="button" tabindex="0">${escapeHtml(g.name)}</h3>`;
         return `
-          <article data-card-game-id="${id}" class="glass-card game-card compact${tomorrowCardCls}">
+          <article data-card-game-id="${id}" class="glass-card game-card compact">
             <div class="m3-shape-avatar-compact m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-4 h-4')}</div>
             ${compactTitle}
             ${compactStatusMarker}
@@ -3797,11 +3640,11 @@
             ${resultPanelHtml}
           </div>` : '';
       return `
-        <article data-card-game-id="${id}" class="glass-card game-card${tomorrowCardCls}">
+        <article data-card-game-id="${id}" class="glass-card game-card">
           <div class="gc-top">
             <div class="m3-shape-avatar m3-shape-app shrink-0 overflow-hidden">${renderGameIconHtml(g.icon, g.name, 'w-6 h-6')}</div>
             <div class="gc-main">
-              <h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}${tomorrowPillHtml}</h3>
+              <h3 class="gc-title" dir="auto" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</h3>
               <div class="gc-meta">
                 <span data-role="card-streak" class="gc-streak"><span class="sr-only">Streak ${plural(g.streak, 'day')}</span><span aria-hidden="true">🔥 ${g.streak}d</span></span>
                 <span class="gc-sep">·</span>
@@ -4125,7 +3968,7 @@
     function gameSections(list) {
       const grouped = Boolean(state.settings && state.settings.groupDone !== false) && state.activeFilter === 'all';
       if (!grouped) return { grouped: false, open: list, done: [] };
-      const isDone = (g) => (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') && !isTomorrowReadyForGame(g);
+      const isDone = (g) => g.status === 'completed' || g.status === 'failed' || g.status === 'missed';
       const done = list.filter(isDone);
       const open = list.filter((g) => !isDone(g));
       if (!done.length || !open.length) return { grouped: false, open: list, done: [] };
@@ -5003,7 +4846,7 @@
       display: 'Theme, app icon, text and cards',
       gameplay: 'Time format, logging and reset times',
       player: 'Finding results, ads and dark pages',
-      enhancements: 'Date spoof, smart timer pause, audio, bar & Agentic Assistance',
+      enhancements: 'Keep awake, mute audio, smart timer pause, bar & Agentic Assistance',
       alerts: 'Reset alerts and streak reminders',
       sync: 'NYT Games account, sync and history',
       data: 'Backups, import, export and trash',
@@ -5613,6 +5456,9 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.6': [
+        ['sparkle', 'Removed +1 Day Date Spoofing', 'Removed the Play Tomorrow\'s Puzzle (+1 Day) enhancement and its date-spoofing script so all daily games run with your device\'s real clock without breaking server checks or daily resets.']
+      ],
       '1.16.5': [
         ['calendar', 'Smart +1 Day Eligibility & Per-Game Control', 'Automatically turns off +1 Day for known server-clock games (Krillion, PokéKrillion, NYT Games, and Nintendoku), strengthens live duplicate-puzzle date detection, and adds a per-game +1 Day toggle in Edit Game.'],
         ['sparkle', 'Smooth Game Animations with Smart Timer Pause', 'Smart Timer Pause now keeps requestAnimationFrame, performance.now(), and setTimeout real-time so animations like Krillion\'s sinking sequence and Farflung\'s map pans play smoothly while puzzle clocks still pause when idle.'],
@@ -6220,15 +6066,13 @@
           const at = Math.max(0, all.findIndex((g) => g.id === game.id));
           const from = Math.max(0, Math.min(at - 50, all.length - 100));
           const toLineupItem = (g) => {
-            const spoof = isTomorrowReadyForGame(g);
-            const cKey = spoof ? tomorrowCycleKeyForGame(g) : getCycleDateKey(g.resetTime, g.resetZone);
+            const cKey = getCycleDateKey(g.resetTime, g.resetZone);
             return {
               id: g.id,
               name: String(g.name || '').slice(0, 80),
               url: String(g.url || '').slice(0, 2000),
-              done: spoof ? false : g.status !== 'ready',
-              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs),
-              spoofTomorrow: spoof
+              done: g.status !== 'ready',
+              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs)
             };
           };
           const lineup = all.slice(from, from + 100).map(toLineupItem);
@@ -6277,8 +6121,7 @@
       const localResetLabel = formatLocalResetTime(game.resetTime, game.resetZone);
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
-      const maxDayOffset = (state.settings && state.settings.spoofTomorrow) ? 1 : 0;
-      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey) + maxDayOffset)
+      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey))
         ? wanted : currentKey;
       const isCurrentCycle = todayKey === currentKey;
       if (!game.dayHistory || typeof game.dayHistory !== 'object') {
@@ -7870,9 +7713,6 @@
       updateTrashButton();
       renderRubyAccentsSetting();
       setChk('settingDarkPages', s.darkGamePages !== false);
-      setChk('settingSpoofTomorrow', Boolean(s.spoofTomorrow));
-      setChk('settingSpoofNytInDailies', Boolean(s.spoofNytInDailies));
-      syncSpoofTomorrowSubmenuVisibility();
       setChk('settingKeepScreenAwake', Boolean(s.keepScreenAwake));
       setChk('settingMuteGameAudio', Boolean(s.muteGameAudio));
       setChk('settingSmartTimerPause', Boolean(s.smartTimerPause));
@@ -7891,13 +7731,6 @@
     }
 
     let geminiStatusChecked = false;
-    function syncSpoofTomorrowSubmenuVisibility() {
-      const sub = document.getElementById('spoofNytInDailiesSub');
-      const chk = document.getElementById('settingSpoofTomorrow');
-      if (!sub) return;
-      const on = Boolean((state.settings && state.settings.spoofTomorrow) || (chk && chk.checked));
-      sub.classList.toggle('hidden', !on);
-    }
 
     function isApiAgenticModel(id) {
       return String(id || '').startsWith('api:');
@@ -10201,22 +10034,6 @@
       document.getElementById('inputGameDesc').value = source.desc || '';
       document.getElementById('inputNotifyEnabled').checked = source.notifyEnabled !== false;
       document.getElementById('inputGameReminder').value = String(normalizeReminderMinutes(source.reminderMinutes));
-      const spoofWrap = document.getElementById('editSpoofWrap');
-      const spoofChk = document.getElementById('inputSpoofEligible');
-      const spoofNote = document.getElementById('inputSpoofEligibleNote');
-      if (spoofWrap && spoofChk) {
-        const showSpoofOpt = Boolean(existingGame && ((state.settings && state.settings.spoofTomorrow) || existingGame.spoofUnsupported || existingGame.spoofOverride || isKnownNoDateSpoof(existingGame)));
-        spoofWrap.classList.toggle('hidden', !showSpoofOpt);
-        if (existingGame) {
-          const eligible = isSpoofEligibleForGame(existingGame);
-          spoofChk.checked = eligible;
-          if (spoofNote) {
-            const autoBlocked = !eligible && existingGame.spoofOverride !== 'block' && (isKnownNoDateSpoof(existingGame) || existingGame.spoofUnsupported);
-            spoofNote.textContent = autoBlocked ? 'Auto-disabled: this game uses a server clock, so +1 Day is not available.' : '';
-            spoofNote.classList.toggle('hidden', !autoBlocked);
-          }
-        }
-      }
       updateModalIconPreview();
 
       const btn = document.getElementById('btnAutoDetectMeta');
@@ -10518,10 +10335,8 @@
         setReturnPromptCycle(returnPromptCycles.opened);
       } else {
         // Pin the sheet to the puzzle live when it appeared, so tapping Solved after a reset
-        // doesn't log the result against the new puzzle (or use tomorrow's date when +1d is unlocked).
-        const spoof = isTomorrowReadyForGame(game);
-        const refDate = spoof ? new Date(Date.now() + 86400000) : undefined;
-        returnPromptCycleKey = (cycles && cycles.target) || getCycleDateKey(game.resetTime, game.resetZone, refDate);
+        // doesn't log the result against the new puzzle.
+        returnPromptCycleKey = getCycleDateKey(game.resetTime, game.resetZone);
       }
       document.getElementById('returnPromptTitle').textContent = returnPromptCycles
         ? `Reset while you played: ${game.name}` : `Finished ${game.name}?`;
@@ -10716,18 +10531,8 @@
       const captured = (typeof shareText === 'string' && (confirmed || HubCore.isStrictShareResult(shareText, game)))
         ? shareText.replace(/\r\n/g, '\n').trim() : '';
       const autoLog = !state.settings || state.settings.autoLogFromShare !== false;
-      const spoofTomorrow = isTomorrowReadyForGame(game);
-      if (spoofTomorrow && captured && looksLikeDuplicateTodayPuzzle(game, captured)) {
-        game.spoofUnsupported = true;
-        delete game.spoofOverride;
-        saveState({ sync: false });
-        renderGamesGrid();
-        showToast('+1 day not supported', `${game.name} uses a server clock, so tomorrow's puzzle isn't available early.`, 'amber');
-        return;
-      }
-      const spoofOffsetMs = spoofTomorrow ? 86400000 : 0;
-      const currentKey = getCycleDateKey(game.resetTime, game.resetZone, new Date(Date.now() + spoofOffsetMs));
-      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt) + spoofOffsetMs)) : '';
+      const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
+      const openedKey = Number(openedAt) > 0 ? getCycleDateKey(game.resetTime, game.resetZone, new Date(Number(openedAt))) : '';
       const resetWhilePlaying = Boolean(openedKey && openedKey !== currentKey && cycleKeyToDay(openedKey) < cycleKeyToDay(currentKey));
       const playedMs = Number(elapsedMs) || 0;
       addPlayTime(game, resetWhilePlaying ? openedKey : currentKey, playedMs);
@@ -10744,7 +10549,7 @@
         return;
       }
       if (openLog && !interrupted) {
-        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : (spoofTomorrow ? { cycleKey: currentKey } : undefined));
+        openLogModal(game.id, resetWhilePlaying ? { cycleKey: openedKey } : undefined);
         logOpenedFromPlayer = true;
         const box = document.getElementById('inputLogScoreText');
         if (captured && box && !box.value.trim()) {
@@ -10778,7 +10583,7 @@
       const hasLoggedResult = HubCore.hasLoggedResultForCycle(game, currentKey, state.historyLogs);
       const askEnabled = !state.settings || state.settings.askToLogOnReturn !== false;
       if (askEnabled && !hasLoggedResult && awayEnough) {
-        showReturnPrompt(game, playedMs, spoofTomorrow ? { target: currentKey } : undefined);
+        showReturnPrompt(game, playedMs);
       }
     };
 
@@ -11419,7 +11224,7 @@
             try { window.AndroidBridge && window.AndroidBridge.setStreakReminder && window.AndroidBridge.setStreakReminder(state.settings.streakReminderMinutes); } catch (e) {}
           }
           if (key === 'themeMode' || key === 'darkGamePages' || key === 'dynamicWallpaper' || key === 'preloadGames' || key === 'recheckGames' || key === 'blockAdsInGames'
-            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck' || key === 'spoofTomorrow') saveLaunchPrefs();
+            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck') saveLaunchPrefs();
           if (key === 'autoFixReset' && el.checked) checkAllResetSuggestions();
           if (key === 'updateCheck' && el.checked) {
             try {
@@ -11535,12 +11340,6 @@
       bindSetting('settingPullRefresh', 'pullToRefresh', true);
       bindSetting('settingCelebrate', 'celebrate', true);
       bindSetting('settingDarkPages', 'darkGamePages', true);
-      bindSetting('settingSpoofTomorrow', 'spoofTomorrow', true);
-      const spoofChk = document.getElementById('settingSpoofTomorrow');
-      if (spoofChk) spoofChk.addEventListener('change', () => { syncSpoofTomorrowSubmenuVisibility(); renderGamesGrid(); });
-      bindSetting('settingSpoofNytInDailies', 'spoofNytInDailies', true);
-      const spoofNytChk = document.getElementById('settingSpoofNytInDailies');
-      if (spoofNytChk) spoofNytChk.addEventListener('change', () => { renderGamesGrid(); });
       bindSetting('settingKeepScreenAwake', 'keepScreenAwake', true);
       bindSetting('settingMuteGameAudio', 'muteGameAudio', true);
       bindSetting('settingSmartTimerPause', 'smartTimerPause', true);
@@ -12273,7 +12072,7 @@
         if (action === 'play') {
           openGameInPlayer(game.id);
         } else if (action === 'log') {
-          openLogModal(game.id, isTomorrowReadyForGame(game) ? { cycleKey: tomorrowCycleKeyForGame(game) } : undefined);
+          openLogModal(game.id);
         } else if (action === 'toggle-card-result') {
           toggleCardResult(game.id);
         } else if (action === 'copy-card-result') {
@@ -12744,21 +12543,6 @@
             existing.desc = desc;
             existing.notifyEnabled = notifyEnabled;
             existing.reminderMinutes = reminderMinutes;
-            const spoofWrap = document.getElementById('editSpoofWrap');
-            const spoofChk = document.getElementById('inputSpoofEligible');
-            if (spoofWrap && !spoofWrap.classList.contains('hidden') && spoofChk) {
-              const wantSpoof = Boolean(spoofChk.checked);
-              const knownBlocked = isKnownNoDateSpoof(existing);
-              if (wantSpoof) {
-                existing.spoofUnsupported = false;
-                if (knownBlocked) existing.spoofOverride = 'allow';
-                else delete existing.spoofOverride;
-              } else {
-                existing.spoofUnsupported = true;
-                if (knownBlocked) delete existing.spoofOverride;
-                else existing.spoofOverride = 'block';
-              }
-            }
             existing.lastCycleKey = newCycleKey;
             existing.status = (existing.dayHistory && existing.dayHistory[newCycleKey]) || 'ready';
             existing.todayScore = (findLogRow(existing, newCycleKey) || {}).score || '';

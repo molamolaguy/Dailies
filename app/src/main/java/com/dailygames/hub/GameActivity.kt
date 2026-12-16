@@ -156,8 +156,7 @@ class GameActivity : ComponentActivity() {
         val name: String,
         val url: String,
         var done: Boolean,
-        var loggedResult: Boolean = false,
-        var spoofTomorrow: Boolean = false
+        var loggedResult: Boolean = false
     )
     private val lineup = ArrayList<LineupGame>()
     /** This game's files preloaded after its reset (PageCache), or null. */
@@ -187,7 +186,6 @@ class GameActivity : ComponentActivity() {
     /** Results of games played earlier in this player session, handed to the hub on return. */
     private var earlierResults = JSONArray()
     private var titleView: TextView? = null
-    private var spoofBadgeView: TextView? = null
     private var logPill: TextView? = null
     private var clearHistoryOnLoad = false
     /** History is cleared again once the new game's page has finished loading (see [switchToGame]). */
@@ -201,7 +199,6 @@ class GameActivity : ComponentActivity() {
     private var currentGameLoggedResult = false
     private var shareHookScriptHandler: androidx.webkit.ScriptHandler? = null
     private var darkPagesScriptHandler: androidx.webkit.ScriptHandler? = null
-    private var dateSpoofScriptHandler: androidx.webkit.ScriptHandler? = null
     /** Marks the page hook's messages as the app's own; the page can't read it (see share-hook.js). */
     private val pageKey: String = UUID.randomUUID().toString().replace("-", "")
     /** After the hook says it pressed a Share button: windows, other apps and downloads stay shut. */
@@ -315,9 +312,6 @@ class GameActivity : ComponentActivity() {
         autoLogEnabled = GamePrefs.autoLogShare(this)
         findResults = GamePrefs.findResults(this)
         blockAdsSetting = GamePrefs.blockAds(this)
-        val perGameSpoof = lineup.firstOrNull { it.id == gameId }?.spoofTomorrow
-            ?: intent.getBooleanExtra(EXTRA_SPOOF_TOMORROW, false)
-        spoofTomorrowActive = GamePrefs.spoofTomorrow(this) && perGameSpoof
         keepScreenAwakeActive = GamePrefs.keepScreenAwake(this)
         muteGameAudioActive = GamePrefs.muteGameAudio(this)
         smartTimerPauseActive = GamePrefs.smartTimerPause(this)
@@ -431,26 +425,6 @@ class GameActivity : ComponentActivity() {
             }
         }
         bar.addView(titleView)
-        spoofBadgeView = TextView(this).apply {
-            text = "+1d"
-            contentDescription = "Playing tomorrow's date (+1 day)"
-            setTextColor(onPrimaryContainerColor)
-            textSize = 11.5f
-            typeface = googleSansBold
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
-                setColor(primaryContainerColor)
-            }
-            visibility = if (spoofTomorrowActive) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(4)
-                marginEnd = dp(2)
-            }
-        }
-        bar.addView(spoofBadgeView)
         if (switchable) {
             bar.addView(pill("", "Next game", primaryContainerColor, onPrimaryContainerColor, R.drawable.ic_bar_next) { playNextGame() })
         }
@@ -606,7 +580,6 @@ class GameActivity : ComponentActivity() {
         updateBackIntercept()
     }
 
-    private var spoofTomorrowActive = false
     private var keepScreenAwakeActive = false
     private var muteGameAudioActive = false
     private var smartTimerPauseActive = false
@@ -1320,7 +1293,6 @@ class GameActivity : ComponentActivity() {
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 syncShareHookRegistration()
-                syncDateSpoofRegistration()
                 if (smartTimerPauseActive) {
                     WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/timer-pause.js"), anyOrigin)
                 }
@@ -1371,17 +1343,6 @@ class GameActivity : ComponentActivity() {
             darkPagesScriptHandler = null
             if (isDarkPagesActive()) {
                 darkPagesScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, darkPagesScript(), setOf("*"))
-            }
-        }
-    }
-
-    private fun syncDateSpoofRegistration() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) || !::webView.isInitialized) return
-        runCatching {
-            dateSpoofScriptHandler?.remove()
-            dateSpoofScriptHandler = null
-            if (spoofTomorrowActive) {
-                dateSpoofScriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, pageScript("game/date-spoof.js"), setOf("*"))
             }
         }
     }
@@ -2816,8 +2777,7 @@ class GameActivity : ComponentActivity() {
                 o.optString("name").ifBlank { "Daily Game" },
                 url,
                 o.optBoolean("done"),
-                o.optBoolean("loggedResult", false),
-                o.optBoolean("spoofTomorrow", false)
+                o.optBoolean("loggedResult", false)
             )
         }
         if (lineup.none { it.id == gameId }) lineup.clear()
@@ -2832,7 +2792,6 @@ class GameActivity : ComponentActivity() {
                     .put("url", it.url)
                     .put("done", it.done)
                     .put("loggedResult", it.loggedResult)
-                    .put("spoofTomorrow", it.spoofTomorrow)
             )
         }
     }.toString()
@@ -3142,9 +3101,6 @@ class GameActivity : ComponentActivity() {
         gameUrl = target.url
         effectiveGameUrl = gameUrl
         currentGameLoggedResult = target.loggedResult
-        spoofTomorrowActive = GamePrefs.spoofTomorrow(this) && target.spoofTomorrow
-        spoofBadgeView?.visibility = if (spoofTomorrowActive) View.VISIBLE else View.GONE
-        syncDateSpoofRegistration()
         initialHost = gameUrl.toUri().host?.lowercase(Locale.US).orEmpty()
         gameHost = initialHost
         pageHost = gameHost.ifEmpty { null }
@@ -3663,7 +3619,6 @@ class GameActivity : ComponentActivity() {
         const val EXTRA_LINEUP = "lineup"
         const val EXTRA_PLAY_ALL = "play_all"
         const val EXTRA_LOGGED_RESULT = "logged_result"
-        const val EXTRA_SPOOF_TOMORROW = "spoof_tomorrow"
         private const val STATE_PLAY_ALL = "state_play_all"
         private const val STATE_LOGGED_RESULT = "state_logged_result"
         private const val AUTO_NEXT_SECONDS = 4
