@@ -1644,7 +1644,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.6';
+    const APP_VERSION = '1.16.7';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4175,6 +4175,21 @@
         press = null;
       };
 
+      const onActiveDragTouchMove = (e) => {
+        if (!drag) return;
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        lastTouchY = t.clientY;
+        if (e.cancelable) e.preventDefault(); // prevent page scroll only while a card is lifted
+        drag.lastY = t.clientY;
+        if (!drag.moved && Math.abs(t.clientY - drag.startY) > SLOP_PX) {
+          drag.moved = true;
+          // A sorted hub: the order on screen becomes the custom order, then the drag carries on.
+          adoptSortAsCustom();
+        }
+        update();
+      };
+
       const begin = () => {
         if (!press) return;
         const card = press.card;
@@ -4192,6 +4207,7 @@
         const ids = cards.map((c) => c.getAttribute('data-card-game-id'));
         drag = { card, cards, ids, from, to: from, tops, heights, gap, startY: lastTouchY, lastY: lastTouchY, scroll0, raf: 0, moved: false };
         setGestureDragging(true);
+        grid.addEventListener('touchmove', onActiveDragTouchMove, { passive: false });
         grid.classList.add('drag-active');
         card.classList.add('dragging');
         haptic('start');
@@ -4236,6 +4252,7 @@
       const finish = (commit) => {
         clearPress();
         if (!drag) return;
+        grid.removeEventListener('touchmove', onActiveDragTouchMove);
         cancelAnimationFrame(drag.raf);
         update(); // use the final finger position, even if no frame has run since the last move
         const { from, to, cards, ids, moved, card } = drag;
@@ -4273,24 +4290,14 @@
       }, { passive: true });
 
       grid.addEventListener('touchmove', (e) => {
+        if (drag) return;
         const t = e.touches[0];
         if (!t) return;
         lastTouchY = t.clientY;
-        if (drag) {
-          e.preventDefault(); // the page must not scroll while a card is lifted
-          drag.lastY = t.clientY;
-          if (!drag.moved && Math.abs(t.clientY - drag.startY) > SLOP_PX) {
-            drag.moved = true;
-            // A sorted hub: the order on screen becomes the custom order, then the drag carries on.
-            adoptSortAsCustom();
-          }
-          update();
-          return;
-        }
         if (press && (Math.abs(t.clientX - press.x) > SLOP_PX || Math.abs(t.clientY - press.y) > SLOP_PX)) {
           clearPress(); // it's a scroll or swipe, not a long press
         }
-      }, { passive: false });
+      }, { passive: true });
 
       grid.addEventListener('touchend', (e) => {
         if (drag && e.changedTouches && e.changedTouches[0]) drag.lastY = e.changedTouches[0].clientY;
@@ -4839,7 +4846,22 @@
       const step = () => {
         try {
           if (fi < 0) {
-            if (ti >= tabs.length) { Pager.stopDrag(); NavIndicator.place(activeTab); done(); return; }
+            if (ti >= tabs.length) {
+              Pager.stopDrag();
+              NavIndicator.place(activeTab);
+              // Keep all warmed off-screen pages parked and marked drawn so the very first swipe after launch
+              // hits Pager.prime() at 120Hz with zero layout or paint work.
+              tabs.forEach((tab) => {
+                const el = document.getElementById(TAB_VIEW_IDS[tab]);
+                if (el) {
+                  Pager.park(tab, false);
+                  el.__drawnAt = window.scrollY;
+                  el.dataset.redraw = '';
+                }
+              });
+              done();
+              return;
+            }
             const tab = tabs[ti];
             if (!Pager.attach(tab, TAB_ORDER.indexOf(tab) > at ? 1 : -1)) { ti += 1; requestAnimationFrame(step); return; }
             fi = 0;
@@ -4914,7 +4936,7 @@
         if (!el.animate) return;
         el.getAnimations().forEach((a) => a.cancel());
         el.animate(
-          [{ opacity: 0, transform: 'translate3d(0,-6px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+          [{ opacity: 0, transform: 'translate3d(0,-8px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
           { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
         );
       });
@@ -4994,8 +5016,8 @@
             && !e.target.closest('.fold-chev')) return;
           // Settings (1.9.2): one section open at a time.
           if (isSettingsCard(card)) {
+            haptic('tick');
             if (card.classList.contains('fold-open')) closeSettingsSection(); else openSettingsSection(card.dataset.fold);
-            setTimeout(() => haptic('tick'), 0);
             return;
           }
           setFold(card, !card.classList.contains('fold-open'), true);
@@ -5078,6 +5100,7 @@
 
       // Single Write Phase 1: close other open cards, open target card together, and clear in-flight sibling transforms.
       cards.forEach((c) => {
+        c.classList.remove('fold-gliding');
         if (c !== card && c.classList.contains('fold-open')) {
           cancelFoldAnimations(c);
           c.classList.remove('fold-open');
@@ -5111,7 +5134,7 @@
         }
       }
 
-      // Single Animation Phase (100% GPU compositor: transform + opacity only, zero software clip-path rasterization).
+      // Single Animation Phase (100% GPU compositor: gliding sibling cards sit at z-index:2 and smoothly uncover the opened card).
       const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
       const dur = 220;
       bumpMotionBusy(dur + 25);
@@ -5124,7 +5147,11 @@
         if (Math.min(prevTop, visualNextTop) > vh) return;
         const dy = prevTop - visualNextTop;
         if (!dy) return;
-        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: dur, easing: ease });
+        n.classList.add('fold-gliding');
+        const a = n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: dur, easing: ease });
+        const clearGlide = () => n.classList.remove('fold-gliding');
+        if (a && a.finished) a.finished.then(clearGlide, clearGlide);
+        else setTimeout(clearGlide, dur + 20);
       });
 
       // Defer JNI model scan until after the 220ms opening FLIP finishes so mid-flight frames stay 120Hz pure.
@@ -11357,7 +11384,16 @@
         historyBlock.appendChild(ghost);
         return ghost;
       };
+      let pendingHistCommit = null;
+      const flushPendingHistCommit = () => {
+        if (typeof pendingHistCommit === 'function') {
+          const fn = pendingHistCommit;
+          pendingHistCommit = null;
+          fn();
+        }
+      };
       const goHistoryPage = (delta, fromDragDx, fromVelocity) => {
+        flushPendingHistCommit();
         const pageCount = Math.max(1, historyTotalPages || HubUiHelpers.paginateHistoryByDay(filteredHistoryLogs(), HISTORY_PAGE_SIZE).length);
         const next = Math.min(Math.max(0, historyPage + delta), pageCount - 1);
         if (next === historyPage) return false;
@@ -11401,7 +11437,7 @@
 
         const targetX = -dir * span;
         const curve = Pager.settleCurve(dragX, targetX, vel, span);
-        const ms = Math.max(220, Math.min(340, curve.ms));
+        const ms = Math.max(230, Math.min(350, curve.ms));
         const ease = curve.ease;
         const startX = curve.start;
         const inStartX = startX + dir * span;
@@ -11482,6 +11518,7 @@
         if (!hs.locked) {
           if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { hs = null; return; }
           if (Math.abs(dx) < 10) return;
+          flushPendingHistCommit();
           hs.locked = true;
           setGestureDragging(true);
           hs.x += dx > 0 ? 10 : -10;
@@ -11518,8 +11555,67 @@
         const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
         const canTurn = !cancelled && !flickBack && !c.blocked && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22));
         if (canTurn) {
+          const dir = c.dx < 0 ? 1 : -1;
+          const pageCount = Math.max(1, historyTotalPages || (lastHistoryPages ? lastHistoryPages.length : 1));
+          const targetPage = Math.min(Math.max(0, historyPage + dir), pageCount - 1);
+          if (targetPage !== historyPage && c.preview && c.previewDir === dir && !REDUCED_MOTION && l && typeof l.animate === 'function' && typeof c.preview.animate === 'function') {
+            // Zero-DOM-rebuild release: reuse the already-drawn preview panel directly on the GPU,
+            // matching Weekly Recap's exact settle curve, then swap the real DOM invisibly on finish.
+            const prevGhost = c.preview;
+            c.preview = null;
+            const span = c.span;
+            const targetX = -dir * span;
+            const curve = Pager.settleCurve(c.dx, targetX, vel, span);
+            const ms = Math.max(230, Math.min(350, curve.ms));
+            const ease = curve.ease;
+            const startX = curve.start;
+            bumpMotionBusy(ms + 25);
+            haptic('tick');
+
+            historyPage = targetPage;
+            const pageLabel = document.getElementById('historyPageLabel');
+            if (pageLabel) pageLabel.textContent = `Page ${targetPage + 1} of ${pageCount}`;
+            const prevBtn = document.getElementById('btnHistoryPrev');
+            const nextBtn = document.getElementById('btnHistoryNext');
+            if (prevBtn) prevBtn.disabled = targetPage === 0;
+            if (nextBtn) nextBtn.disabled = targetPage >= pageCount - 1;
+            const label = document.querySelector('#historyPager .page-label');
+            if (label && typeof label.animate === 'function') {
+              label.getAnimations().forEach((a) => a.cancel());
+              label.animate([{ transform: `translate3d(${dir * 14}px,0,0)`, opacity: 0.35 }, { transform: 'translate3d(0,0,0)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            }
+
+            l.getAnimations().forEach((a) => a.cancel());
+            const lAnim = l.animate(
+              [{ transform: `translate3d(${startX}px,0,0)` }, { transform: `translate3d(${targetX}px,0,0)` }],
+              { duration: ms, easing: ease, fill: 'forwards' }
+            );
+            const pAnim = prevGhost.animate(
+              [{ transform: `translate3d(${startX + dir * span}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
+              { duration: ms, easing: ease, fill: 'forwards' }
+            );
+            let committed = false;
+            const commit = () => {
+              if (committed) return;
+              committed = true;
+              clearTimeout(histGhostTimer);
+              if (pendingHistCommit === commit) pendingHistCommit = null;
+              try { lAnim.cancel(); } catch (_) {}
+              try { pAnim.cancel(); } catch (_) {}
+              l.style.transition = '';
+              l.style.transform = '';
+              l.style.opacity = '';
+              renderHistoryList();
+              statsRenderedKey = statsRenderKey();
+              if (prevGhost.parentNode) prevGhost.remove();
+            };
+            pendingHistCommit = commit;
+            if (pAnim && pAnim.finished) pAnim.finished.then(commit, commit);
+            histGhostTimer = setTimeout(commit, ms + 40);
+            return;
+          }
           dropHistPreview(c);
-          if (goHistoryPage(c.dx < 0 ? 1 : -1, c.dx, vel)) { haptic('tick'); return; }
+          if (goHistoryPage(dir, c.dx, vel)) { haptic('tick'); return; }
         }
         const prevGhost = c.preview;
         const prevDir = c.previewDir;
@@ -11704,36 +11800,42 @@
       document.addEventListener('touchcancel', (e) => endSwipe(e, true), { passive: true });
 
       // Pull down from the top of the Daily Hub to check for app updates and sync NYT results.
+      // Attach the non-passive touchmove listener ONLY when a touch starts at scrollY <= 2 on
+      // the Daily Hub, and detach it as soon as the gesture aborts or ends, so normal scrolling
+      // stays 100% on Chromium's GPU compositor thread.
       let hubPull = null;
-      document.addEventListener('touchstart', (e) => {
-        hubPull = null;
-        if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
-        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
-        if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) return;
-        const el = e.target;
-        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer, .gc-result-score')) return;
-        hubPull = { x: e.touches[0].clientX, y: e.touches[0].clientY, active: false, pulled: 0, ready: false };
-      }, { passive: true });
-
-      document.addEventListener('touchmove', (e) => {
-        if (!hubPull || !e.touches || e.touches.length !== 1) return;
+      let hubPullMoveAttached = false;
+      const detachHubPullMove = () => {
+        if (!hubPullMoveAttached) return;
+        hubPullMoveAttached = false;
+        document.removeEventListener('touchmove', onHubPullMove);
+      };
+      const onHubPullMove = (e) => {
+        if (!hubPull || !e.touches || e.touches.length !== 1) {
+          detachHubPullMove();
+          return;
+        }
         if (activeTab !== 'dashboard' || HubPullRefresh.busy || document.querySelector('#gamesGrid.drag-active')) {
           if (hubPull.active) {
             setGestureDragging(false);
             HubPullRefresh.setVisual(0, false, false, true);
           }
           hubPull = null;
+          detachHubPullMove();
           return;
         }
         const dx = e.touches[0].clientX - hubPull.x;
         const dy = e.touches[0].clientY - hubPull.y;
         if (!hubPull.active) {
           if (dy < 8) {
-            if (dy < -8 || Math.abs(dx) > 12) hubPull = null;
+            if (dy < -8 || Math.abs(dx) > 12) {
+              hubPull = null;
+              detachHubPullMove();
+            }
             return;
           }
-          if (Math.abs(dx) > dy * 0.8) { hubPull = null; return; }
-          if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) { hubPull = null; return; }
+          if (Math.abs(dx) > dy * 0.8) { hubPull = null; detachHubPullMove(); return; }
+          if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) { hubPull = null; detachHubPullMove(); return; }
           hubPull.active = true;
           setGestureDragging(true);
         }
@@ -11751,9 +11853,22 @@
         if (hubPull.ready && !wasReady) haptic('tick');
         HubPullRefresh.setVisual(pulled, hubPull.ready, false, false);
         if (e.cancelable) e.preventDefault();
-      }, { passive: false });
+      };
+      document.addEventListener('touchstart', (e) => {
+        hubPull = null;
+        detachHubPullMove();
+        if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
+        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
+        if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) return;
+        const el = e.target;
+        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer, .gc-result-score')) return;
+        hubPull = { x: e.touches[0].clientX, y: e.touches[0].clientY, active: false, pulled: 0, ready: false };
+        hubPullMoveAttached = true;
+        document.addEventListener('touchmove', onHubPullMove, { passive: false });
+      }, { passive: true });
 
       const endHubPull = (cancelled) => {
+        detachHubPullMove();
         const p = hubPull;
         hubPull = null;
         if (!p || !p.active) return;
@@ -12306,7 +12421,16 @@
         wrap.appendChild(ghost);
         return ghost;
       };
+      let pendingCalCommit = null;
+      const flushPendingCalCommit = () => {
+        if (typeof pendingCalCommit === 'function') {
+          const fn = pendingCalCommit;
+          pendingCalCommit = null;
+          fn();
+        }
+      };
       const shiftCalendarMonth = (delta, fromDragDx, fromVelocity) => {
+        flushPendingCalCommit();
         if (!delta) return;
         const grid = document.getElementById('calendarDaysGrid');
         const swipeWrap = grid && grid.parentElement;
@@ -12444,6 +12568,7 @@
           if (!cs.locked) {
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { cs = null; return; }
             if (Math.abs(dx) < 10) return;
+            flushPendingCalCommit();
             cs.locked = true;
             setGestureDragging(true);
             cs.x += dx > 0 ? 10 : -10;
@@ -12469,9 +12594,69 @@
           const cancelled = Boolean(e && e.type === 'touchcancel');
           const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
           if (!cancelled && !flickBack && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22))) {
+            const dir = c.dx < 0 ? 1 : -1;
+            if (c.preview && c.previewDir === dir && !REDUCED_MOTION && g && typeof g.animate === 'function' && typeof c.preview.animate === 'function') {
+              // Zero-DOM-rebuild release: reuse the already-drawn calendar preview directly on the GPU,
+              // matching Weekly Recap's exact settle curve, then swap the real DOM invisibly on finish.
+              const prevGhost = c.preview;
+              c.preview = null;
+              const span = c.span;
+              const targetX = -dir * span;
+              const curve = Pager.settleCurve(c.dx, targetX, vel, span);
+              const ms = Math.max(230, Math.min(350, curve.ms));
+              const ease = curve.ease;
+              const startX = curve.start;
+              bumpMotionBusy(ms + 25);
+              haptic('tick');
+
+              const totalMonths = calendarYear * 12 + calendarMonth + dir;
+              calendarYear = Math.floor(totalMonths / 12);
+              calendarMonth = ((totalMonths % 12) + 12) % 12;
+              const label = document.getElementById('calendarMonthLabel');
+              if (label) {
+                label.textContent = formatCalendarMonthLabel(calendarYear, calendarMonth);
+                if (typeof label.animate === 'function') {
+                  label.getAnimations().forEach((a) => a.cancel());
+                  label.animate(
+                    [{ transform: `translate3d(${dir * 14}px,0,0)`, opacity: 0.35 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+                    { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                  );
+                }
+              }
+
+              g.getAnimations().forEach((a) => a.cancel());
+              const gAnim = g.animate(
+                [{ transform: `translate3d(${startX}px,0,0)` }, { transform: `translate3d(${targetX}px,0,0)` }],
+                { duration: ms, easing: ease, fill: 'forwards' }
+              );
+              const pAnim = prevGhost.animate(
+                [{ transform: `translate3d(${startX + dir * span}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
+                { duration: ms, easing: ease, fill: 'forwards' }
+              );
+              let committed = false;
+              const commit = () => {
+                if (committed) return;
+                committed = true;
+                clearTimeout(calGhostTimer);
+                if (pendingCalCommit === commit) pendingCalCommit = null;
+                try { gAnim.cancel(); } catch (_) {}
+                try { pAnim.cancel(); } catch (_) {}
+                g.style.transition = '';
+                g.style.transform = '';
+                g.style.opacity = '';
+                renderGameCalendar({ skipRecompute: true, skipStats: true });
+                if (recapPeriod === 'month') renderRecap();
+                statsRenderedKey = statsRenderKey();
+                if (prevGhost.parentNode) prevGhost.remove();
+              };
+              pendingCalCommit = commit;
+              if (pAnim && pAnim.finished) pAnim.finished.then(commit, commit);
+              calGhostTimer = setTimeout(commit, ms + 40);
+              return;
+            }
             dropCalPreview(c);
             haptic('tick');
-            shiftCalendarMonth(c.dx < 0 ? 1 : -1, c.dx, vel);
+            shiftCalendarMonth(dir, c.dx, vel);
             return;
           }
           const prevGhost = c.preview;

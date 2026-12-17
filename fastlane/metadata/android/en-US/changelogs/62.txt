@@ -1,0 +1,4 @@
+- Daily Hub scrolling: removed permanent non-passive touchmove listeners so scrolling stays on the GPU compositor thread at 120Hz, and isolated card paints.
+- First-launch tab swipes: pre-parked Scores & Settings under the launch cover and deferred startup warmup so the very first swipe is instant.
+- Settings menus: pre-promoted section cards and removed mid-tap containment resets to eliminate unfold stutters.
+- Calendar & Score History: zero-DOM-rebuild GPU release glide matching Weekly Recap.
