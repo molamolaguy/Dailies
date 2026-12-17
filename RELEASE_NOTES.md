@@ -1,9 +1,12 @@
 # Dailies 1.16.6
 
-Removes the **Play Tomorrow's Puzzle (+1 Day)** date-spoofing enhancement so every daily game runs cleanly with your device's real clock. It installs over 1.16.5 and keeps all your games, scores, API key, and settings. If you're on 1.16.5, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+Removes the **Play Tomorrow's Puzzle (+1 Day)** date-spoofing enhancement, adds automatic **Gemini 3.5 Flash-Lite** fallback in the WebView AI assistant, silences the startup NYT sync notification, and cleans up the Agentic Assistance API key UI. It installs over 1.16.5 and keeps all your games, scores, API key, and settings. If you're on 1.16.5, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
 
 ## Changes
-- **Removed Play Tomorrow's Puzzle (+1 Day).** Removed the `+1 Day` toggle, NYT `+1d` sub-option, per-game Edit toggle, `+1d` badges/card highlights, and `date-spoof.js` WebView clock hook so games no longer break from spoofed dates. All other Game Enhancements (**Keep Screen Awake**, **Mute Game Audio**, **Smart Timer Pause**, **Collapsible Game Bar**, and **Agentic Assistance**) remain intact.
+- **Removed Play Tomorrow's Puzzle (+1 Day).** Removed the `+1 Day` toggle, NYT `+1d` sub-option, per-game Edit toggle, `+1d` badges/card highlights, and `date-spoof.js` WebView clock hook so games always run cleanly with your device's real clock.
+- **Automatic AI Assistant fallback in the WebView player.** When **Gemini 4 Hydrogen** is overloaded (HTTP 503/429/5xx) or stalls for 18s — or when on-device Gemini Nano is unavailable/fails while an API key is saved — the floating AI assistant automatically switches to **Gemini 3.5 Flash-Lite** and streams the answer seamlessly.
+- **No NYT sync toast on app startup.** Startup NYT syncing still updates your daily solves silently before the hub appears, without popping up a "Synced from NYT Games" toast (manual Sync Now and pull-to-refresh still show confirmation).
+- **Cleaner Agentic Assistance API key settings.** Removed the "Get free key" link and automatically hide the API key input box and Save/Test/Clear buttons once a key is saved (with a compact **Change** action if you ever need to replace it).
 
 ## Requirements
 - Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).

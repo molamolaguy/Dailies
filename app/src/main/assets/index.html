@@ -703,9 +703,12 @@
                 <div id="agenticApiKeyBox" class="hidden space-y-2 pt-1 border-t border-slate-800/80">
                   <div class="flex items-center justify-between gap-2">
                     <label for="inputAgenticApiKey" class="text-[11px] font-bold text-slate-200">Gemini API Key (AI Studio)</label>
-                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300">Get free key ↗</a>
                   </div>
-                  <div class="flex items-center gap-1.5">
+                  <div id="agenticApiKeySavedRow" class="hidden flex items-center justify-between gap-2 text-[11px]">
+                    <span id="agenticApiKeySavedText" class="text-emerald-300/90 font-semibold">API key saved</span>
+                    <button id="btnEditAgenticApiKey" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 shrink-0">Change</button>
+                  </div>
+                  <div id="agenticApiKeyEditorRow" class="flex items-center gap-1.5">
                     <input id="inputAgenticApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste AIza... key" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
                     <button id="btnSaveAgenticApiKey" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Save</button>
                     <button id="btnTestAgenticApiKey" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold shrink-0">Test</button>
@@ -5457,7 +5460,8 @@
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
       '1.16.6': [
-        ['sparkle', 'Removed +1 Day Date Spoofing', 'Removed the Play Tomorrow\'s Puzzle (+1 Day) enhancement and its date-spoofing script so all daily games run with your device\'s real clock without breaking server checks or daily resets.']
+        ['sparkle', 'Removed +1 Day Date Spoofing & AI Assistant Fallback', 'Removed Play Tomorrow\'s Puzzle (+1 Day) so games always use your real clock, and added automatic fallback to Gemini 3.5 Flash-Lite in the in-game AI assistant whenever Gemini 4 Hydrogen or on-device Nano is busy or times out.'],
+        ['check', 'Quieter Startup & Cleaner Agentic Settings', 'Silenced the NYT Games sync toast during app startup (it still syncs quietly in the background), removed the "Get free key" link, and automatically hide the API key input and Save/Test/Clear buttons once your key is saved.']
       ],
       '1.16.5': [
         ['calendar', 'Smart +1 Day Eligibility & Per-Game Control', 'Automatically turns off +1 Day for known server-clock games (Krillion, PokéKrillion, NYT Games, and Nintendoku), strengthens live duplicate-puzzle date detection, and adds a per-game +1 Day toggle in Edit Game.'],
@@ -7736,9 +7740,14 @@
       return String(id || '').startsWith('api:');
     }
 
+    let agenticApiKeyEditing = false;
+
     function syncAgenticApiKeyUi(hasKey, masked) {
       const box = document.getElementById('agenticApiKeyBox');
       const sel = document.getElementById('settingAgenticModel');
+      const editorRow = document.getElementById('agenticApiKeyEditorRow');
+      const savedRow = document.getElementById('agenticApiKeySavedRow');
+      const savedTxt = document.getElementById('agenticApiKeySavedText');
       const input = document.getElementById('inputAgenticApiKey');
       const testBtn = document.getElementById('btnTestAgenticApiKey');
       const clearBtn = document.getElementById('btnClearAgenticApiKey');
@@ -7748,14 +7757,21 @@
       if (!show) return;
       let keyPresent = hasKey;
       let keyMask = masked;
-      if (typeof keyPresent !== 'boolean') {
+      if (typeof keyPresent !== 'boolean' || (keyPresent && !keyMask)) {
         try {
           if (window.AndroidBridge && typeof window.AndroidBridge.getAgenticApiKeyState === 'function') {
             const st = JSON.parse(window.AndroidBridge.getAgenticApiKeyState() || '{}');
-            keyPresent = Boolean(st.hasKey);
-            keyMask = String(st.masked || '');
+            if (typeof keyPresent !== 'boolean') keyPresent = Boolean(st.hasKey);
+            if (!keyMask) keyMask = String(st.masked || '');
           }
         } catch (e) {}
+      }
+      if (!keyPresent) agenticApiKeyEditing = false;
+      const showEditor = !keyPresent || agenticApiKeyEditing;
+      if (editorRow) editorRow.classList.toggle('hidden', !showEditor);
+      if (savedRow) savedRow.classList.toggle('hidden', showEditor);
+      if (savedTxt) {
+        savedTxt.textContent = keyMask ? `API key saved (${keyMask})` : 'API key saved';
       }
       if (input) {
         input.placeholder = keyPresent && keyMask ? `Saved (${keyMask}) · paste to replace` : 'Paste AIza... key';
@@ -7916,7 +7932,7 @@
             `Added ${plural(res.addedCount, 'result')} across ${plural(res.touchedGameIds.length, 'game')}.`,
             'emerald'
           );
-        } else if (res.updatedTodayGames.length > 0) {
+        } else if ((source === 'manual' || source === 'pull') && res.updatedTodayGames.length > 0) {
           showToast(
             'Synced from NYT Games',
             `${res.updatedTodayGames.join(', ')} marked completed for today.`,
@@ -11368,7 +11384,15 @@
       const saveApiKeyBtn = document.getElementById('btnSaveAgenticApiKey');
       const testApiKeyBtn = document.getElementById('btnTestAgenticApiKey');
       const clearApiKeyBtn = document.getElementById('btnClearAgenticApiKey');
+      const editApiKeyBtn = document.getElementById('btnEditAgenticApiKey');
       const apiKeyInput = document.getElementById('inputAgenticApiKey');
+      if (editApiKeyBtn) {
+        editApiKeyBtn.addEventListener('click', () => {
+          agenticApiKeyEditing = true;
+          syncAgenticApiKeyUi();
+          if (apiKeyInput) apiKeyInput.focus();
+        });
+      }
       if (saveApiKeyBtn && apiKeyInput) {
         saveApiKeyBtn.addEventListener('click', () => {
           const raw = (apiKeyInput.value || '').trim();
@@ -11379,7 +11403,8 @@
           }
           try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(raw); } catch (e) {}
           apiKeyInput.value = '';
-          syncAgenticApiKeyUi();
+          agenticApiKeyEditing = false;
+          syncAgenticApiKeyUi(true);
           requestGeminiNanoStatus(true);
           if (window.AndroidBridge && typeof window.AndroidBridge.testAgenticApiKey === 'function') {
             const stEl = document.getElementById('geminiNanoStatusText');
@@ -11399,6 +11424,7 @@
       if (clearApiKeyBtn && apiKeyInput) {
         clearApiKeyBtn.addEventListener('click', () => {
           apiKeyInput.value = '';
+          agenticApiKeyEditing = false;
           try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(''); } catch (e) {}
           syncAgenticApiKeyUi(false, '');
           requestGeminiNanoStatus(true);

@@ -100,20 +100,36 @@ object GeminiApiClient {
         }
     }
 
-    /** Streams a multimodal response from the Gemini Developer API over SSE. */
+    const val FALLBACK_PROFILE_ID = "api:gemini-3.5-flash-lite"
+    private const val PRIMARY_TIMEOUT_WITH_FALLBACK_MS = 18_000
+    private const val STREAM_READ_TIMEOUT_MS = 45_000
+
+    fun fallbackSpecFor(spec: ApiModelSpec): ApiModelSpec? =
+        if (spec.profileId == FALLBACK_PROFILE_ID) null else specForProfile(FALLBACK_PROFILE_ID)
+
+    private class RetriableApiException(val httpCode: Int, message: String) : IllegalStateException(message)
+
+    /**
+     * Streams a multimodal response from the Gemini Developer API over SSE.
+     * When the selected model has a fallback (e.g. Gemini 4 Hydrogen -> Gemini 3.5 Flash-Lite) and
+     * fails before emitting output due to overload (503/429/5xx), timeout, or an empty stream,
+     * automatically fails over to the fallback model and invokes [onFallback].
+     */
     fun streamHint(
         apiKey: String,
         profileId: String,
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        onFallback: ((ApiModelSpec) -> Unit)? = null
     ): Flow<String> = flow {
         val key = apiKey.trim()
         if (key.isEmpty()) {
             throw IllegalStateException("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
         }
-        val spec = specForProfile(profileId) ?: MODELS.first()
+        val primarySpec = specForProfile(profileId) ?: MODELS.first()
+        val fallbackSpec = fallbackSpecFor(primarySpec)
         val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
         val jpegBase64 = if (hasImage && bitmap != null) encodeJpegBase64(bitmap) else null
 
@@ -135,6 +151,51 @@ object GeminiApiClient {
         }
         parts.put(JSONObject().apply { put("text", prompt) })
 
+        val specsToTry = if (fallbackSpec != null) listOf(primarySpec, fallbackSpec) else listOf(primarySpec)
+        var lastError: Throwable? = null
+
+        for ((idx, spec) in specsToTry.withIndex()) {
+            val hasNextFallback = idx + 1 < specsToTry.size
+            if (idx > 0) {
+                onFallback?.invoke(spec)
+            }
+            var emittedAny = false
+            try {
+                streamSingleModel(
+                    apiKey = key,
+                    spec = spec,
+                    parts = parts,
+                    readTimeoutMs = if (hasNextFallback) PRIMARY_TIMEOUT_WITH_FALLBACK_MS else STREAM_READ_TIMEOUT_MS
+                ) { chunk ->
+                    emittedAny = true
+                    emit(chunk)
+                }
+                if (emittedAny || !hasNextFallback) {
+                    return@flow
+                }
+                lastError = IllegalStateException("${spec.label} returned an empty response.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val canFallback = hasNextFallback && !emittedAny && (
+                    e is RetriableApiException ||
+                        e is java.net.SocketTimeoutException ||
+                        e is java.io.IOException
+                    )
+                if (!canFallback) throw e
+                lastError = e
+            }
+        }
+        if (lastError != null) throw lastError
+    }.flowOn(Dispatchers.IO)
+
+    private suspend fun streamSingleModel(
+        apiKey: String,
+        spec: ApiModelSpec,
+        parts: JSONArray,
+        readTimeoutMs: Int,
+        onChunk: suspend (String) -> Unit
+    ) {
         val isGemini4 = spec.modelId.startsWith("gemini-4-")
         val genConfig = JSONObject().apply {
             put("maxOutputTokens", 4096)
@@ -165,11 +226,11 @@ object GeminiApiClient {
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 60_000
+                connectTimeout = 12_000
+                readTimeout = readTimeoutMs
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream")
-                setRequestProperty("x-goog-api-key", key)
+                setRequestProperty("x-goog-api-key", apiKey)
             }
             conn.outputStream.use { os ->
                 os.write(body.toString().toByteArray(Charsets.UTF_8))
@@ -181,7 +242,11 @@ object GeminiApiClient {
                 val errBody = runCatching {
                     conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 }.getOrDefault("")
-                throw IllegalStateException(parseHttpError(code, errBody, spec.label))
+                val msg = parseHttpError(code, errBody, spec.label)
+                if (code == 429 || code in 500..599) {
+                    throw RetriableApiException(code, msg)
+                }
+                throw IllegalStateException(msg)
             }
 
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
@@ -192,13 +257,13 @@ object GeminiApiClient {
                     val jsonStr = line.removePrefix("data:").trim()
                     if (jsonStr.isEmpty() || jsonStr == "[DONE]") continue
                     val textChunk = extractTextFromSseChunk(jsonStr)
-                    if (textChunk.isNotEmpty()) emit(textChunk)
+                    if (textChunk.isNotEmpty()) onChunk(textChunk)
                 }
             }
         } finally {
             conn?.disconnect()
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private fun extractTextFromSseChunk(jsonStr: String): String {
         val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return ""
