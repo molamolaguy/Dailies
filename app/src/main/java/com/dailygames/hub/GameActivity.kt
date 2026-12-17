@@ -66,6 +66,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.JavaScriptReplyProxy
@@ -509,7 +510,21 @@ class GameActivity : ComponentActivity() {
                 compoundDrawablePadding = dp(8)
             }
         }
-        container = FrameLayout(this).apply {
+        container = object : FrameLayout(this) {
+            override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean {
+                // Never allow EditText cursor focus inside the floating AI card to pan container or ViewRootImpl.
+                if (child === geminiCard || imeOwnedByGemini) return false
+                return super.requestChildRectangleOnScreen(child, rectangle, immediate)
+            }
+
+            override fun scrollTo(x: Int, y: Int) {
+                if (imeOwnedByGemini && (x != 0 || y != 0)) {
+                    super.scrollTo(0, 0)
+                    return
+                }
+                super.scrollTo(x, y)
+            }
+        }.apply {
             setBackgroundColor(surfaceColor)
             addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -532,22 +547,39 @@ class GameActivity : ComponentActivity() {
 
         // Scaffold Window Insets listener: includes both systemBars/cutout AND IME keyboard insets (K2).
         // When the keyboard opens for the floating AI overlay (`imeOwnedByGemini`), the underlying WebView
-        // receives zero IME bottom padding so the game board never resizes, reflows, or shifts on screen,
-        // while the floating AI card glides smoothly above the keyboard.
+        // receives zero IME bottom padding, zero ViewRootImpl panning, and stays freely scrollable/pannable
+        // underneath while `geminiCard` glides smoothly above the keyboard purely via GPU `translationY`.
         ViewCompat.setOnApplyWindowInsetsListener(container) { _, windowInsets ->
             val sysBars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val tappableNav = windowInsets.getInsets(WindowInsetsCompat.Type.tappableElement())
             val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val wasImeOpen = lastImeBottomPx > 0
             lastImeBottomPx = ime.bottom
+            lastSysBottomInsetPx = sysBars.bottom
+
+            if (wasImeOpen && ime.bottom == 0 && imeOwnedByGemini) {
+                // Keyboard was dismissed (e.g. via system Back / down-arrow or Send): restore normal WebView focus.
+                geminiInputFocused = false
+                if (geminiInputView?.hasFocus() == true) {
+                    geminiInputView?.clearFocus()
+                }
+                setWebViewTouchFocusEnabled(true)
+            }
             if (ime.bottom == 0 && !geminiInputFocused && geminiInputView?.hasFocus() != true) {
                 if (imeOwnedByGemini) {
                     imeOwnedByGemini = false
-                    setLegacySoftInputAdjustNothing(false)
+                    setGeminiSoftInputAdjustNothing(false)
+                    setWebViewTouchFocusEnabled(true)
                 }
             } else if (geminiCard?.visibility == View.VISIBLE && (geminiInputFocused || geminiInputView?.hasFocus() == true)) {
                 imeOwnedByGemini = true
+                setGeminiSoftInputAdjustNothing(true)
+                if (ime.bottom > 0) setWebViewTouchFocusEnabled(false)
+            }
+            if (imeOwnedByGemini && container.scrollY != 0) {
+                container.scrollTo(0, 0)
             }
             val imeForGeminiOverlay = imeOwnedByGemini
             val webImeBottom = if (imeForGeminiOverlay) 0 else ime.bottom
@@ -594,13 +626,28 @@ class GameActivity : ComponentActivity() {
                 lp.topMargin = sysBars.top + dp(6)
                 collapsedBarPill?.layoutParams = lp
             }
-            // The floating cards and banner follow the keyboard, navigation bar, and horizontal cutouts.
-            listOfNotNull(donePrompt, screenPrompt, geminiCard).forEach { card ->
+            // Non-draggable sheets follow overlayBottomInset via bottomMargin; geminiCard keeps a steady
+            // sysBars.bottom margin and floats above the IME purely via GPU translationY so top-dragged
+            // cards never jump when the keyboard opens or closes.
+            listOfNotNull(donePrompt, screenPrompt).forEach { card ->
                 (card.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     lp.leftMargin = dp(12) + sysBars.left
                     lp.rightMargin = dp(12) + sysBars.right
                     lp.bottomMargin = dp(20) + overlayBottomInset
                     card.layoutParams = lp
+                }
+            }
+            geminiCard?.let { card ->
+                (card.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    val lm = dp(12) + sysBars.left
+                    val rm = dp(12) + sysBars.right
+                    val bm = dp(20) + sysBars.bottom
+                    if (lp.leftMargin != lm || lp.rightMargin != rm || lp.bottomMargin != bm) {
+                        lp.leftMargin = lm
+                        lp.rightMargin = rm
+                        lp.bottomMargin = bm
+                        card.layoutParams = lp
+                    }
                 }
             }
             (banner.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
@@ -609,6 +656,7 @@ class GameActivity : ComponentActivity() {
                 lp.bottomMargin = dp(28) + overlayBottomInset
                 banner.layoutParams = lp
             }
+            clampGeminiCardBounds()
             root.post { clampGeminiCardBounds() }
             pushSafeAreaHintsToWebView(webImeBottom > 0)
             val unconsumedGestureBottom = if (rootBottomPad == 0) sysBars.bottom else 0
@@ -618,6 +666,28 @@ class GameActivity : ComponentActivity() {
                 .setInsets(WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.NONE)
                 .build()
         }
+
+        // Smooth 120Hz frame-by-frame IME animation callback so geminiCard glides in lockstep with
+        // the Pixel soft keyboard purely via translationY without touching WebView layout.
+        ViewCompat.setWindowInsetsAnimationCallback(
+            container,
+            object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>
+                ): WindowInsetsCompat {
+                    val sysBottom = insets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                    ).bottom
+                    val liveImeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                    lastSysBottomInsetPx = sysBottom
+                    lastImeBottomPx = liveImeBottom
+                    lastBottomInsetPx = maxOf(sysBottom, liveImeBottom)
+                    clampGeminiCardBounds()
+                    return insets
+                }
+            }
+        )
 
         window.setBackgroundDrawable(surfaceColor.toDrawable())
         setContentView(container)
@@ -654,12 +724,14 @@ class GameActivity : ComponentActivity() {
     private var collapsedBarPill: View? = null
     private var barCollapsed = false
     private var lastTopInsetPx = 0
+    private var lastSysBottomInsetPx = 0
     private var lastBottomInsetPx = 0
     private var lastLeftInsetPx = 0
     private var lastRightInsetPx = 0
     private var lastImeBottomPx = 0
     private var geminiInputFocused = false
     private var imeOwnedByGemini = false
+    private var geminiRestTransY = 0f
     private var geminiScopeRef: CoroutineScope? = null
     private fun geminiScope(): CoroutineScope = geminiScopeRef ?: CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, t ->
@@ -1843,7 +1915,8 @@ class GameActivity : ComponentActivity() {
             probeAcceptUntil = 0L
         }
         // Floating AI card keyboard isolation: touches inside geminiCard arm zero-shift IME mode before focus,
-        // while touching the underlying game board tucks an open AI keyboard away without shifting WebView.
+        // while touches on the visible game area keep the underlying WebView scrollable/interactive without
+        // stealing focus or shifting layout.
         if (a == MotionEvent.ACTION_DOWN) {
             val gCard = geminiCard
             if (gCard != null && gCard.visibility == View.VISIBLE) {
@@ -1853,12 +1926,11 @@ class GameActivity : ComponentActivity() {
                     .contains(ev.rawX.toInt(), ev.rawY.toInt())
                 if (hitGemini) {
                     imeOwnedByGemini = true
-                    setLegacySoftInputAdjustNothing(true)
-                } else if (geminiInputFocused || geminiInputView?.hasFocus() == true) {
-                    hideGeminiKeyboard()
-                } else if (lastImeBottomPx == 0 && imeOwnedByGemini) {
+                    setGeminiSoftInputAdjustNothing(true)
+                } else if (lastImeBottomPx == 0 && !geminiInputFocused && geminiInputView?.hasFocus() != true && imeOwnedByGemini) {
                     imeOwnedByGemini = false
-                    setLegacySoftInputAdjustNothing(false)
+                    setGeminiSoftInputAdjustNothing(false)
+                    setWebViewTouchFocusEnabled(true)
                 }
             }
         }
@@ -2425,15 +2497,40 @@ class GameActivity : ComponentActivity() {
             val token = input?.windowToken ?: container.windowToken
             if (token != null) imm?.hideSoftInputFromWindow(token, 0)
         }
+        if (lastImeBottomPx == 0) {
+            imeOwnedByGemini = false
+            setGeminiSoftInputAdjustNothing(false)
+            setWebViewTouchFocusEnabled(true)
+        }
     }
 
+    /**
+     * On Android 11+ (API 30+, including Pixel 11 Pro XL), `SOFT_INPUT_ADJUST_NOTHING` stops AOSP
+     * `ViewRootImpl.scrollToRectOrFocus()` from panning the window (`mCurScrollY > 0`) on the first
+     * frame of keyboard open while still delivering full `WindowInsetsCompat.Type.ime()` and 120Hz
+     * `WindowInsetsAnimationCompat` progress frames. On API < 30, `ADJUST_NOTHING` would suppress
+     * `Type.ime()`, so legacy devices rely on `container.requestChildRectangleOnScreen` returning false.
+     */
     @Suppress("DEPRECATION")
-    private fun setLegacySoftInputAdjustNothing(adjustNothing: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+    private fun setGeminiSoftInputAdjustNothing(adjustNothing: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setSoftInputMode(
                 if (adjustNothing) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                 else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             )
+        }
+    }
+
+    /**
+     * Prevents touch scrolling / panning / tapping on the visible game area from stealing focus away
+     * from `geminiInputView` while the AI keyboard is open. Restored automatically as soon as the AI
+     * keyboard closes so in-game `<input>` fields work normally.
+     */
+    private fun setWebViewTouchFocusEnabled(enabled: Boolean) {
+        if (!::webView.isInitialized) return
+        if (webView.isFocusable != enabled || webView.isFocusableInTouchMode != enabled) {
+            webView.isFocusable = enabled
+            webView.isFocusableInTouchMode = enabled
         }
     }
 
@@ -2457,12 +2554,18 @@ class GameActivity : ComponentActivity() {
         val maxX = maxRight - card.right
 
         val topBound = (topBarView?.takeIf { !barCollapsed && it.visibility == View.VISIBLE }?.bottom ?: lastTopInsetPx) + dp(6)
-        val bottomBound = (container.height - lastBottomInsetPx - dp(6)).coerceAtLeast(topBound + card.height)
+        val imeActive = lastImeBottomPx > lastSysBottomInsetPx
+        val bottomGap = if (imeActive) dp(12) else dp(6)
+        val bottomBound = (container.height - lastBottomInsetPx - bottomGap).coerceAtLeast(topBound + card.height)
         val minY = topBound - card.top.toFloat()
         val maxY = bottomBound - card.bottom.toFloat()
 
+        val desiredY = if (imeActive) minOf(geminiRestTransY, maxY) else geminiRestTransY
         val clampedX = card.translationX.coerceIn(minOf(minX, maxX), maxOf(minX, maxX))
-        val clampedY = card.translationY.coerceIn(minOf(minY, maxY), maxOf(minY, maxY))
+        val clampedY = desiredY.coerceIn(minOf(minY, maxY), maxOf(minY, maxY))
+        if (!imeActive) {
+            geminiRestTransY = clampedY
+        }
         if (card.translationX != clampedX) card.translationX = clampedX
         if (card.translationY != clampedY) card.translationY = clampedY
     }
@@ -2550,7 +2653,9 @@ class GameActivity : ComponentActivity() {
                     val maxX = maxRight - card.right
 
                     val topBound = (topBarView?.takeIf { !barCollapsed && it.visibility == View.VISIBLE }?.bottom ?: lastTopInsetPx) + dp(6)
-                    val bottomBound = (container.height - lastBottomInsetPx - dp(6)).coerceAtLeast(topBound + card.height)
+                    val imeActive = lastImeBottomPx > lastSysBottomInsetPx
+                    val bottomGap = if (imeActive) dp(12) else dp(6)
+                    val bottomBound = (container.height - lastBottomInsetPx - bottomGap).coerceAtLeast(topBound + card.height)
                     val minY = topBound - card.top.toFloat()
                     val maxY = bottomBound - card.bottom.toFloat()
 
@@ -2558,6 +2663,7 @@ class GameActivity : ComponentActivity() {
                     val nextY = (dragStartTransY + (ev.rawY - dragStartRawY)).coerceIn(minOf(minY, maxY), maxOf(minY, maxY))
                     card.translationX = nextX
                     card.translationY = nextY
+                    geminiRestTransY = nextY
                     true
                 }
                 else -> false
@@ -2645,7 +2751,8 @@ class GameActivity : ComponentActivity() {
                 geminiInputFocused = hasFocus
                 if (hasFocus) {
                     imeOwnedByGemini = true
-                    setLegacySoftInputAdjustNothing(true)
+                    setGeminiSoftInputAdjustNothing(true)
+                    if (lastImeBottomPx > 0) setWebViewTouchFocusEnabled(false)
                 }
                 ViewCompat.requestApplyInsets(container)
             }
@@ -2695,7 +2802,7 @@ class GameActivity : ComponentActivity() {
             FrameLayout.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 leftMargin = dp(12) + lastLeftInsetPx
                 rightMargin = dp(12) + lastRightInsetPx
-                bottomMargin = dp(20) + lastBottomInsetPx
+                bottomMargin = dp(20) + lastSysBottomInsetPx
             }
         )
         geminiCard = card
@@ -3743,6 +3850,11 @@ class GameActivity : ComponentActivity() {
         screenOfferedThisPage = false
         hideScreenPrompt()
         dismissGeminiOverlay()
+        geminiRestTransY = 0f
+        geminiCard?.apply {
+            translationX = 0f
+            translationY = 0f
+        }
         geminiHistory.clear()
         setGeminiOutputText("")
         closePopup()
