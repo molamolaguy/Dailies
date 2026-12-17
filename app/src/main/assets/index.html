@@ -1710,6 +1710,7 @@
       r.setProperty('--nav-sat', (1.3 - 0.3 * t).toFixed(2));
       // How much of the gold / ruby accent the bar keeps: none at all when fully clear (1.8.8).
       r.setProperty('--nav-accent', (1 - t).toFixed(3));
+      document.documentElement.dataset.navSolid = n <= 0 ? 'true' : 'false';
     }
     function setNavTransparencyControl(v) {
       const n = navTransparencyValue(v);
@@ -3760,6 +3761,45 @@
           if (id) cardTimerElements.set(id, el);
         });
       }
+      grid.dataset.allFilterCards = (!sections.grouped && list.length > 0 && !hubSearch) ? '1' : '';
+    }
+
+    /** Fast in-place search filter: toggles .hidden on existing cards instead of rebuilding innerHTML per keystroke. */
+    function filterGamesGridFast() {
+      const grid = document.getElementById('gamesGrid');
+      if (!grid || grid.classList.contains('drag-active')) return;
+      const cards = grid.querySelectorAll(':scope > article[data-card-game-id]');
+      // Only filter in place when #gamesGrid already contains every card for the active filter.
+      if (grid.dataset.allFilterCards !== '1' || !cards.length) {
+        renderGamesGrid();
+        return;
+      }
+      if (!hubSearch && gameSections(hubList()).grouped) {
+        renderGamesGrid();
+        return;
+      }
+      const byId = new Map(state.games.map((g) => [g.id, g]));
+      let shown = 0;
+      cards.forEach((card) => {
+        const g = byId.get(card.getAttribute('data-card-game-id'));
+        const ok = Boolean(g && hubSearchMatches(g));
+        card.hidden = !ok;
+        if (ok) shown += 1;
+      });
+      let emptyEl = document.getElementById('hubSearchEmptyCard');
+      if (shown === 0) {
+        if (!emptyEl) {
+          emptyEl = document.createElement('div');
+          emptyEl.id = 'hubSearchEmptyCard';
+          emptyEl.className = 'glass-card rounded-2xl p-6 text-center border border-slate-800';
+          grid.appendChild(emptyEl);
+        }
+        emptyEl.innerHTML = `<p class="text-base font-bold text-white">Nothing here</p><p class="text-xs text-slate-400 mt-1">${hubSearch ? `No games match "${escapeHtml(hubSearch)}".` : 'No games match this filter. Try "All".'}</p>`;
+        emptyEl.hidden = false;
+      } else if (emptyEl) {
+        emptyEl.hidden = true;
+      }
+      dashboardRenderedKey = dashboardRenderKey();
     }
 
     /** The hub's cards in order, for the current filter and search. */
@@ -4879,27 +4919,36 @@
      * After a scroll (1.8.8): the parked pages move to where they'd slide in from at the new scroll position,
      * and are drawn again there when the scroll went more than half a screen from where they were drawn.
      */
-    // Subtle header shadow once the page scrolls beneath #appHeader (passive listener, zero layout reads).
+    // Subtle header shadow once the page scrolls beneath #appHeader (toggled on #appHeader itself
+    // instead of <html> so starting a scroll never triggers a full-document style recalculation).
     let lastAppScrolled = false;
+    let appHeaderEl = null;
     function syncAppScrolled() {
       const scrolled = window.scrollY > 4;
       if (scrolled === lastAppScrolled) return;
       lastAppScrolled = scrolled;
-      document.documentElement.classList.toggle('app-scrolled', scrolled);
+      if (!appHeaderEl) appHeaderEl = document.getElementById('appHeader');
+      if (appHeaderEl) appHeaderEl.classList.toggle('app-scrolled', scrolled);
     }
 
-    let realignTimer = 0;
-    window.addEventListener('scroll', () => {
-      syncAppScrolled();
-      clearTimeout(realignTimer);
-      realignTimer = setTimeout(() => whenIdle(() => {
-        if (REDUCED_MOTION || Pager.neighbour || tabAnimating) return;
-        document.querySelectorAll('.tab-page.parked').forEach((el) => {
-          if (Math.abs((el.__drawnAt ?? 0) - window.scrollY) > window.innerHeight * 0.5) el.dataset.redraw = '1';
-        });
-        parkNeighbours();
-      }, 1500), 300);
-    }, { passive: true });
+    const scheduleParkedRealign = () => whenIdle(() => {
+      if (REDUCED_MOTION || Pager.neighbour || tabAnimating) return;
+      document.querySelectorAll('.tab-page.parked').forEach((el) => {
+        if (Math.abs((el.__drawnAt ?? 0) - window.scrollY) > window.innerHeight * 0.5) el.dataset.redraw = '1';
+      });
+      parkNeighbours();
+    }, 1500);
+    if ('onscrollend' in window) {
+      window.addEventListener('scroll', syncAppScrolled, { passive: true });
+      window.addEventListener('scrollend', scheduleParkedRealign, { passive: true });
+    } else {
+      let realignTimer = 0;
+      window.addEventListener('scroll', () => {
+        syncAppScrolled();
+        clearTimeout(realignTimer);
+        realignTimer = setTimeout(scheduleParkedRealign, 300);
+      }, { passive: true });
+    }
 
     function queueTabPrerender() {
       if (prerenderQueued) return;
@@ -7202,6 +7251,31 @@
       if (currentStreakEl) currentStreakEl.textContent = `${game.streak || 0}d`;
       if (monthCountsEl) monthCountsEl.innerHTML = `${escapeHtml(formatCalendarMonthShort(calendarYear, calendarMonth))}: ${monthCompletedCount} <span class="ico ico-check" aria-hidden="true"></span> ${monthNotWonCount} <span class="ico ico-close" aria-hidden="true"></span>`;
       if (!skipStats) renderScoreStats(game);
+      if (!REDUCED_MOTION) whenIdle(() => warmCalendarPreviews(), 900);
+    }
+
+    const calPreviewCache = new Map();
+    function getCachedCalendarMonthHtml(game, isActiveGame, y, m) {
+      const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
+      const cacheKey = `${game.id}|${isActiveGame ? 1 : 0}|${y}-${m}|${todayKey}|${statsRenderKey()}`;
+      if (calPreviewCache.has(cacheKey)) return calPreviewCache.get(cacheKey);
+      const { cellsHtml } = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
+      if (calPreviewCache.size >= 6) calPreviewCache.delete(calPreviewCache.keys().next().value);
+      calPreviewCache.set(cacheKey, cellsHtml);
+      return cellsHtml;
+    }
+    function warmCalendarPreviews() {
+      if (activeTab !== 'stats') return;
+      const calGames = getCalendarGamesList();
+      if (!calGames.length) return;
+      const game = calGames.find((g) => g.id === selectedCalendarGameId) || calGames[0];
+      const isActiveGame = state.games.some((g) => g.id === game.id);
+      for (const delta of [-1, 1]) {
+        const totalMonths = calendarYear * 12 + calendarMonth + delta;
+        const y = Math.floor(totalMonths / 12);
+        const m = ((totalMonths % 12) + 12) % 12;
+        getCachedCalendarMonthHtml(game, isActiveGame, y, m);
+      }
     }
 
     // ---- Recap (1.6.0): this week (or an earlier one) or the calendar's month, compared with the one before ----
@@ -7817,6 +7891,27 @@
         } else {
           tbody.innerHTML = buildHistoryPageHtml(pageRows, qWords, historyFilter.game);
         }
+      }
+      if (!REDUCED_MOTION && pageCount > 1) whenIdle(() => warmHistoryPreviews(), 900);
+    }
+
+    const histPreviewCache = new Map();
+    function getCachedHistoryPageHtml(targetIdx) {
+      if (!lastHistoryPages || targetIdx < 0 || targetIdx >= lastHistoryPages.length) return null;
+      const pageObj = lastHistoryPages[targetIdx];
+      if (!pageObj || !Array.isArray(pageObj.rows)) return null;
+      const cacheKey = `${targetIdx}|${lastHistoryPages.length}|${lastHistoryGameFilter || ''}|${(lastHistoryQWords || []).join('\u0001')}|${statsRenderKey()}`;
+      if (histPreviewCache.has(cacheKey)) return histPreviewCache.get(cacheKey);
+      const html = buildHistoryPageHtml(pageObj.rows, lastHistoryQWords, lastHistoryGameFilter);
+      if (histPreviewCache.size >= 6) histPreviewCache.delete(histPreviewCache.keys().next().value);
+      histPreviewCache.set(cacheKey, html);
+      return html;
+    }
+    function warmHistoryPreviews() {
+      if (activeTab !== 'stats' || !lastHistoryPages || lastHistoryPages.length <= 1) return;
+      for (const delta of [-1, 1]) {
+        const idx = historyPage + delta;
+        if (idx >= 0 && idx < lastHistoryPages.length) getCachedHistoryPageHtml(idx);
       }
     }
 
@@ -11371,16 +11466,15 @@
       const createHistoryPreviewGhost = (delta, refEl) => {
         if (!historyBlock || !refEl) return null;
         const targetIdx = historyPage + delta;
-        if (!lastHistoryPages || targetIdx < 0 || targetIdx >= lastHistoryPages.length) return null;
-        const pageObj = lastHistoryPages[targetIdx];
-        if (!pageObj || !Array.isArray(pageObj.rows)) return null;
+        const html = getCachedHistoryPageHtml(targetIdx);
+        if (html === null) return null;
         const ghost = document.createElement('div');
         ghost.className = `${refEl.className} hist-ghost`;
         ghost.setAttribute('aria-hidden', 'true');
         ghost.style.top = `${refEl.offsetTop}px`;
         ghost.style.left = `${refEl.offsetLeft}px`;
         ghost.style.width = `${refEl.offsetWidth}px`;
-        ghost.innerHTML = buildHistoryPageHtml(pageObj.rows, lastHistoryQWords, lastHistoryGameFilter);
+        ghost.innerHTML = html;
         historyBlock.appendChild(ghost);
         return ghost;
       };
@@ -12409,8 +12503,7 @@
         const totalMonths = calendarYear * 12 + calendarMonth + delta;
         const y = Math.floor(totalMonths / 12);
         const m = ((totalMonths % 12) + 12) % 12;
-        const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
-        const { cellsHtml } = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
+        const cellsHtml = getCachedCalendarMonthHtml(game, isActiveGame, y, m);
         const ghost = document.createElement('div');
         ghost.className = `${refGrid.className} cal-ghost`;
         ghost.setAttribute('aria-hidden', 'true');
@@ -13735,7 +13828,7 @@
       // 1.8.0 controls
       document.getElementById('btnHubSearch').addEventListener('click', () => setHubSearchOpen(document.getElementById('hubSearchRow').classList.contains('hidden')));
       document.getElementById('btnHubSearchClose').addEventListener('click', () => setHubSearchOpen(false));
-      document.getElementById('hubSearchInput').addEventListener('input', (e) => { hubSearch = e.target.value.trim(); renderGamesGrid(); });
+      document.getElementById('hubSearchInput').addEventListener('input', (e) => { hubSearch = e.target.value.trim(); filterGamesGridFast(); });
       document.getElementById('hubSearchInput').addEventListener('keydown', (e) => { if (e.key === 'Escape') setHubSearchOpen(false); if (e.key === 'Enter') e.target.blur(); });
       document.getElementById('gameActionsList').addEventListener('click', (e) => { const b = e.target.closest('[data-game-action]'); if (b) runGameAction(b.getAttribute('data-game-action')); });
       document.getElementById('btnGameNotesSave').addEventListener('click', saveGameNotes);

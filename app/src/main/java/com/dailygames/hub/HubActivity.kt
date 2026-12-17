@@ -1741,7 +1741,12 @@ class HubActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_PLAY_ALL, playAll)
             .putExtra(GameActivity.EXTRA_LOGGED_RESULT, loggedResult)
         if (!lineup.isNullOrEmpty() && lineup.length < 200_000) i.putExtra(GameActivity.EXTRA_LINEUP, lineup)
-        gameLauncher.launch(i)
+        val animOpts = androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(
+            this,
+            R.anim.game_enter,
+            R.anim.hub_exit
+        )
+        gameLauncher.launch(i, animOpts)
     }
 
     private fun openExternal(uri: Uri) {

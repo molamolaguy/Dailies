@@ -3530,6 +3530,12 @@ class GameActivity : ComponentActivity() {
         checkClipboardSinceOpen(ignoreFocus = true)
         if (gameId.isNotEmpty()) setResultWithLog(openLogOnReturn)
         super.finish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.hub_reenter, R.anim.game_exit)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.hub_reenter, R.anim.game_exit)
+        }
     }
 
     @Volatile private var pendingPageHost: String? = null
