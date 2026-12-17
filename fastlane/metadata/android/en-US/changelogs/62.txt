@@ -1,0 +1,5 @@
+- Daily Hub scrolling & search: 120Hz compositor scrolling (dynamic touchmove listeners, #appHeader scroll scope, native scrollend) and in-place live search.
+- First-launch tab swipes: pre-parked Scores & Settings under launch cover and deferred startup warmup.
+- Settings menus: pre-promoted section cards to eliminate unfold stutters.
+- Calendar & Score History: idle-cached adjacent pages with zero-DOM-rebuild GPU glides matching Weekly Recap.
+- Smooth Material 3 Game Player transitions.
