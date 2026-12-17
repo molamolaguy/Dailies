@@ -1499,7 +1499,7 @@ html[data-theme="light"] .bulk-bar { box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 
 
 /* Calendar: ghost cross-slide without clipping the neighbouring cell glow. */
 .cal-swipe { position: relative; overflow: hidden; padding-inline: 4px; margin-inline: -4px; padding-block: 4px; margin-block: -4px; touch-action: pan-y; }
-.cal-ghost { position: absolute; left: 4px; right: 4px; top: 4px; pointer-events: none; z-index: 2; }
+.cal-ghost { position: absolute; pointer-events: none; z-index: 2; will-change: transform, opacity; }
 #calendarDowRow, #calendarDaysGrid { padding-inline: 2px; }
 #calendarDaysGrid { padding-block: 2px; }
 #btnRequestBrowserPerm[data-state="off"] { box-shadow: 0 4px 14px -3px var(--md-glow); }
@@ -2165,7 +2165,7 @@ html[data-theme="light"] .ie-label { color: var(--lt-strong); }
   display: flex; align-items: center;
   background: var(--md-surface);
   border-bottom: 1px solid color-mix(in srgb, var(--md-outline) 55%, transparent);
-  transition: box-shadow 180ms ease, border-color 180ms ease;
+  transition: border-color 140ms ease;
 }
 [data-amoled="true"] .app-topbar-shell { background: #000000; }
 html[data-theme="light"] .app-topbar-shell { background: var(--md-surface); }
@@ -3495,9 +3495,9 @@ html[data-amoled="true"]:not([data-contrast="high"]) .nyt-quick-btn {
 /* ==== Frosted Translucent Top Banner & Scroll/Swipe Compositor Containment ==== */
 .app-topbar-shell,
 .add-page-topbar {
-  background: color-mix(in srgb, var(--md-surface) 78%, transparent);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  backdrop-filter: blur(12px) saturate(1.2);
+  background: color-mix(in srgb, var(--md-surface) 80%, transparent);
+  -webkit-backdrop-filter: blur(8px) saturate(1.18);
+  backdrop-filter: blur(8px) saturate(1.18);
   transform: translateZ(0);
   backface-visibility: hidden;
 }
@@ -3507,15 +3507,17 @@ html[data-amoled="true"]:not([data-contrast="high"]) .nyt-quick-btn {
 }
 html[data-theme="light"] .app-topbar-shell,
 html[data-theme="light"] .add-page-topbar {
-  background: color-mix(in srgb, var(--md-surface) 80%, transparent);
+  background: color-mix(in srgb, var(--md-surface) 82%, transparent);
 }
 [data-amoled="true"] .app-topbar-shell,
 [data-amoled="true"] .add-page-topbar {
-  background: rgba(0, 0, 0, 0.76);
-  -webkit-backdrop-filter: blur(12px) saturate(1.18);
-  backdrop-filter: blur(12px) saturate(1.18);
+  background: rgba(0, 0, 0, 0.78);
+  -webkit-backdrop-filter: blur(8px) saturate(1.15);
+  backdrop-filter: blur(8px) saturate(1.15);
 }
-.game-card,
+.game-card:not(.dragging) {
+  contain: layout style paint;
+}
 #calendarSwipeArea,
 #historyBlock,
 .recap-swipe {
@@ -3523,7 +3525,7 @@ html[data-theme="light"] .add-page-topbar {
 }
 #historyBlock {
   position: relative;
-  overflow-x: clip;
+  overflow: clip;
   touch-action: pan-y;
 }
 .cal-ghost,
@@ -3566,8 +3568,16 @@ html.gesture-dragging [role="button"]:active {
 .browse-row {
   transition: transform 140ms var(--m3-spring-effects), background-color 120ms ease !important;
 }
-/* Keep large Settings fold bodies laid-out/warm instead of destroying their box tree with display:none,
-   so opening sections with many sub-menus (Display, Gameplay, Account Syncing) never stutters. */
+/* Pre-promote the ~9 Settings cards so sibling FLIP glides never pay GPU layer-promotion cost on tap,
+   and keep fold bodies out of contain:strict so opening never invalidates their subtree box model. */
+#viewSettings > .fold {
+  position: relative;
+  contain: layout style;
+  will-change: transform;
+}
+#viewSettings > .fold.fold-gliding {
+  z-index: 2;
+}
 #viewSettings > .fold:not(.fold-open) > .fold-body {
   display: block !important;
   height: 0;
@@ -3577,7 +3587,7 @@ html.gesture-dragging [role="button"]:active {
   margin-top: 0 !important;
   padding-top: 0 !important;
   padding-bottom: 0 !important;
-  contain: strict;
+  contain: layout style;
 }
 #viewSettings > .fold.fold-open > .fold-body {
   height: auto;
@@ -3585,10 +3595,9 @@ html.gesture-dragging [role="button"]:active {
   visibility: visible;
   pointer-events: auto;
   contain: layout style;
-  will-change: transform, opacity;
 }
 @media (prefers-reduced-motion: reduce) {
-  #viewSettings > .fold.fold-open > .fold-body,
+  #viewSettings > .fold,
   [role="dialog"].fixed:not(.hidden):not(.add-game-page) > .modal-panel,
   .cal-ghost,
   .hist-ghost { will-change: auto; }

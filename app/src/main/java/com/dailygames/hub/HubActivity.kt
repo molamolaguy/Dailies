@@ -756,10 +756,18 @@ class HubActivity : ComponentActivity() {
         launchCover = null
         (cover.parent as? ViewGroup)?.removeView(cover)
         val appCtx = applicationContext
-        if (GamePrefs.blockAds(appCtx)) AdBlocker.warmUp(appCtx)
-        else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
+        // Defer background warmup slightly so the user's very first tab swipe or scroll
+        // after launch gets uncontended CPU/GPU headroom.
+        scaffoldRoot.postDelayed({
+            if (GamePrefs.blockAds(appCtx)) AdBlocker.warmUp(appCtx)
+            else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
+        }, 600L)
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            prewarmer().onHubResumed()
+            scaffoldRoot.postDelayed({
+                if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    prewarmer().onHubResumed()
+                }
+            }, 800L)
             val justSyncedAtStartup = startupNytSyncInFlight || (
                 startupNytSyncCompletedAt > 0L &&
                     (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
