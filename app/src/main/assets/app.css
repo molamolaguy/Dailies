@@ -2995,7 +2995,6 @@ html[data-theme="light"] .ach-open-sub { color: var(--lt-muted) !important; }
   max-width: 190px;
 }
 .gc-result-toggle > .chev,
-.gc-result-compact-btn > .chev,
 .gc-result-collapse > .chev {
   flex-shrink: 0;
   width: 13px;
@@ -3009,33 +3008,8 @@ html[data-theme="light"] .ach-open-sub { color: var(--lt-muted) !important; }
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .gc-result-toggle[aria-expanded="true"] > .chev,
-.gc-result-compact-btn[aria-expanded="true"] > .chev,
 .gc-result-collapse > .chev {
   transform: rotate(180deg);
-}
-.game-card.compact.has-result { flex-wrap: wrap; }
-.gc-result-compact-btn {
-  min-height: 34px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 9999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: var(--md-container-low);
-  border: 1px solid var(--md-outline);
-  color: #d5dae4;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.gc-result-compact-btn .gc-result-chip {
-  padding: 0;
-  background: transparent;
-  color: var(--md-primary);
-  font-size: 11.5px;
-  max-width: 88px;
 }
 .gc-result-panel {
   display: grid;
@@ -3054,18 +3028,6 @@ html[data-theme="light"] .ach-open-sub { color: var(--lt-muted) !important; }
   display: flex;
   flex-direction: column;
   gap: 7px;
-}
-.game-card.compact .gc-result-panel {
-  flex: 0 0 100%;
-  width: 100%;
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0 solid transparent;
-}
-.game-card.compact .gc-result-panel.is-open {
-  margin-top: 2px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--md-outline) 75%, transparent);
 }
 .gc-result-head {
   display: flex;
@@ -3129,7 +3091,6 @@ html[data-theme="light"] .ach-open-sub { color: var(--lt-muted) !important; }
   overflow-y: auto;
 }
 html[data-theme="light"] .gc-result-toggle,
-html[data-theme="light"] .gc-result-compact-btn,
 html[data-theme="light"] .gc-result-collapse {
   color: var(--lt-strong);
   background: var(--md-container-low);
@@ -3137,7 +3098,6 @@ html[data-theme="light"] .gc-result-collapse {
 html[data-theme="light"] .gc-result-label,
 html[data-theme="light"] .gc-result-summary-k,
 html[data-theme="light"] .gc-result-toggle > .chev,
-html[data-theme="light"] .gc-result-compact-btn > .chev,
 html[data-theme="light"] .gc-result-collapse > .chev {
   color: var(--lt-muted);
 }
@@ -3147,7 +3107,6 @@ html[data-theme="light"] .gc-result-summary-v { color: var(--lt-on-surface); }
   .gc-result-panel,
   .gc-result-panel-inner,
   .gc-result-toggle > .chev,
-  .gc-result-compact-btn > .chev,
   .gc-result-collapse > .chev {
     transition: none !important;
   }
@@ -3241,7 +3200,6 @@ html[data-amoled="true"]:not([data-contrast="high"]) .reorder {
   border-color: transparent;
 }
 html[data-amoled="true"]:not([data-contrast="high"]) .gc-actions > .icon-btn:not(.play-btn):not(.ghost),
-html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-compact-btn,
 html[data-amoled="true"]:not([data-contrast="high"]) .done-section-head,
 html[data-amoled="true"]:not([data-contrast="high"]) .filter-tab:not(.on),
 html[data-amoled="true"]:not([data-contrast="high"]) .hist-chip:not(.on),
@@ -3288,7 +3246,6 @@ html[data-amoled="true"]:not([data-contrast="high"]) .gc-result-toggle {
 }
 [data-amoled="true"] .hist-row,
 [data-amoled="true"] .gc-result-wrap,
-[data-amoled="true"] .game-card.compact .gc-result-panel,
 [data-amoled="true"] .set-sheet .set-row + .set-row,
 [data-amoled="true"] #viewSettings .set-row:not(.hidden):not(.android-only) ~ .set-row,
 html[data-amoled="true"]:not(.web) #viewSettings .set-row.android-only:not(.hidden) ~ .set-row,

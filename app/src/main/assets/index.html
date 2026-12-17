@@ -711,8 +711,8 @@
                   <div id="agenticApiKeyEditorRow" class="flex items-center gap-1.5">
                     <input id="inputAgenticApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste AIza... key" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
                     <button id="btnSaveAgenticApiKey" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Save</button>
-                    <button id="btnTestAgenticApiKey" type="button" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold shrink-0">Test</button>
                     <button id="btnClearAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold shrink-0">Clear</button>
+                    <button id="btnCancelAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold shrink-0">Cancel</button>
                   </div>
                   <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier includes Gemini 4 Hydrogen &amp; 3.5 Flash-Lite.</p>
                 </div>
@@ -1719,6 +1719,13 @@
       const out = document.getElementById('settingNavTransparencyValue');
       if (out) out.textContent = `${n}%`;
     }
+    function normalizeAgenticModelId(raw) {
+      const id = String(raw || '').trim().toLowerCase();
+      if (id === 'auto' || id === 'nano' || id === 'gemma') return id;
+      if (id === 'api:gemini-4-hydrogen' || id === 'api:gemini-3.5-flash-lite') return id;
+      if (id.startsWith('api:')) return 'api:gemini-4-hydrogen';
+      return 'auto';
+    }
     function getDefaultSettings() {
       return {
         dynamicWallpaper: true,
@@ -1738,6 +1745,12 @@
         themeMode: 'dark',
         groupDone: true,
         darkGamePages: true,
+        keepScreenAwake: false,
+        muteGameAudio: false,
+        smartTimerPause: false,
+        collapsibleGameBar: false,
+        geminiHelper: false,
+        agenticModel: 'auto',
         iconFollowsTheme: false,
         appIcon: '',
         streakReminderMinutes: 0,
@@ -1759,6 +1772,13 @@
         pullToRefresh: true,
         celebrate: true
       };
+    }
+    function sanitizeSettingsObject(raw) {
+      const out = Object.assign(getDefaultSettings(), (raw && typeof raw === 'object') ? raw : {}, { autoMarkMissed: true });
+      delete out.spoofTomorrow;
+      delete out.spoofNytInDailies;
+      out.agenticModel = normalizeAgenticModelId(out.agenticModel);
+      return out;
     }
 
     /** First launch starts with an empty hub; games are only ever added by the user. */
@@ -1995,7 +2015,7 @@
         schemaVersion: STATE_SCHEMA_VERSION,
         activeFilter: 'all',
         activeGameId: String(parsed.activeGameId || (validGames[0] ? validGames[0].id : '')),
-        settings: Object.assign(getDefaultSettings(), parsed.settings || {}, { autoMarkMissed: true }),
+        settings: sanitizeSettingsObject(parsed.settings),
         games: validGames,
         retainedGameStats: normalizeRetainedMap(parsed.retainedGameStats),
         historyLogs: logs,
@@ -3411,20 +3431,32 @@
     function renderKPIs() {
       const shown = visibleGames();
       const total = shown.length;
+      const now = new Date();
       const todayKey = localTodayKey();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 1, 0, 0);
+      const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
       let readyCount = 0;
       let doneCount = 0;
       let topStreak = 0;
 
       for (let i = 0; i < total; i++) {
         const g = shown[i];
-        const doneForCalendarDay = Boolean((g.dayHistory && g.dayHistory[todayKey] === 'completed') || g.status === 'completed');
+        let doneForCalendarDay = Boolean((g.dayHistory && g.dayHistory[todayKey] === 'completed') || g.status === 'completed');
+        if (!doneForCalendarDay) {
+          const daytimeKey = getCycleDateKey(g.resetTime, g.resetZone, startOfToday);
+          if (daytimeKey && g.dayHistory && g.dayHistory[daytimeKey] === 'completed') {
+            const row = findLogRow(g, daytimeKey);
+            if (row && row.outcome === 'Completed' && Number(row.loggedAt) >= startOfTodayMs) {
+              doneForCalendarDay = true;
+            }
+          }
+        }
         if (doneForCalendarDay) doneCount += 1;
         if (g.status === 'ready') readyCount += 1;
         if ((g.streak || 0) > topStreak) topStreak = g.streak || 0;
       }
 
-      const allDone = total > 0 && doneCount === total;
+      const allDone = total > 0 && readyCount === 0;
       const readyBtn = document.getElementById('btnHeaderReady');
       const readyCountEl = document.getElementById('kpiReadyCount');
       const readyLabelEl = readyBtn ? readyBtn.querySelector('.ready-label') : null;
@@ -3504,18 +3536,20 @@
         applyState();
         return;
       }
-      // Collect visible siblings after `card` in its container, plus any siblings after #gamesGrid.
+      // Collect visible siblings after `card` across its container hierarchy up to #gamesGrid (including #doneSection).
       const movers = [];
-      for (let n = card.nextElementSibling; n; n = n.nextElementSibling) movers.push(n);
-      const container = card.parentElement;
-      if (container && container.parentElement && container.id === 'gamesGrid') {
-        for (let n = container.nextElementSibling; n; n = n.nextElementSibling) movers.push(n);
+      let cur = card;
+      while (cur && cur !== grid.parentElement) {
+        for (let n = cur.nextElementSibling; n; n = n.nextElementSibling) movers.push(n);
+        if (cur === grid) break;
+        cur = cur.parentElement;
       }
       const vh = window.innerHeight;
-      // Read phase 1 (before DOM change)
+      // Read phase 1 (before DOM change; captures visual mid-flight top if already animating)
       const beforeTops = movers.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
-      // Write phase (single layout mutation)
+      // Write phase (single layout mutation + cancel in-flight sibling transforms so Read phase 2 measures pure layout)
       applyState();
+      movers.forEach((n) => { if (typeof n.getAnimations === 'function') n.getAnimations().forEach((a) => a.cancel()); });
       // Read phase 2 (single layout pass)
       const deltas = movers.map((n, i) => {
         const prev = beforeTops[i];
@@ -3546,7 +3580,6 @@
       movers.forEach((n, i) => {
         const dy = deltas[i];
         if (!dy) return;
-        n.getAnimations().forEach((a) => a.cancel());
         n.animate(
           [{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }],
           { duration: dur, easing: ease }
@@ -3554,11 +3587,14 @@
       });
     }
 
-    /** True when NYT Games auto-sync is turned on and actively manages this game's schedule and logs. */
+    /** True when NYT Games auto-sync is turned on, authenticated, and actively manages this game's schedule and logs. */
     function isNytSyncedGame(game) {
       if (!game || typeof nytSyncUiState === 'undefined') return false;
-      if (!nytSyncUiState.signedIn || !nytSyncUiState.autoSync) return false;
-      const key = HubCore.matchNytSyncKey(game.url);
+      if (!nytSyncUiState.signedIn || nytSyncUiState.sessionExpired || !nytSyncUiState.autoSync) return false;
+      let key = HubCore.matchNytSyncKey(game.url);
+      if (!key && Array.isArray(game.altUrls)) {
+        for (let i = 0; i < game.altUrls.length && !key; i++) key = HubCore.matchNytSyncKey(game.altUrls[i]);
+      }
       return Boolean(key && Array.isArray(nytSyncUiState.selectedGames) && nytSyncUiState.selectedGames.includes(key));
     }
 
@@ -4770,10 +4806,11 @@
       const after = [];
       for (let n = el.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
       const h = window.innerHeight;
-      // Read phase 1: measure all visible siblings before mutating DOM.
+      // Read phase 1: measure all visible siblings before mutating DOM (includes mid-flight transform if running).
       const before = after.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
-      // Write phase: apply DOM change once.
+      // Write phase: apply DOM change once and cancel in-flight sibling transforms so Read phase 2 measures pure layout.
       change();
+      after.forEach((n) => { if (typeof n.getAnimations === 'function') n.getAnimations().forEach((a) => a.cancel()); });
       // Read phase 2: measure all visible siblings after DOM change in a single layout pass.
       const deltas = after.map((n, i) => {
         const prevTop = before[i];
@@ -4786,7 +4823,6 @@
       after.forEach((n, i) => {
         const dy = deltas[i];
         if (!dy) return;
-        n.getAnimations().forEach((a) => a.cancel());
         n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       });
     }
@@ -4895,7 +4931,7 @@
       const scrollY0 = window.scrollY;
       const siblingBeforeTops = after.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
 
-      // Single Write Phase 1: close other open cards and open target card together.
+      // Single Write Phase 1: close other open cards, open target card together, and clear in-flight sibling transforms.
       cards.forEach((c) => {
         if (c !== card && c.classList.contains('fold-open')) {
           cancelFoldAnimations(c);
@@ -4912,6 +4948,7 @@
         if (head) head.setAttribute('aria-expanded', 'true');
         foldState.set(name, true);
       }
+      after.forEach((n) => { if (typeof n.getAnimations === 'function') n.getAnimations().forEach((a) => a.cancel()); });
       settingsSection = name;
 
       // Single Read Phase 2 (1 layout pass total).
@@ -4941,7 +4978,6 @@
         if (Math.min(prevTop, visualNextTop) > vh) return;
         const dy = prevTop - visualNextTop;
         if (!dy) return;
-        n.getAnimations().forEach((a) => a.cancel());
         n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: dur, easing: ease });
       });
 
@@ -4964,6 +5000,12 @@
     /** Closes the open Settings section; true if one was open. */
     function closeSettingsSection(opts) {
       if (settingsScrollTimer) { clearTimeout(settingsScrollTimer); settingsScrollTimer = 0; }
+      if (typeof agenticApiKeyEditing !== 'undefined' && agenticApiKeyEditing) {
+        agenticApiKeyEditing = false;
+        const apiKeyInput = document.getElementById('inputAgenticApiKey');
+        if (apiKeyInput) apiKeyInput.value = '';
+        if (typeof syncAgenticApiKeyUi === 'function') syncAgenticApiKeyUi();
+      }
       const open = settingsCards().filter((c) => c.classList.contains('fold-open'));
       settingsSection = '';
       if (!open.length) return false;
@@ -6060,6 +6102,7 @@
       }
       state.activeGameId = game.id;
       saveState({ sync: false });
+      saveLaunchPrefs();
 
       try {
         const bridge = window.AndroidBridge;
@@ -6106,7 +6149,7 @@
 
     /**
      * opts.cycleKey: log against this cycle instead of the current one (e.g. the puzzle that was live
-     *   when a game was opened, if it reset while you were playing). Never a future cycle.
+     *   when a game was opened, if it reset while you were playing, or an existing recorded row).
      * opts.quiet: no toast (the caller shows its own, e.g. with Undo).
      */
     function recordGameOutcome(gameId, newStatus, scoreText, opts) {
@@ -6125,7 +6168,10 @@
       const localResetLabel = formatLocalResetTime(game.resetTime, game.resetZone);
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
-      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted) && cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey))
+      const hasExistingWanted = Boolean(wanted && HubCore.DATE_KEY_RE.test(wanted)
+        && ((game.dayHistory && game.dayHistory[wanted]) || findLogRow(game, wanted)));
+      const todayKey = (wanted && HubCore.DATE_KEY_RE.test(wanted)
+        && (cycleKeyToDay(wanted) <= cycleKeyToDay(currentKey) || hasExistingWanted))
         ? wanted : currentKey;
       const isCurrentCycle = todayKey === currentKey;
       if (!game.dayHistory || typeof game.dayHistory !== 'object') {
@@ -6254,7 +6300,7 @@
 
     /** "Best Wordle ever: 2/6", "Fastest Wordle: 1m 05s", "Longest Wordle streak: 31 days". */
     function announceRecords(game, records) {
-      const lines = records.map((r) => r.kind === 'score' ? `Best ${game.name} ever: ${r.value}`
+      const lines = records.map((r) => r.kind === 'score' ? `Best ${game.name} ever: ${formatScoreLabel(r.value)}`
         : r.kind === 'time' ? `Fastest ${game.name}: ${r.value}`
         : `Longest ${game.name} streak: ${plural(r.value, 'day')}`);
       setTimeout(() => showToast('New personal best', lines.join(' · '), 'emerald'), 350);
@@ -7722,6 +7768,7 @@
       setChk('settingSmartTimerPause', Boolean(s.smartTimerPause));
       setChk('settingCollapsibleBar', Boolean(s.collapsibleGameBar));
       setChk('settingGeminiHelper', Boolean(s.geminiHelper));
+      setVal('settingAgenticModel', normalizeAgenticModelId(s.agenticModel));
       syncAgenticSubmenuVisibility();
       renderIconChoices();
       renderGoldAccentsSetting();
@@ -7749,12 +7796,8 @@
       const savedRow = document.getElementById('agenticApiKeySavedRow');
       const savedTxt = document.getElementById('agenticApiKeySavedText');
       const input = document.getElementById('inputAgenticApiKey');
-      const testBtn = document.getElementById('btnTestAgenticApiKey');
       const clearBtn = document.getElementById('btnClearAgenticApiKey');
-      const curModel = (state.settings && state.settings.agenticModel) || (sel && sel.value) || 'auto';
-      const show = isApiAgenticModel(curModel);
-      if (box) box.classList.toggle('hidden', !show);
-      if (!show) return;
+      const cancelBtn = document.getElementById('btnCancelAgenticApiKey');
       let keyPresent = hasKey;
       let keyMask = masked;
       if (typeof keyPresent !== 'boolean' || (keyPresent && !keyMask)) {
@@ -7766,6 +7809,10 @@
           }
         } catch (e) {}
       }
+      const curModel = normalizeAgenticModelId((state.settings && state.settings.agenticModel) || (sel && sel.value) || 'auto');
+      const show = isApiAgenticModel(curModel) || Boolean(keyPresent);
+      if (box) box.classList.toggle('hidden', !show);
+      if (!show) return;
       if (!keyPresent) agenticApiKeyEditing = false;
       const showEditor = !keyPresent || agenticApiKeyEditing;
       if (editorRow) editorRow.classList.toggle('hidden', !showEditor);
@@ -7776,8 +7823,9 @@
       if (input) {
         input.placeholder = keyPresent && keyMask ? `Saved (${keyMask}) · paste to replace` : 'Paste AIza... key';
       }
-      if (testBtn) testBtn.classList.toggle('hidden', !keyPresent);
-      if (clearBtn) clearBtn.classList.toggle('hidden', !keyPresent);
+      const editingExisting = Boolean(keyPresent && agenticApiKeyEditing);
+      if (clearBtn) clearBtn.classList.toggle('hidden', !editingExisting);
+      if (cancelBtn) cancelBtn.classList.toggle('hidden', !editingExisting);
     }
 
     function syncAgenticSubmenuVisibility() {
@@ -7807,10 +7855,8 @@
 
     window.onAgenticApiKeyStatus = function (jsonStr) {
       const txt = document.getElementById('geminiNanoStatusText');
-      const testBtn = document.getElementById('btnTestAgenticApiKey');
       let data = {};
       try { data = JSON.parse(jsonStr || '{}'); } catch (e) {}
-      if (testBtn) testBtn.disabled = false;
       syncAgenticApiKeyUi(Boolean(data.hasKey), String(data.masked || ''));
       if (txt && data.message) txt.textContent = String(data.message);
     };
@@ -7824,7 +7870,8 @@
       try { data = JSON.parse(jsonStr || '{}'); } catch (e) {}
       const status = String(data.status || 'unavailable');
       const model = String(data.model || 'Gemini Nano').trim() || 'Gemini Nano';
-      const selected = String((state.settings && state.settings.agenticModel) || data.selected || 'auto');
+      const hasApiKey = Boolean(data.hasApiKey);
+      let selected = normalizeAgenticModelId((state.settings && state.settings.agenticModel) || data.selected || 'auto');
 
       if (sel && Array.isArray(data.models) && data.models.length > 0) {
         sel.innerHTML = '';
@@ -7836,7 +7883,16 @@
           sel.appendChild(opt);
         });
         const valid = Array.from(sel.options).some((o) => o.value === selected);
-        sel.value = valid ? selected : 'auto';
+        if (!valid && sel.options.length > 0) {
+          selected = sel.options[0].value;
+          if (state.settings && state.settings.agenticModel !== selected) {
+            state.settings.agenticModel = selected;
+            saveState({ sync: false });
+            saveLaunchPrefs();
+            try { window.AndroidBridge && window.AndroidBridge.setAgenticModel && window.AndroidBridge.setAgenticModel(selected); } catch (e) {}
+          }
+        }
+        sel.value = selected;
       } else if (sel) {
         sel.value = selected;
       }
@@ -7854,18 +7910,27 @@
         if (status === 'available') {
           txt.textContent = `Ready via Gemini API (${model})`;
         } else {
-          txt.textContent = `Paste a free Google AI Studio API key above to use ${model}`;
+          txt.textContent = `Paste a Google AI Studio API key above to use ${model}`;
         }
       } else if (status === 'available') {
-        txt.textContent = `Ready on-device (${model})`;
+        txt.textContent = hasApiKey ? `Ready on-device (${model}) · Cloud fallback ready` : `Ready on-device (${model})`;
       } else if (status === 'downloadable') {
-        txt.textContent = data.error ? `Download failed: ${data.error}` : 'Supported on this phone — ready to download via AICore';
+        if (data.error) {
+          txt.textContent = `Download failed: ${data.error}`;
+        } else {
+          txt.textContent = hasApiKey
+            ? 'Supported on this phone — ready to download via AICore (using Flash-Lite cloud fallback meanwhile)'
+            : 'Supported on this phone — ready to download via AICore';
+        }
         if (btn) btn.classList.remove('hidden');
       } else if (status === 'downloading') {
         const mb = Math.max(0, Math.round((Number(data.bytes) || 0) / (1024 * 1024)));
-        txt.textContent = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
+        const base = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
+        txt.textContent = hasApiKey ? `${base} Using Flash-Lite cloud fallback meanwhile.` : base;
       } else {
-        txt.textContent = 'On-device AICore not available (you can pick a Gemini API model above)';
+        txt.textContent = hasApiKey
+          ? 'Using Gemini 3.5 Flash-Lite cloud fallback (on-device AICore unavailable)'
+          : 'On-device AICore not available (you can pick a Gemini API model above)';
       }
     };
 
@@ -7932,7 +7997,7 @@
             `Added ${plural(res.addedCount, 'result')} across ${plural(res.touchedGameIds.length, 'game')}.`,
             'emerald'
           );
-        } else if ((source === 'manual' || source === 'pull') && res.updatedTodayGames.length > 0) {
+        } else if ((source === 'manual' || source === 'pull' || source === 'resume') && res.updatedTodayGames.length > 0) {
           showToast(
             'Synced from NYT Games',
             `${res.updatedTodayGames.join(', ')} marked completed for today.`,
@@ -7988,6 +8053,7 @@
         ingestNytStatusPayload(st, drainSource || 'background');
       } catch (e) {}
       renderNytSyncCard();
+      if (typeof renderNotificationsView === 'function') renderNotificationsView();
     }
 
     function saveNytPrefsToBridge() {
@@ -8247,7 +8313,7 @@
           return false;
         }
       } else if (source === 'pull') {
-        if (!nytSyncUiState.signedIn || nytSyncUiState.sessionExpired || nytSyncUiState.syncing || nytSyncUiState.importing || !anySelectedInHub) {
+        if (!nytSyncUiState.signedIn || !nytSyncUiState.autoSync || nytSyncUiState.sessionExpired || nytSyncUiState.syncing || nytSyncUiState.importing || !anySelectedInHub) {
           return false;
         }
       } else {
@@ -8309,7 +8375,9 @@
 
     window.onNytSyncResult = function (payload) {
       nytSyncUiState.syncing = false;
-      const src = nytSyncPendingSource || (payload && payload.fromStartup ? 'startup' : (payload && payload.force ? 'manual' : 'auto'));
+      const src = nytSyncPendingSource
+        || (payload && payload.source)
+        || (payload && payload.fromStartup ? 'startup' : (payload && payload.force ? 'manual' : 'auto'));
       nytSyncPendingSource = '';
       if (payload && payload.status) ingestNytStatusPayload(payload.status, 'background');
       let merged = null;
@@ -8378,7 +8446,7 @@
         nytResumeTimer = 0;
         whenIdle(() => {
           refreshNytSyncStatusFromBridge('background');
-          syncNytProgress(false, 'auto');
+          syncNytProgress(false, 'resume');
         }, 2000);
       }, 450);
     };
@@ -9199,6 +9267,14 @@
 
     const onTapGuardStart = (e) => {
       if (e.type === 'pointerdown' && e.pointerType === 'touch') return;
+      if (e && e.touches && e.touches.length > 1) {
+        clearPostSwipeTapGuard();
+        if (Pager._deferFinish) {
+          Pager._deferFinish = false;
+          if (Pager._deferredPending) Pager.finishNow();
+        }
+        return;
+      }
       const target = e && e.target && e.target.closest ? e.target.closest(INTERACTIVE_TAP_SELECTOR) : null;
       const onNav = Boolean(e && e.target && e.target.closest && e.target.closest('#bottomNavWrapper'));
       if (pendingTabSlideFlush && !onNav) {
@@ -9223,6 +9299,7 @@
           target,
           x: pt.x,
           y: pt.y,
+          startedAt: Date.now(),
           moved: false,
           clickSeen: false,
           inSettling,
@@ -9234,20 +9311,25 @@
     const onTapGuardMove = (e) => {
       if (e.type === 'pointermove' && e.pointerType === 'touch') return;
       if (!postSwipeTapGuard || postSwipeTapGuard.moved) return;
-      const pt = pointFromEvent(e);
-      if (Math.abs(pt.x - postSwipeTapGuard.x) > 12 || Math.abs(pt.y - postSwipeTapGuard.y) > 12) {
+      if (e && e.touches && e.touches.length > 1) {
         postSwipeTapGuard.moved = true;
-        if (Pager._deferFinish) {
-          Pager._deferFinish = false;
-          if (Pager._deferredPending) Pager.finishNow();
+      } else {
+        const pt = pointFromEvent(e);
+        if (Math.abs(pt.x - postSwipeTapGuard.x) > 10 || Math.abs(pt.y - postSwipeTapGuard.y) > 10) {
+          postSwipeTapGuard.moved = true;
         }
+      }
+      if (postSwipeTapGuard.moved && Pager._deferFinish) {
+        Pager._deferFinish = false;
+        if (Pager._deferredPending) Pager.finishNow();
       }
     };
 
     const onTapGuardEnd = (e) => {
       if (e.type === 'pointerup' && e.pointerType === 'touch') return;
       const guard = postSwipeTapGuard;
-      if (!guard || guard.moved) {
+      const tooLong = Boolean(guard && (Date.now() - guard.startedAt) >= 350);
+      if (!guard || guard.moved || tooLong) {
         clearPostSwipeTapGuard();
         if (Pager._deferFinish) {
           Pager._deferFinish = false;
@@ -9257,7 +9339,9 @@
       }
       guard.timer = setTimeout(() => {
         if (postSwipeTapGuard !== guard) return;
-        const shouldSynthesize = !guard.clickSeen && !guard.moved;
+        const dragActive = Boolean(document.querySelector('#gamesGrid.drag-active'));
+        const anyModalOpen = MODAL_IDS.some(isModalOpen) || Boolean(returnPromptGameId);
+        const shouldSynthesize = !guard.clickSeen && !guard.moved && !dragActive && !anyModalOpen;
         postSwipeTapGuard = null;
         if (Pager._deferFinish || Pager._activeFinish) {
           Pager.finishNow();
@@ -9298,6 +9382,11 @@
       busy: false,
       waitUpdate: false,
       waitNyt: false,
+      updateAttempted: false,
+      updateOk: false,
+      nytAttempted: false,
+      nytOk: false,
+      nytAuthExpired: false,
       sawUpdate: false,
       nytAdded: 0,
       safetyTimer: 0,
@@ -9331,11 +9420,16 @@
         this.busy = true;
         this.sawUpdate = false;
         this.nytAdded = 0;
+        this.updateOk = false;
+        this.nytOk = false;
+        this.nytAuthExpired = false;
         this.setVisual(68, true, true, true);
         haptic('tick');
         checkDailyRollovers({ silent: true });
         this.waitUpdate = Boolean(runUpdateCheck(false, { fromPull: true }));
+        this.updateAttempted = this.waitUpdate;
         this.waitNyt = Boolean(syncNytProgress(true, 'pull'));
+        this.nytAttempted = this.waitNyt;
         if (!this.waitUpdate && !this.waitNyt) {
           setTimeout(() => this.finish(true), 420);
           return;
@@ -9346,12 +9440,15 @@
       onUpdateDone(res) {
         if (!this.busy) return;
         this.waitUpdate = false;
+        this.updateOk = Boolean(res && res.ok);
         if (res && res.ok && res.newer) this.sawUpdate = true;
         if (!this.waitUpdate && !this.waitNyt) this.finish(false);
       },
       onNytDone(payload, merged) {
         if (!this.busy) return;
         this.waitNyt = false;
+        this.nytAuthExpired = Boolean(payload && payload.authExpired);
+        this.nytOk = Boolean(payload && payload.ok);
         if (merged && merged.addedCount > 0) this.nytAdded += merged.addedCount;
         if (!this.waitUpdate && !this.waitNyt) this.finish(false);
       },
@@ -9363,12 +9460,16 @@
         if (this.safetyTimer) { clearTimeout(this.safetyTimer); this.safetyTimer = 0; }
         this.setVisual(0, false, false, true);
         refreshVisibleTab();
-        if (!this.sawUpdate && this.nytAdded === 0) {
-          showToast(
-            'Daily Hub refreshed',
-            nothingRemote ? 'All games and timers are up to date.' : 'App version and synced accounts are up to date.',
-            'indigo'
-          );
+        if (!this.sawUpdate && this.nytAdded === 0 && !this.nytAuthExpired) {
+          const remoteFailed = (this.updateAttempted && !this.updateOk) || (this.nytAttempted && !this.nytOk);
+          let detail = 'All games and timers are up to date.';
+          if (!nothingRemote) {
+            if (remoteFailed) detail = "Timers refreshed (couldn't reach remote servers right now).";
+            else if (this.updateAttempted && this.nytAttempted) detail = 'App version and synced accounts are up to date.';
+            else if (this.nytAttempted) detail = 'NYT Games and timers are up to date.';
+            else detail = 'App version and timers are up to date.';
+          }
+          showToast('Daily Hub refreshed', detail, 'indigo');
         }
       }
     };
@@ -9412,7 +9513,7 @@
         r.getAttribute('data-amoled'), r.getAttribute('data-cards'), new Date().toDateString()].join('|');
     }
     function dashboardRenderKey() {
-      const nytKey = (typeof nytSyncUiState !== 'undefined' && nytSyncUiState.signedIn && nytSyncUiState.autoSync)
+      const nytKey = (typeof nytSyncUiState !== 'undefined' && nytSyncUiState.signedIn && !nytSyncUiState.sessionExpired && nytSyncUiState.autoSync)
         ? nytSyncUiState.selectedGames.join(',')
         : '';
       return [stateRev, state.activeFilter, doneSectionOpen, hubSortMode(), new Date().toDateString(), new Date().getHours(), nytKey].join('|');
@@ -10165,7 +10266,7 @@
       sel.value = z;
     }
 
-    // Cycle the log form will save to (a past one when a game reset while you were playing it).
+    // Cycle the log form will save to (a past one when a game reset while you were playing it, or an existing recorded row).
     let logModalCycleKey = '';
     function openLogModal(gameId, opts) {
       hideReturnPrompt();
@@ -10174,20 +10275,22 @@
       if (!game || isNytSyncedGame(game)) return;
       const currentKey = getCycleDateKey(game.resetTime, game.resetZone);
       const wanted = opts && opts.cycleKey;
-      const isPast = Boolean(wanted && wanted !== currentKey && HubCore.DATE_KEY_RE.test(wanted)
-        && cycleKeyToDay(wanted) < cycleKeyToDay(currentKey));
-      // Always pinned to the puzzle that is live now (or the past one asked for): if the game resets
+      const hasExistingWanted = Boolean(wanted && wanted !== currentKey && HubCore.DATE_KEY_RE.test(wanted)
+        && ((game.dayHistory && game.dayHistory[wanted]) || findLogRow(game, wanted)));
+      const isNonCurrent = Boolean(wanted && wanted !== currentKey && HubCore.DATE_KEY_RE.test(wanted)
+        && (cycleKeyToDay(wanted) < cycleKeyToDay(currentKey) || hasExistingWanted));
+      // Always pinned to the puzzle that is live now (or the past/recorded one asked for): if the game resets
       // while the form is open, Save still logs the puzzle the user was looking at.
-      logModalCycleKey = isPast ? wanted : currentKey;
+      logModalCycleKey = isNonCurrent ? wanted : currentKey;
       document.getElementById('logGameId').value = game.id;
-      document.getElementById('modalLogTitle').textContent = isPast
+      document.getElementById('modalLogTitle').textContent = isNonCurrent
         ? `Log Result — ${game.name} (${formatCycleDateLabel(logModalCycleKey)})`
         : `Log Result — ${game.name}`;
-      if (isPast) {
+      if (isNonCurrent) {
         const row = findLogRow(game, logModalCycleKey);
         document.getElementById('inputLogScoreText').value = row && !/^auto-marked missed\b/i.test(String(row.score || ''))
           ? String(row.score || '') : '';
-        // Editing a past day from the calendar starts from what is recorded for it.
+        // Editing a past/recorded day from the calendar starts from what is recorded for it.
         const recorded = opts && opts.useRecordedStatus && game.dayHistory ? game.dayHistory[wanted] : '';
         selectedLogStatus = (recorded === 'failed' || recorded === 'missed') ? recorded : 'completed';
       } else {
@@ -10552,6 +10655,16 @@
       const resetWhilePlaying = Boolean(openedKey && openedKey !== currentKey && cycleKeyToDay(openedKey) < cycleKeyToDay(currentKey));
       const playedMs = Number(elapsedMs) || 0;
       addPlayTime(game, resetWhilePlaying ? openedKey : currentKey, playedMs);
+      if (isNytSyncedGame(game)) {
+        // NYT-managed games are read-only and synced directly from the user's NYT account.
+        if (captured && autoLog) {
+          autoLogShareResult(game, captured, resetWhilePlaying ? openedKey : currentKey, background ? { batch: opts && opts.batch } : undefined);
+        } else {
+          saveState({ sync: false });
+        }
+        if (!background) syncNytProgress(false, 'resume');
+        return;
+      }
       if (background) {
         // A game that reset while the session went on: its result is for the puzzle it was opened on.
         const key = resetWhilePlaying ? openedKey : currentKey;
@@ -10746,7 +10859,7 @@
             state.historyLogs = importedLogs.concat(keptLogs.filter((l) => !have.has(`${l.gameId}|${l.date}`)));
           }
           if (rawSettings) {
-            state.settings = Object.assign(getDefaultSettings(), rawSettings, { autoMarkMissed: true });
+            state.settings = sanitizeSettingsObject(rawSettings);
           }
           if (rawRetained) {
             state.retainedGameStats = normalizeRetainedMap(rawRetained);
@@ -11240,7 +11353,8 @@
             try { window.AndroidBridge && window.AndroidBridge.setStreakReminder && window.AndroidBridge.setStreakReminder(state.settings.streakReminderMinutes); } catch (e) {}
           }
           if (key === 'themeMode' || key === 'darkGamePages' || key === 'dynamicWallpaper' || key === 'preloadGames' || key === 'recheckGames' || key === 'blockAdsInGames'
-            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck') saveLaunchPrefs();
+            || key === 'hideCookieBanners' || key === 'pullToRefresh' || key === 'updateCheck' || key === 'findResults' || key === 'autoLogFromShare'
+            || key === 'keepScreenAwake' || key === 'muteGameAudio' || key === 'smartTimerPause' || key === 'collapsibleGameBar' || key === 'geminiHelper') saveLaunchPrefs();
           if (key === 'autoFixReset' && el.checked) checkAllResetSuggestions();
           if (key === 'updateCheck' && el.checked) {
             try {
@@ -11372,8 +11486,9 @@
       if (agenticSel) {
         agenticSel.addEventListener('change', () => {
           if (!state.settings) state.settings = getDefaultSettings();
-          state.settings.agenticModel = agenticSel.value || 'auto';
+          state.settings.agenticModel = normalizeAgenticModelId(agenticSel.value || 'auto');
           saveState({ sync: false });
+          saveLaunchPrefs();
           syncAgenticApiKeyUi();
           try {
             window.AndroidBridge && window.AndroidBridge.setAgenticModel && window.AndroidBridge.setAgenticModel(state.settings.agenticModel);
@@ -11382,8 +11497,8 @@
         });
       }
       const saveApiKeyBtn = document.getElementById('btnSaveAgenticApiKey');
-      const testApiKeyBtn = document.getElementById('btnTestAgenticApiKey');
       const clearApiKeyBtn = document.getElementById('btnClearAgenticApiKey');
+      const cancelApiKeyBtn = document.getElementById('btnCancelAgenticApiKey');
       const editApiKeyBtn = document.getElementById('btnEditAgenticApiKey');
       const apiKeyInput = document.getElementById('inputAgenticApiKey');
       if (editApiKeyBtn) {
@@ -11391,6 +11506,13 @@
           agenticApiKeyEditing = true;
           syncAgenticApiKeyUi();
           if (apiKeyInput) apiKeyInput.focus();
+        });
+      }
+      if (cancelApiKeyBtn) {
+        cancelApiKeyBtn.addEventListener('click', () => {
+          if (apiKeyInput) apiKeyInput.value = '';
+          agenticApiKeyEditing = false;
+          syncAgenticApiKeyUi();
         });
       }
       if (saveApiKeyBtn && apiKeyInput) {
@@ -11411,14 +11533,6 @@
             if (stEl) stEl.textContent = 'Verifying Gemini API key...';
             try { window.AndroidBridge.testAgenticApiKey(); } catch (e) {}
           }
-        });
-      }
-      if (testApiKeyBtn) {
-        testApiKeyBtn.addEventListener('click', () => {
-          testApiKeyBtn.disabled = true;
-          const stEl = document.getElementById('geminiNanoStatusText');
-          if (stEl) stEl.textContent = 'Testing Gemini API key...';
-          try { window.AndroidBridge && window.AndroidBridge.testAgenticApiKey && window.AndroidBridge.testAgenticApiKey(); } catch (e) {}
         });
       }
       if (clearApiKeyBtn && apiKeyInput) {
@@ -11902,7 +12016,7 @@
         }
 
         if (recapPeriod === 'month') {
-          shiftCalendarMonth(dir, fromDragDx, fromVelocity);
+          shiftCalendarMonth(dir);
         } else {
           recapWeekOffset = Math.min(0, recapWeekOffset + dir);
           renderRecap();

@@ -51,6 +51,28 @@
         };
       }
 
+      if (typeof window.Audio === 'function') {
+        var OrigAudio = window.Audio;
+        var MutedAudio = function (src) {
+          var el = arguments.length === 0 ? new OrigAudio() : new OrigAudio(src);
+          forceMuteEl(el);
+          return el;
+        };
+        MutedAudio.prototype = OrigAudio.prototype;
+        try { Object.setPrototypeOf(MutedAudio, OrigAudio); } catch (_) {}
+        window.Audio = MutedAudio;
+      }
+
+      var onMediaEvent = function (e) {
+        var t = e && e.target;
+        if (t && (t.tagName === 'AUDIO' || t.tagName === 'VIDEO' || (window.HTMLMediaElement && t instanceof window.HTMLMediaElement))) {
+          forceMuteEl(t);
+        }
+      };
+      window.addEventListener('play', onMediaEvent, true);
+      window.addEventListener('playing', onMediaEvent, true);
+      window.addEventListener('volumechange', onMediaEvent, true);
+
       var muteExisting = function (root) {
         if (!root || !root.querySelectorAll) return;
         var els = root.querySelectorAll('audio, video');
@@ -83,14 +105,19 @@
     }
   } catch (_) {}
 
-  // 2. Silence Web Audio API by routing all connections to destination through a 0-gain sink.
+  // 2. Silence live Web Audio API contexts by routing connections to destination through a 0-gain sink,
+  // preserving OfflineAudioContext buffer synthesis and AudioNode.disconnect(ctx.destination) semantics.
   try {
     var AudioNodeProto = window.AudioNode && window.AudioNode.prototype;
     if (AudioNodeProto && typeof AudioNodeProto.connect === 'function') {
       var origConnect = AudioNodeProto.connect;
+      var origDisconnect = AudioNodeProto.disconnect;
       var sinkMap = new WeakMap();
+      var isOfflineCtx = function (ctx) {
+        return Boolean(window.OfflineAudioContext && ctx instanceof window.OfflineAudioContext);
+      };
       var getSilentSink = function (ctx) {
-        if (!ctx || typeof ctx.createGain !== 'function') return null;
+        if (!ctx || isOfflineCtx(ctx) || typeof ctx.createGain !== 'function') return null;
         var sink = sinkMap.get(ctx);
         if (!sink) {
           sink = ctx.createGain();
@@ -102,24 +129,54 @@
       };
       AudioNodeProto.connect = function (dest) {
         try {
-          if (dest && this.context && dest === this.context.destination) {
+          if (dest && this.context && dest === this.context.destination && !isOfflineCtx(this.context)) {
             var sink = getSilentSink(this.context);
             if (sink && this !== sink) {
               var args = Array.prototype.slice.call(arguments);
               args[0] = sink;
-              return origConnect.apply(this, args);
+              origConnect.apply(this, args);
+              return dest;
             }
           }
         } catch (_) {}
         return origConnect.apply(this, arguments);
       };
+      if (typeof origDisconnect === 'function') {
+        AudioNodeProto.disconnect = function (dest) {
+          try {
+            if (dest && this.context && dest === this.context.destination && sinkMap.has(this.context)) {
+              var sink = sinkMap.get(this.context);
+              if (sink && this !== sink) {
+                var args = Array.prototype.slice.call(arguments);
+                args[0] = sink;
+                return origDisconnect.apply(this, args);
+              }
+            }
+          } catch (_) {}
+          return origDisconnect.apply(this, arguments);
+        };
+      }
     }
   } catch (_) {}
 
-  // 3. Silence Web Speech API
+  // 3. Silence Web Speech API without hanging games that await utterance start/end callbacks.
   try {
     if (window.speechSynthesis && typeof window.speechSynthesis.speak === 'function') {
-      window.speechSynthesis.speak = function () {};
+      window.speechSynthesis.speak = function (utterance) {
+        if (!utterance) return;
+        try { utterance.volume = 0; } catch (_) {}
+        setTimeout(function () {
+          try {
+            if (typeof utterance.dispatchEvent === 'function') {
+              utterance.dispatchEvent(new Event('start'));
+              utterance.dispatchEvent(new Event('end'));
+            } else {
+              if (typeof utterance.onstart === 'function') utterance.onstart({ type: 'start', utterance: utterance });
+              if (typeof utterance.onend === 'function') utterance.onend({ type: 'end', utterance: utterance });
+            }
+          } catch (_) {}
+        }, 16);
+      };
     }
   } catch (_) {}
 })();
