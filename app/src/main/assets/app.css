@@ -2024,6 +2024,14 @@ html:not(.web) .web-only { display: none !important; }
   border-color: rgba(255, 255, 255, var(--nav-edge)) !important;
   -webkit-backdrop-filter: blur(3.84px) saturate(var(--nav-sat)); backdrop-filter: blur(3.84px) saturate(var(--nav-sat));
 }
+html[data-nav-solid="true"] .m4-floating-dock {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#appHeader, #bottomNavWrapper {
+  will-change: transform;
+  transform: translateZ(0);
+}
 [data-amoled="true"] .m4-floating-dock {
   background: rgba(0, 0, 0, 0.78);
   background: linear-gradient(rgba(255, 255, 255, var(--nav-sheen)), rgba(255, 255, 255, calc(var(--nav-sheen) * 0.35))),
@@ -2169,11 +2177,11 @@ html[data-theme="light"] .ie-label { color: var(--lt-strong); }
 }
 [data-amoled="true"] .app-topbar-shell { background: #000000; }
 html[data-theme="light"] .app-topbar-shell { background: var(--md-surface); }
-html.app-scrolled .app-topbar-shell {
+#appHeader.app-scrolled .app-topbar-shell {
   border-bottom-color: var(--md-outline);
   box-shadow: 0 8px 20px -12px rgba(0, 0, 0, 0.55);
 }
-html[data-theme="light"].app-scrolled .app-topbar-shell {
+html[data-theme="light"] #appHeader.app-scrolled .app-topbar-shell {
   box-shadow: 0 6px 16px -10px rgba(28, 27, 31, 0.14);
 }
 .app-topbar-inner { width: 100%; }
@@ -2844,7 +2852,7 @@ html[data-ruby="true"] .add-game-page.back-scrubbing {
   align-items: center;
   background: var(--md-surface);
   border-bottom: 1px solid transparent;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 140ms ease;
 }
 [data-amoled="true"] .add-page-topbar { background: #000000; }
 .add-game-page.page-scrolled .add-page-topbar {
@@ -3177,7 +3185,7 @@ html[data-amoled="true"] .hub-pull-refresh {
   border-bottom-color: rgba(255, 255, 255, 0.30);
   border-bottom-color: color-mix(in srgb, var(--md-primary) 48%, rgba(255, 255, 255, 0.20));
 }
-html[data-amoled="true"].app-scrolled .app-topbar-shell,
+html[data-amoled="true"] #appHeader.app-scrolled .app-topbar-shell,
 [data-amoled="true"] .add-game-page.page-scrolled .add-page-topbar {
   border-bottom-color: rgba(255, 255, 255, 0.42);
   border-bottom-color: color-mix(in srgb, var(--md-primary) 64%, rgba(255, 255, 255, 0.28));
