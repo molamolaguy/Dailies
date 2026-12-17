@@ -23,18 +23,19 @@
     var style = document.createElement('style');
     style.textContent = [
       ':host{all:initial}',
-      '.scrim{position:fixed;inset:0;background:rgba(0,0,0,' + (C.light ? '0.18' : '0.35') + ');-webkit-tap-highlight-color:transparent}',
-      '.menu{position:fixed;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:24px;',
+      '.scrim{position:fixed;inset:0;background:rgba(0,0,0,' + (C.light ? '0.18' : '0.35') + ');-webkit-tap-highlight-color:transparent;will-change:opacity;animation:fadeIn 160ms ease}',
+      '.menu{position:fixed;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;contain:layout style paint;will-change:transform,opacity;padding:6px;border-radius:24px;',
       'background:' + C.bg + ';border:1px solid ' + C.outline + ';box-shadow:0 20px 44px -12px rgba(0,0,0,' + (C.light ? '0.28' : '0.62') + ');',
       'font:600 14px/1.25 "Google Sans Flex","Google Sans",Roboto,system-ui,sans-serif;color:' + C.fg + ';',
-      'animation:in 180ms cubic-bezier(0.22, 1, 0.36, 1)}',
-      '@keyframes in{from{opacity:0;transform:translateY(-6px) scale(0.97)}to{opacity:1;transform:none}}',
+      'animation:in 185ms cubic-bezier(0.22, 1, 0.36, 1)}',
+      '@keyframes fadeIn{from{opacity:0}to{opacity:1}}',
+      '@keyframes in{from{opacity:0;transform:translate3d(0,var(--tsel-y,-6px),0) scale(0.96)}to{opacity:1;transform:none}}',
       '.group{padding:10px 14px 4px;font-size:11.5px;font-weight:700;letter-spacing:0.02em;opacity:0.65;text-transform:uppercase}',
       '.item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;box-sizing:border-box;margin:0;',
       'padding:10px 14px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;',
-      'transition:border-radius 140ms cubic-bezier(0.22, 1, 0.36, 1),transform 140ms cubic-bezier(0.22, 1, 0.36, 1),background-color 120ms ease;',
+      'transition:transform 130ms cubic-bezier(0.22, 1, 0.36, 1),background-color 110ms ease;',
       '-webkit-tap-highlight-color:transparent}',
-      '.item:not([disabled]):active{background:' + C.press + ';border-radius:10px;transform:scale(0.985)}',
+      '.item:not([disabled]):active{background:' + C.press + ';transform:scale(0.985)}',
       '.item.on{background:' + C.sel + ';color:' + C.selFg + '}',
       '.item[disabled]{opacity:0.4;cursor:default}',
       '.item .tick{flex-shrink:0;width:16px;height:16px;color:' + C.accent + '}',
@@ -61,12 +62,17 @@
     } catch (e) { return 1; }
   }
 
+  var closeTimer = 0;
   function show(select) {
-    if (open) open.close();
+    if (open) open.close(true);
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
     ensureHost();
     while (root.childNodes.length > 1) root.removeChild(root.lastChild);
     var z = zoomFactor();
+    var rawR = select.getBoundingClientRect();
+    var vw = window.innerWidth, vh = window.innerHeight, m = 8;
     host.style.zoom = z !== 1 ? String(1 / z) : '';
+    host.style.pointerEvents = '';
     var scrim = document.createElement('div');
     scrim.className = 'scrim';
     var menu = document.createElement('div');
@@ -97,26 +103,27 @@
       b.dataset.index = String(i);
       menu.appendChild(b);
     }
-    root.appendChild(scrim);
-    root.appendChild(menu);
-    host.style.display = 'block';
 
-    // Under the list (or above it when there's more room there), as wide as the list, within the screen.
-    var rawR = select.getBoundingClientRect();
+    // Pre-size width/left before first display so layout runs in one pass at final width.
     var r = { left: rawR.left * z, top: rawR.top * z, bottom: rawR.bottom * z, width: rawR.width * z };
-    var vw = window.innerWidth, vh = window.innerHeight, m = 8;
     var width = Math.min(vw - m * 2, Math.max(r.width, 200));
     var alignRight = r.width < width && (r.left + r.width / 2 > vw / 2);
     var desiredLeft = alignRight ? (r.left + r.width - width) : r.left;
     var left = Math.min(Math.max(m, desiredLeft), Math.max(m, vw - m - width));
     var below = Math.max(0, vh - r.bottom - m), above = Math.max(0, r.top - m);
+    menu.style.width = width + 'px';
+    menu.style.left = left + 'px';
+
+    root.appendChild(scrim);
+    root.appendChild(menu);
+    host.style.display = 'block';
+
     var natural = menu.scrollHeight;
     var placeBelow = below >= Math.min(natural, 280) || below >= above;
     var avail = (placeBelow ? below : above) - 4;
     var maxH = Math.max(80, Math.min(avail, vh - m * 2));
-    menu.style.width = width + 'px';
-    menu.style.left = left + 'px';
     menu.style.maxHeight = maxH + 'px';
+    menu.style.setProperty('--tsel-y', placeBelow ? '-6px' : '6px');
     menu.style.transformOrigin = (placeBelow ? 'top ' : 'bottom ') + (alignRight ? 'right' : 'left');
     var usedH = Math.min(natural, maxH);
     if (placeBelow) {
@@ -139,28 +146,50 @@
     function onScroll(e) {
       var target = e && e.target;
       if (target && (target === menu || (menu.contains && menu.contains(target)))) return;
-      close();
+      close(false);
     }
-    function close() {
+    function teardown() {
+      host.style.display = 'none';
+      host.style.pointerEvents = '';
+      while (root.childNodes.length > 1) root.removeChild(root.lastChild);
+    }
+    function close(instant) {
       if (!open) return;
       open = null;
-      host.style.display = 'none';
-      while (root.childNodes.length > 1) root.removeChild(root.lastChild);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('popstate', close);
+      window.removeEventListener('resize', onResizeClose);
+      window.removeEventListener('popstate', onResizeClose);
       window.removeEventListener('scroll', onScroll, true);
       notifyHost(false);
+      if (instant || typeof menu.animate !== 'function') {
+        teardown();
+        return;
+      }
+      host.style.pointerEvents = 'none';
+      var dy = placeBelow ? '-5px' : '5px';
+      try {
+        scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 125, easing: 'ease', fill: 'forwards' });
+        var a = menu.animate(
+          [{ opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }, { opacity: 0, transform: 'translate3d(0,' + dy + ',0) scale(0.96)' }],
+          { duration: 130, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+        );
+        a.onfinish = function () { if (!open) teardown(); };
+      } catch (err) {
+        teardown();
+        return;
+      }
+      closeTimer = setTimeout(function () { closeTimer = 0; if (!open) teardown(); }, 145);
     }
-    scrim.addEventListener('click', close);
+    function onResizeClose() { close(true); }
+    scrim.addEventListener('click', function () { close(false); });
     menu.addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('.item') : null;
       if (!b || b.disabled) return;
       var idx = Number(b.dataset.index);
-      close();
+      close(false);
       choose(select, idx);
     });
-    window.addEventListener('resize', close);
-    window.addEventListener('popstate', close);
+    window.addEventListener('resize', onResizeClose);
+    window.addEventListener('popstate', onResizeClose);
     window.addEventListener('scroll', onScroll, true);
     open = { select: select, close: close };
     notifyHost(true);

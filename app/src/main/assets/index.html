@@ -4088,10 +4088,38 @@
       const idxB = state.games.indexOf(gameB);
       if (idxA < 0 || idxB < 0) return;
 
+      const grid = document.getElementById('gamesGrid');
+      const beforeTops = new Map();
+      if (!REDUCED_MOTION && grid) {
+        grid.querySelectorAll('[data-card-game-id]').forEach((el) => {
+          const id = el.getAttribute('data-card-game-id');
+          if (id === gameA.id || id === gameB.id) beforeTops.set(id, el.getBoundingClientRect().top);
+        });
+      }
+
       state.games[idxA] = gameB;
       state.games[idxB] = gameA;
+      haptic('tick');
       saveState();
       renderGamesGrid();
+
+      if (!REDUCED_MOTION && grid && beforeTops.size) {
+        if (typeof bumpMotionBusy === 'function') bumpMotionBusy(230);
+        const afterPairs = [];
+        grid.querySelectorAll('[data-card-game-id]').forEach((el) => {
+          const id = el.getAttribute('data-card-game-id');
+          if (beforeTops.has(id) && typeof el.animate === 'function') {
+            const dy = beforeTops.get(id) - el.getBoundingClientRect().top;
+            if (Math.abs(dy) > 0.5) afterPairs.push([el, dy]);
+          }
+        });
+        afterPairs.forEach(([el, dy]) => {
+          el.animate(
+            [{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }],
+            { duration: 215, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          );
+        });
+      }
     }
 
     /** Moves a game from one position to another within the currently visible (filtered) list. */
@@ -4163,6 +4191,7 @@
         const gap = cards.length > 1 ? Math.max(0, tops[1] - (tops[0] + heights[0])) : 10;
         const ids = cards.map((c) => c.getAttribute('data-card-game-id'));
         drag = { card, cards, ids, from, to: from, tops, heights, gap, startY: lastTouchY, lastY: lastTouchY, scroll0, raf: 0, moved: false };
+        setGestureDragging(true);
         grid.classList.add('drag-active');
         card.classList.add('dragging');
         haptic('start');
@@ -4211,6 +4240,7 @@
         update(); // use the final finger position, even if no frame has run since the last move
         const { from, to, cards, ids, moved, card } = drag;
         drag = null;
+        setGestureDragging(false);
         cardDragEndedAt = Date.now();
         grid.classList.remove('drag-active');
         cards.forEach((c) => { c.style.transform = ''; c.classList.remove('dragging'); });
@@ -4342,14 +4372,34 @@
       const btn = document.getElementById('btnClearGameName');
       if (btn && inp) btn.classList.toggle('hidden', !inp.value.trim());
     }
-    function hideTitleSuggestions() {
+    let titleSuggestCloseTimer = 0;
+    function hideTitleSuggestions(instant) {
       const box = document.getElementById('gameTitleSuggestions');
-      if (box) {
-        box.classList.add('hidden');
-        box.innerHTML = '';
-      }
       titleSuggestMatches = [];
       titleSuggestActiveIndex = -1;
+      if (!box || box.classList.contains('hidden')) return;
+      if (titleSuggestCloseTimer) { clearTimeout(titleSuggestCloseTimer); titleSuggestCloseTimer = 0; }
+      const finish = () => {
+        delete box.dataset.closing;
+        box.style.pointerEvents = '';
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      };
+      if (instant || REDUCED_MOTION || typeof box.animate !== 'function') {
+        if (typeof box.getAnimations === 'function') box.getAnimations().forEach((a) => a.cancel());
+        finish();
+        return;
+      }
+      if (box.dataset.closing) return;
+      box.dataset.closing = '1';
+      box.style.pointerEvents = 'none';
+      box.getAnimations().forEach((a) => a.cancel());
+      const a = box.animate(
+        [{ opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }, { opacity: 0, transform: 'translate3d(0,-5px,0) scale(0.97)' }],
+        { duration: 125, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+      );
+      a.onfinish = () => { if (box.dataset.closing) { a.cancel(); finish(); } };
+      titleSuggestCloseTimer = setTimeout(() => { titleSuggestCloseTimer = 0; if (box.dataset.closing) { a.cancel(); finish(); } }, 140);
     }
     function renderTitleSuggestions() {
       syncClearGameNameBtn();
@@ -4370,6 +4420,11 @@
       titleSuggestMatches = matches;
       if (titleSuggestActiveIndex >= matches.length) titleSuggestActiveIndex = -1;
       if (themedSelectOpen) themedSelectOpen.close();
+      const wasHidden = box.classList.contains('hidden') || Boolean(box.dataset.closing);
+      if (titleSuggestCloseTimer) { clearTimeout(titleSuggestCloseTimer); titleSuggestCloseTimer = 0; }
+      delete box.dataset.closing;
+      box.style.pointerEvents = '';
+      if (typeof box.getAnimations === 'function') box.getAnimations().forEach((a) => a.cancel());
       box.innerHTML = matches.map((e, idx) => {
         const url = catalogUrl(e);
         const added = Boolean(findGameByUrl(url));
@@ -4379,7 +4434,15 @@
           ${added ? '<span class="tsel-check" aria-hidden="true">✓</span>' : `<span class="tsel-sub">${escapeHtml(e.host || '')}</span>`}
         </button>`;
       }).join('');
+      box.classList.add('tsel-waapi');
       box.classList.remove('hidden');
+      if (wasHidden && !REDUCED_MOTION && typeof box.animate === 'function') {
+        box.style.transformOrigin = 'top left';
+        box.animate(
+          [{ opacity: 0, transform: 'translate3d(0,-6px,0) scale(0.97)' }, { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }],
+          { duration: 175, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      }
     }
     function pickTitleSuggestion(entry) {
       if (!entry) return;
@@ -4545,13 +4608,36 @@
       sel.addEventListener('change', refresh);
       refresh();
       btn.addEventListener('click', () => {
-        hideTitleSuggestions();
+        hideTitleSuggestions(true);
         if (settingsScrollTimer) { clearTimeout(settingsScrollTimer); settingsScrollTimer = 0; }
-        if (themedSelectOpen) { themedSelectOpen.close(); return; }
+        if (themedSelectOpen) {
+          const sameTrigger = themedSelectOpen.btn === btn;
+          themedSelectOpen.close(!sameTrigger);
+          if (sameTrigger) return;
+        }
+        // Read trigger geometry BEFORE mutating DOM so appending 400+ options causes only 1 layout pass.
+        const r = btn.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const clientW = document.documentElement.clientWidth || window.innerWidth;
+        const openScrollY = window.scrollY;
+        const below = Math.max(0, vh - r.bottom - 12);
+        const above = Math.max(0, r.top - 12);
+        const maxH = Math.min(380, Math.max(96, Math.max(below, above)));
+        const menuW = Math.min(Math.max(r.width, 220), clientW - 16);
+        const alignRight = r.width < menuW && (r.left + r.width / 2) > (clientW / 2);
+        const left = alignRight
+          ? Math.min(Math.max(8, r.right - menuW), clientW - menuW - 8)
+          : Math.min(Math.max(8, r.left), clientW - menuW - 8);
+
         const menu = document.createElement('div');
-        menu.className = 'tsel-menu';
+        const useWaapi = !REDUCED_MOTION && typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
+        menu.className = useWaapi ? 'tsel-menu tsel-waapi' : 'tsel-menu';
         menu.setAttribute('role', 'listbox');
         if (sel.getAttribute('aria-label')) menu.setAttribute('aria-label', sel.getAttribute('aria-label'));
+        menu.style.width = `${menuW}px`;
+        menu.style.left = `${left}px`;
+        menu.style.maxHeight = `${maxH}px`;
+
         let html = '';
         const item = (o) => `<button type="button" role="option" class="tsel-item${o.selected ? ' on' : ''}" aria-selected="${o.selected}" data-value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.textContent)}${o.selected ? '<span class="tsel-check" aria-hidden="true">✓</span>' : ''}</button>`;
         [...sel.children].forEach((c) => {
@@ -4560,37 +4646,58 @@
         });
         menu.innerHTML = html;
         document.body.appendChild(menu);
-        const r = btn.getBoundingClientRect();
-        const vh = window.innerHeight;
-        const clientW = document.documentElement.clientWidth || window.innerWidth;
-        const below = vh - r.bottom - 12;
-        const above = r.top - 12;
-        const maxH = Math.min(380, Math.max(below, above));
-        const menuW = Math.min(Math.max(r.width, 220), clientW - 16);
-        const alignRight = r.width < menuW && (r.left + r.width / 2) > (clientW / 2);
-        const left = alignRight
-          ? Math.min(Math.max(8, r.right - menuW), clientW - menuW - 8)
-          : Math.min(Math.max(8, r.left), clientW - menuW - 8);
-        menu.style.width = `${menuW}px`;
-        menu.style.left = `${left}px`;
-        menu.style.maxHeight = `${maxH}px`;
-        if (below >= Math.min(260, menu.scrollHeight) || below >= above) menu.style.top = `${r.bottom + 6}px`;
+
+        const placeBelow = below >= Math.min(260, menu.scrollHeight) || below >= above;
+        if (placeBelow) menu.style.top = `${r.bottom + 6}px`;
         else menu.style.bottom = `${vh - r.top + 6}px`;
+        menu.style.transformOrigin = `${placeBelow ? 'top' : 'bottom'} ${alignRight ? 'right' : 'left'}`;
         btn.setAttribute('aria-expanded', 'true');
+
+        // Direct scrollTop centering instead of scrollIntoView() so ancestor containers never jump.
         const on = menu.querySelector('.tsel-item.on');
-        if (on) on.scrollIntoView({ block: 'nearest' });
+        if (on) {
+          menu.scrollTop = Math.max(0, on.offsetTop - (menu.clientHeight - on.offsetHeight) * 0.5);
+        }
+        if (useWaapi) {
+          bumpMotionBusy(200);
+          const dy = placeBelow ? -7 : 7;
+          menu.animate(
+            [
+              { opacity: 0, transform: `translate3d(0,${dy}px,0) scale(0.96)` },
+              { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' }
+            ],
+            { duration: 185, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          );
+        }
+
         let closed = false;
-        const openScrollY = window.scrollY;
         const openedAt = performance.now();
-        const close = () => {
+        const close = (instant) => {
           if (closed) return;
           closed = true;
-          menu.remove();
           btn.setAttribute('aria-expanded', 'false');
           document.removeEventListener('pointerdown', outside, true);
           window.removeEventListener('scroll', onScroll, true);
           if (themedSelectOpen && themedSelectOpen.close === close) themedSelectOpen = null;
           syncBackInterceptState();
+          if (instant || !useWaapi || !menu.isConnected) {
+            menu.remove();
+            return;
+          }
+          bumpMotionBusy(150);
+          menu.style.pointerEvents = 'none';
+          menu.getAnimations().forEach((a) => a.cancel());
+          const dy = placeBelow ? -5 : 5;
+          const out = menu.animate(
+            [
+              { opacity: 1, transform: 'translate3d(0,0,0) scale(1)' },
+              { opacity: 0, transform: `translate3d(0,${dy}px,0) scale(0.965)` }
+            ],
+            { duration: 135, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+          );
+          const drop = () => { if (menu.isConnected) menu.remove(); };
+          out.onfinish = drop;
+          setTimeout(drop, 150);
         };
         // Scrolling the page closes it (scrolling the list itself or <6px residual momentum right at open doesn't).
         const onScroll = (e) => {
@@ -4599,13 +4706,13 @@
             && performance.now() - openedAt < 180 && Math.abs(window.scrollY - openScrollY) < 6) {
             return;
           }
-          close();
+          close(false);
         };
-        const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+        const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(false); };
         menu.addEventListener('click', (e) => {
           const it = e.target.closest('.tsel-item');
           if (!it || it.disabled) return;
-          close();
+          close(false);
           if (sel.value !== it.dataset.value) {
             sel.value = it.dataset.value;
             sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -4617,7 +4724,7 @@
           document.addEventListener('pointerdown', outside, true);
           window.addEventListener('scroll', onScroll, true);
         }, 0);
-        themedSelectOpen = { close };
+        themedSelectOpen = { close, btn };
         syncBackInterceptState();
       });
     }
@@ -4627,10 +4734,40 @@
     // open one at a time in place; Achievements starts folded and remembers its state until close.
     const foldState = new Map();
     // ---- Smoothness (1.6.2): work that can wait runs when the phone is idle ----
-    // 1.8.4: work that can wait never runs while a finger is on the screen or a page is sliding. The
-    // gaps between touch moves count as "idle", so startup jobs used to land in the first swipe.
+    // 1.8.4+: work that can wait (and 1Hz timer text writes) never runs while a finger is on the screen,
+    // a scroll fling is active, a dropdown/modal/FLIP animation is running, or a page is sliding.
     let touchActiveUntil = 0;
-    const interactionBusy = () => performance.now() < touchActiveUntil || tabAnimating || Boolean(Pager.neighbour);
+    let scrollActiveUntil = 0;
+    let motionActiveUntil = 0;
+    let gestureDragActive = false;
+    function bumpMotionBusy(ms) {
+      const until = performance.now() + (Number(ms) || 220);
+      if (until > motionActiveUntil) motionActiveUntil = until;
+    }
+    function setGestureDragging(active) {
+      const on = Boolean(active);
+      if (gestureDragActive === on) return;
+      gestureDragActive = on;
+      document.documentElement.classList.toggle('gesture-dragging', on);
+    }
+    function recentVelocity(samples, nowMs) {
+      if (!samples || samples.length < 2) return 0;
+      const last = samples[samples.length - 1];
+      const now = typeof nowMs === 'number' ? nowMs : performance.now();
+      // If the finger stopped moving >65ms before lifting, treat release velocity as 0 (no phantom flick).
+      if (now - last.t > 65) return 0;
+      let first = samples[0];
+      for (let i = samples.length - 2; i >= 0; i--) {
+        first = samples[i];
+        if (last.t - first.t >= 45) break;
+      }
+      return last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+    }
+    const motionInFlight = () => {
+      const now = performance.now();
+      return now < scrollActiveUntil || now < motionActiveUntil || gestureDragActive || tabAnimating || Boolean(Pager.neighbour);
+    };
+    const interactionBusy = () => performance.now() < touchActiveUntil || motionInFlight();
     const whenIdle = (fn, timeout) => {
       const run = (deadline) => {
         if (interactionBusy()) { setTimeout(() => whenIdle(fn, timeout), 250); return; }
@@ -4639,6 +4776,7 @@
       return window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: timeout || 800 }) : setTimeout(run, 60);
     };
     ['touchstart', 'touchmove', 'pointerdown'].forEach((t) => window.addEventListener(t, () => { touchActiveUntil = performance.now() + 450; }, { passive: true, capture: true }));
+    window.addEventListener('scroll', () => { scrollActiveUntil = performance.now() + 260; }, { passive: true, capture: true });
     // 1.8.5: a page being drawn ahead (shown at 0.4% opacity for a moment) is moved aside the moment a
     // finger lands. The screen's next frames waited for that drawing, so a swipe or the hub's stretch
     // right after the app opened looked choppy for a second or two. It's drawn again when idle.
@@ -4769,6 +4907,7 @@
 
     function animateFoldBody(card) {
       if (REDUCED_MOTION) return;
+      bumpMotionBusy(240);
       const body = card.querySelector(':scope > .fold-body');
       const targets = body ? [body] : [...card.children].slice(1);
       targets.forEach((el) => {
@@ -4803,8 +4942,12 @@
      * from where they were to where they are now ("FLIP"), so they glide instead of jumping.
      */
     function glideSiblingsAfter(el, change) {
+      if (REDUCED_MOTION) { change(); return; }
       const after = [];
-      for (let n = el.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+      for (let cur = el; cur && cur !== document.body && !cur.classList.contains('tab-page') && !cur.classList.contains('modal-panel'); cur = cur.parentElement) {
+        for (let n = cur.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+      }
+      if (!after.length) { change(); return; }
       const h = window.innerHeight;
       // Read phase 1: measure all visible siblings before mutating DOM (includes mid-flight transform if running).
       const before = after.map((n) => (n.offsetParent !== null ? n.getBoundingClientRect().top : null));
@@ -4820,11 +4963,14 @@
         return prevTop - nextTop;
       });
       // Animate phase: start GPU-only animations after all reads are complete.
+      let animatedAny = false;
       after.forEach((n, i) => {
         const dy = deltas[i];
         if (!dy) return;
-        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 230, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        animatedAny = true;
+        n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 225, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       });
+      if (animatedAny) bumpMotionBusy(240);
     }
     function initFolds() {
       document.querySelectorAll('[data-fold]').forEach((card) => {
@@ -4912,14 +5058,13 @@
       const vh = window.innerHeight;
       const wasOpen = card.classList.contains('fold-open');
 
-      if (name === 'enhancements' && state.settings && state.settings.geminiHelper) {
-        requestGeminiNanoStatus();
-      }
-
       if (!onScreen || REDUCED_MOTION) {
         cards.forEach((c) => { if (c !== card && c.classList.contains('fold-open')) setFold(c, false, false); });
         if (!wasOpen) setFold(card, true, false);
         settingsSection = name;
+        if (name === 'enhancements' && state.settings && state.settings.geminiHelper) {
+          requestGeminiNanoStatus();
+        }
         setTimeout(syncBackInterceptState, 0);
         return;
       }
@@ -4969,6 +5114,7 @@
       // Single Animation Phase (100% GPU compositor: transform + opacity only, zero software clip-path rasterization).
       const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
       const dur = 220;
+      bumpMotionBusy(dur + 25);
       if (!wasOpen) animateFoldBody(card);
       after.forEach((n, i) => {
         const prevTop = siblingBeforeTops[i];
@@ -4980,6 +5126,13 @@
         if (!dy) return;
         n.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: dur, easing: ease });
       });
+
+      // Defer JNI model scan until after the 220ms opening FLIP finishes so mid-flight frames stay 120Hz pure.
+      if (name === 'enhancements' && state.settings && state.settings.geminiHelper) {
+        setTimeout(() => {
+          if (settingsSection === 'enhancements') requestGeminiNanoStatus();
+        }, dur + 15);
+      }
 
       // Defer gentle scroll-into-view until after the FLIP animation finishes.
       if (!keepScroll) {
@@ -5336,9 +5489,20 @@
       if (kind === 'notes') {
         const box = document.getElementById('gameActionsNotes');
         const input = document.getElementById('gameNotesInput');
+        const wasHidden = box.classList.contains('hidden');
         input.value = g.notes || '';
-        box.classList.remove('hidden');
-        input.focus();
+        if (wasHidden && !REDUCED_MOTION && typeof box.animate === 'function') {
+          bumpMotionBusy(200);
+          box.classList.remove('hidden');
+          box.getAnimations().forEach((a) => a.cancel());
+          box.animate(
+            [{ opacity: 0, transform: 'translate3d(0,-6px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          );
+        } else {
+          box.classList.remove('hidden');
+        }
+        requestAnimationFrame(() => { try { input.focus(); } catch (e) {} });
         return;
       }
       closeModal('modalGameActions');
@@ -6876,8 +7040,58 @@
       row.innerHTML = names.map((n) => `<div class="cal-dow">${escapeHtml(n)}</div>`).join('');
     }
 
+    function buildCalendarMonthData(game, isActiveGame, year, month, todayKey, logIndex) {
+      const firstDayWeekIdx = (new Date(year, month, 1).getDay() - CAL_FIRST_DAY + 7) % 7;
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      let cellsHtml = '';
+      for (let i = 0; i < firstDayWeekIdx; i++) {
+        cellsHtml += '<div class="cal-cell empty"></div>';
+      }
+
+      let monthCompletedCount = 0;
+      let monthFailedCount = 0;
+      let monthMissedCount = 0;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const outcome = getGameDayOutcome(game, dateKey, logIndex);
+        const isToday = dateKey === todayKey;
+
+        let cls = 'cal-cell';
+        let mark = '';
+        if (outcome === 'completed') {
+          monthCompletedCount += 1;
+          cls += ' done';
+          mark = '<span class="mark"><span class="ico ico-check" aria-hidden="true"></span></span>';
+        } else if (outcome === 'failed') {
+          monthFailedCount += 1;
+          cls += ' failed';
+          mark = '<span class="mark"><span class="ico ico-failed" aria-hidden="true"></span></span>';
+        } else if (outcome === 'missed') {
+          monthMissedCount += 1;
+          cls += ' missed';
+          mark = '<span class="mark"><span class="ico ico-close" aria-hidden="true"></span></span>';
+        }
+        if (isToday) cls += ' today';
+        const label = `${game.name} • ${dateKey}${outcome ? ' (' + outcome + ')' : ''}${isToday ? ' • today' : ''}`;
+        // Today and past days of a game in the hub can be tapped to log or correct that day.
+        const editable = isActiveGame && cycleKeyToDay(dateKey) <= cycleKeyToDay(todayKey);
+        const editAttrs = editable
+          ? ` data-action="cal-day" data-id="${escapeHtml(game.id)}" data-date="${dateKey}" role="button" tabindex="0"`
+          : '';
+        cellsHtml += `<div class="${cls}"${editAttrs} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><span>${d}</span>${mark}</div>`;
+      }
+
+      // Pad to 6 rows (42 cells) so month height stays constant across 4/5/6-week months.
+      const trailing = Math.max(0, 42 - (firstDayWeekIdx + daysInMonth));
+      for (let i = 0; i < trailing; i++) {
+        cellsHtml += '<div class="cal-empty" aria-hidden="true"></div>';
+      }
+      return { cellsHtml, monthCompletedCount, monthFailedCount, monthMissedCount };
+    }
+
     function renderGameCalendar(opts) {
       const skipRecompute = Boolean(opts && opts.skipRecompute);
+      const skipStats = Boolean(opts && opts.skipStats);
       const selectEl = document.getElementById('calendarGameSelect');
       const monthLabelEl = document.getElementById('calendarMonthLabel');
       const gridEl = document.getElementById('calendarDaysGrid');
@@ -6929,54 +7143,9 @@
       }
       renderCalendarWeekdayHeader();
 
-      const firstDayWeekIdx = (new Date(calendarYear, calendarMonth, 1).getDay() - CAL_FIRST_DAY + 7) % 7;
-      const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
       const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
-
-      let cellsHtml = '';
-      for (let i = 0; i < firstDayWeekIdx; i++) {
-        cellsHtml += '<div class="cal-cell empty"></div>';
-      }
-
-      let monthCompletedCount = 0;
-      let monthFailedCount = 0;
-      let monthMissedCount = 0;
-      const logIndex = getLogIndex();
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dateKey = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const outcome = getGameDayOutcome(game, dateKey, logIndex);
-        const isToday = dateKey === todayKey;
-
-        let cls = 'cal-cell';
-        let mark = '';
-        if (outcome === 'completed') {
-          monthCompletedCount += 1;
-          cls += ' done';
-          mark = '<span class="mark"><span class="ico ico-check" aria-hidden="true"></span></span>';
-        } else if (outcome === 'failed') {
-          monthFailedCount += 1;
-          cls += ' failed';
-          mark = '<span class="mark"><span class="ico ico-failed" aria-hidden="true"></span></span>';
-        } else if (outcome === 'missed') {
-          monthMissedCount += 1;
-          cls += ' missed';
-          mark = '<span class="mark"><span class="ico ico-close" aria-hidden="true"></span></span>';
-        }
-        if (isToday) cls += ' today';
-        const label = `${game.name} • ${dateKey}${outcome ? ' (' + outcome + ')' : ''}${isToday ? ' • today' : ''}`;
-        // Today and past days of a game in the hub can be tapped to log or correct that day.
-        const editable = isActiveGame && cycleKeyToDay(dateKey) <= cycleKeyToDay(todayKey);
-        const editAttrs = editable
-          ? ` data-action="cal-day" data-id="${escapeHtml(game.id)}" data-date="${dateKey}" role="button" tabindex="0"`
-          : '';
-        cellsHtml += `<div class="${cls}"${editAttrs} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><span>${d}</span>${mark}</div>`;
-      }
-
-      // Pad to 6 rows (42 cells) so month height stays constant across 4/5/6-week months.
-      const trailing = Math.max(0, 42 - (firstDayWeekIdx + daysInMonth));
-      for (let i = 0; i < trailing; i++) {
-        cellsHtml += '<div class="cal-empty" aria-hidden="true"></div>';
-      }
+      const { cellsHtml, monthCompletedCount, monthFailedCount, monthMissedCount } =
+        buildCalendarMonthData(game, isActiveGame, calendarYear, calendarMonth, todayKey, getLogIndex());
 
       gridEl.innerHTML = cellsHtml;
 
@@ -7005,7 +7174,7 @@
       if (subPlaysEl) subPlaysEl.innerHTML = `${totalWon} <span class="ico ico-check" aria-hidden="true"></span> ${totalNotWon} <span class="ico ico-close" aria-hidden="true"></span>`;
       if (currentStreakEl) currentStreakEl.textContent = `${game.streak || 0}d`;
       if (monthCountsEl) monthCountsEl.innerHTML = `${escapeHtml(formatCalendarMonthShort(calendarYear, calendarMonth))}: ${monthCompletedCount} <span class="ico ico-check" aria-hidden="true"></span> ${monthNotWonCount} <span class="ico ico-close" aria-hidden="true"></span>`;
-      renderScoreStats(game);
+      if (!skipStats) renderScoreStats(game);
     }
 
     // ---- Recap (1.6.0): this week (or an earlier one) or the calendar's month, compared with the one before ----
@@ -7017,27 +7186,30 @@
         return new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
       } catch (e) { return key; }
     }
-    function recapData() {
-      if (recapPeriod === 'month') {
-        const prefix = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-`;
-        const py = calendarMonth === 0 ? calendarYear - 1 : calendarYear;
-        const pm = calendarMonth === 0 ? 11 : calendarMonth - 1;
+    function recapDataFor(period, weekOffset, year, month) {
+      if (period === 'month') {
+        const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+        const py = month === 0 ? year - 1 : year;
+        const pm = month === 0 ? 11 : month - 1;
         const prevPrefix = `${py}-${String(pm + 1).padStart(2, '0')}-`;
         let label;
-        try { label = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric' }).format(new Date(calendarYear, calendarMonth, 1)); }
+        try { label = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric' }).format(new Date(year, month, 1)); }
         catch (e) { label = prefix.slice(0, 7); }
         const r = HubCore.periodRecap(state.historyLogs, `${prefix}01`, `${prefix}31`);
         const prev = HubCore.periodRecap(state.historyLogs, `${prevPrefix}01`, `${prevPrefix}31`);
         return { r, prev, change: HubCore.recapChange(r, prev), label, title: `My ${label}`, vs: 'last month', range: label };
       }
-      const base = HubCore.addDaysToCycleKey(localTodayKey(), recapWeekOffset * 7);
+      const base = HubCore.addDaysToCycleKey(localTodayKey(), weekOffset * 7);
       const w = HubCore.weekBounds(base);
       const pw = HubCore.weekBounds(HubCore.addDaysToCycleKey(w.from, -7));
       const r = HubCore.periodRecap(state.historyLogs, w.from, w.to);
       const prev = HubCore.periodRecap(state.historyLogs, pw.from, pw.to);
       const range = `${shortDayLabel(w.from)} – ${shortDayLabel(w.to)}`;
-      const label = recapWeekOffset === 0 ? 'This week' : recapWeekOffset === -1 ? 'Last week' : range;
-      return { r, prev, change: HubCore.recapChange(r, prev), label, title: recapWeekOffset === 0 ? 'My week' : `My week of ${shortDayLabel(w.from)}`, vs: 'the week before', range };
+      const label = weekOffset === 0 ? 'This week' : weekOffset === -1 ? 'Last week' : range;
+      return { r, prev, change: HubCore.recapChange(r, prev), label, title: weekOffset === 0 ? 'My week' : `My week of ${shortDayLabel(w.from)}`, vs: 'the week before', range };
+    }
+    function recapData() {
+      return recapDataFor(recapPeriod, recapWeekOffset, calendarYear, calendarMonth);
     }
     const signed = (n, unit) => `${n > 0 ? '▲' : n < 0 ? '▼' : '='} ${n > 0 ? '+' : ''}${n}${unit || ''}`;
     function recapText() {
@@ -7053,29 +7225,38 @@
     // Kept for older callers: the month recap's text.
     function monthlyRecapText() { const p = recapPeriod; recapPeriod = 'month'; try { return recapText(); } finally { recapPeriod = p; } }
 
+    function buildRecapSwipeHtml(data, period) {
+      const { r, prev, change } = data;
+      if (!r.results) {
+        return `<p class="recap-swipe recap-empty text-xs text-slate-400">No results logged ${period === 'week' ? 'this week' : 'this month'} yet.</p>`;
+      }
+      const delta = (n, unit) => n === null || n === undefined ? '' : `<span class="recap-delta ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${escapeHtml(signed(n, unit))}</span>`;
+      const tile = (k, v, sub) => `<div class="stat-tile"><p class="k">${k}</p><p class="v">${v}</p><p class="s">${sub}</p></div>`;
+      return `<div class="stat-tiles recap-tiles recap-swipe">`
+        + tile('Solved', String(r.solved), change ? `${delta(change.solved)} vs ${prev.solved}` : `of ${r.results}`)
+        + tile('Win rate', `${r.winRate}%`, change && change.winRate !== null ? `${delta(change.winRate, ' pts')}` : `${r.solved}/${r.results}`)
+        + tile('Best streak', `${r.bestStreak}d`, r.bestResult ? `Best ${escapeHtml(r.bestResult.score)}` : plural(r.days, 'day'))
+        + '</div>';
+    }
+
     function renderRecap() {
       const el = document.getElementById('recapCard');
       if (!el) return;
-      const { r, prev, change, label, vs } = recapData();
+      const data = recapData();
+      const { r, change, label, vs } = data;
       const seg = (v, t) => `<button type="button" class="recap-seg${recapPeriod === v ? ' on' : ''}" data-recap-period="${v}" aria-pressed="${recapPeriod === v}">${t}</button>`;
       const weekNav = recapPeriod === 'week'
         ? `<span class="recap-nav"><button type="button" class="icon-btn" data-recap-week="-1" aria-label="Earlier week">‹</button><button type="button" class="icon-btn" data-recap-week="1" aria-label="Later week"${recapWeekOffset >= 0 ? ' disabled' : ''}>›</button></span>` : '';
       const head = `<div class="recap-head"><h3 class="text-base font-bold text-white min-w-0 truncate">${escapeHtml(label)} recap</h3><div class="recap-segs" role="group" aria-label="Recap period">${seg('week', 'Week')}${seg('month', 'Month')}</div></div>`
         + `<div class="recap-sub"><span class="text-xs text-slate-400">${r.results ? `${plural(r.games, 'game')} · ${plural(r.days, 'day')} played` : ''}</span>${weekNav}</div>`;
       if (!r.results) {
-        el.innerHTML = head + `<p class="recap-swipe recap-empty text-xs text-slate-400">No results logged ${recapPeriod === 'week' ? 'this week' : 'this month'} yet.</p>`;
+        el.innerHTML = head + buildRecapSwipeHtml(data, recapPeriod);
         return;
       }
-      const delta = (n, unit) => n === null || n === undefined ? '' : `<span class="recap-delta ${n > 0 ? 'up' : n < 0 ? 'down' : ''}">${escapeHtml(signed(n, unit))}</span>`;
-      const tile = (k, v, sub) => `<div class="stat-tile"><p class="k">${k}</p><p class="v">${v}</p><p class="s">${sub}</p></div>`;
       const vsNote = (recapPeriod === 'week' && change)
         ? ''
         : `<p class="recap-vs text-[11px] text-slate-500">${change ? `Compared with ${vs}.` : `Nothing logged ${vs} to compare with.`}</p>`;
-      el.innerHTML = head + `<div class="stat-tiles recap-tiles recap-swipe">`
-        + tile('Solved', String(r.solved), change ? `${delta(change.solved)} vs ${prev.solved}` : `of ${r.results}`)
-        + tile('Win rate', `${r.winRate}%`, change && change.winRate !== null ? `${delta(change.winRate, ' pts')}` : `${r.solved}/${r.results}`)
-        + tile('Best streak', `${r.bestStreak}d`, r.bestResult ? `Best ${escapeHtml(r.bestResult.score)}` : plural(r.days, 'day'))
-        + '</div>'
+      el.innerHTML = head + buildRecapSwipeHtml(data, recapPeriod)
         + `<p class="score-head recap-highlights">${r.bestGame ? `<span>Best game <strong>${escapeHtml(r.bestGame.name)}</strong> (${r.bestGame.solved}/${r.bestGame.results})</span>` : ''}${r.topGame && (!r.bestGame || r.topGame.name !== r.bestGame.name) ? `<span aria-hidden="true">·</span><span>Most played <strong>${escapeHtml(r.topGame.name)}</strong></span>` : ''}${r.timeMs ? `<span aria-hidden="true">·</span><span><strong>${HubCore.formatDuration(r.timeMs)}</strong> puzzling</span>` : ''}</p>`
         + vsNote;
     }
@@ -7543,6 +7724,37 @@
      * which held up the slide-in of the next page).
      */
     let historyTotalPages = 1;
+    let lastHistoryPages = [];
+    let lastHistoryQWords = [];
+    let lastHistoryGameFilter = '';
+    function buildHistoryPageHtml(pageRows, qWords, gameFilter) {
+      // Solved / logged per day, from all of that day's results (the game filter applies; the
+      // outcome filter and search don't, so "Missed only" still shows how the day went overall).
+      const pageDates = new Set(pageRows.map((l) => l.date));
+      const dayTotals = new Map();
+      state.historyLogs.forEach((l) => {
+        if (!l || !pageDates.has(l.date) || (gameFilter && historyRowGameKey(l) !== gameFilter)) return;
+        const t = dayTotals.get(l.date) || { won: 0, all: 0 };
+        t.all += 1;
+        if (l.outcome === 'Completed') t.won += 1;
+        dayTotals.set(l.date, t);
+      });
+      let html = '';
+      let lastDate = null;
+      pageRows.forEach((item) => {
+        if (item.date !== lastDate) {
+          if (lastDate !== null) html += '</div>';
+          lastDate = item.date;
+          const t = dayTotals.get(item.date) || { won: 0, all: 0 };
+          html += `<div class="hist-day" role="group" aria-label="${escapeHtml(historyDayLabel(item.date))}">`
+            + `<p class="hist-day-head"><span>${escapeHtml(historyDayLabel(item.date))}</span>`
+            + `<span class="hist-day-count">${t.won}/${t.all} solved</span></p>`;
+        }
+        html += historyRowHtml(item, qWords);
+      });
+      if (lastDate !== null) html += '</div>';
+      return html;
+    }
     function renderHistoryList() {
       const tbody = document.getElementById('historyTableBody');
       renderHistoryFilterOptions();
@@ -7552,6 +7764,10 @@
       const pageCount = pages.length;
       historyTotalPages = pageCount;
       historyPage = Math.min(Math.max(0, historyPage), pageCount - 1);
+      const qWords = historyQueryWords();
+      lastHistoryPages = pages;
+      lastHistoryQWords = qWords;
+      lastHistoryGameFilter = historyFilter.game;
       const curPage = pages[historyPage] || { rows: [], start: 0 };
       const pageRows = curPage.rows;
       const start = curPage.start;
@@ -7572,33 +7788,7 @@
         } else if (!shown.length) {
           tbody.innerHTML = `<p class="py-6 text-center text-xs text-slate-500">${historyFilter.query ? 'No results match your search.' : 'No results match this filter.'}</p>`;
         } else {
-          const qWords = historyQueryWords();
-          // Solved / logged per day, from all of that day's results (the game filter applies; the
-          // outcome filter and search don't, so "Missed only" still shows how the day went overall).
-          const pageDates = new Set(pageRows.map((l) => l.date));
-          const dayTotals = new Map();
-          state.historyLogs.forEach((l) => {
-            if (!l || !pageDates.has(l.date) || (historyFilter.game && historyRowGameKey(l) !== historyFilter.game)) return;
-            const t = dayTotals.get(l.date) || { won: 0, all: 0 };
-            t.all += 1;
-            if (l.outcome === 'Completed') t.won += 1;
-            dayTotals.set(l.date, t);
-          });
-          let html = '';
-          let lastDate = null;
-          pageRows.forEach((item) => {
-            if (item.date !== lastDate) {
-              if (lastDate !== null) html += '</div>';
-              lastDate = item.date;
-              const t = dayTotals.get(item.date) || { won: 0, all: 0 };
-              html += `<div class="hist-day" role="group" aria-label="${escapeHtml(historyDayLabel(item.date))}">`
-                + `<p class="hist-day-head"><span>${escapeHtml(historyDayLabel(item.date))}</span>`
-                + `<span class="hist-day-count">${t.won}/${t.all} solved</span></p>`;
-            }
-            html += historyRowHtml(item, qWords);
-          });
-          if (lastDate !== null) html += '</div>';
-          tbody.innerHTML = html;
+          tbody.innerHTML = buildHistoryPageHtml(pageRows, qWords, historyFilter.game);
         }
       }
     }
@@ -7792,7 +7982,17 @@
 
     let agenticApiKeyEditing = false;
 
-    function syncAgenticApiKeyUi(hasKey, masked) {
+    function animateInlineReveal(el) {
+      if (!el || REDUCED_MOTION || typeof el.animate !== 'function') return;
+      bumpMotionBusy(210);
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate(
+        [{ opacity: 0, transform: 'translate3d(0,-6px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+        { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    }
+
+    function syncAgenticApiKeyUi(hasKey, masked, animate) {
       const box = document.getElementById('agenticApiKeyBox');
       const sel = document.getElementById('settingAgenticModel');
       const editorRow = document.getElementById('agenticApiKeyEditorRow');
@@ -7814,30 +8014,56 @@
       }
       const curModel = normalizeAgenticModelId((state.settings && state.settings.agenticModel) || (sel && sel.value) || 'auto');
       const show = isApiAgenticModel(curModel) || Boolean(keyPresent);
-      if (box) box.classList.toggle('hidden', !show);
-      if (!show) return;
       if (!keyPresent) agenticApiKeyEditing = false;
       const showEditor = !keyPresent || agenticApiKeyEditing;
-      if (editorRow) editorRow.classList.toggle('hidden', !showEditor);
-      if (savedRow) savedRow.classList.toggle('hidden', showEditor);
-      if (savedTxt) {
-        savedTxt.textContent = keyMask ? `API key saved (${keyMask})` : 'API key saved';
-      }
-      if (input) {
-        input.placeholder = keyPresent && keyMask ? `Saved (${keyMask}) · paste to replace` : 'Paste AIza... key';
-      }
       const editingExisting = Boolean(keyPresent && agenticApiKeyEditing);
-      if (clearBtn) clearBtn.classList.toggle('hidden', !editingExisting);
-      if (cancelBtn) cancelBtn.classList.toggle('hidden', !editingExisting);
+      const boxWasHidden = Boolean(box && box.classList.contains('hidden'));
+      const editorWasHidden = Boolean(editorRow && editorRow.classList.contains('hidden'));
+      const savedWasHidden = Boolean(savedRow && savedRow.classList.contains('hidden'));
+      const visChanged = (box && boxWasHidden === show)
+        || (show && ((editorRow && editorWasHidden === showEditor) || (savedRow && savedWasHidden === !showEditor)));
+
+      const applyChanges = () => {
+        if (box) box.classList.toggle('hidden', !show);
+        if (!show) return;
+        if (editorRow) editorRow.classList.toggle('hidden', !showEditor);
+        if (savedRow) savedRow.classList.toggle('hidden', showEditor);
+        if (savedTxt) {
+          savedTxt.textContent = keyMask ? `API key saved (${keyMask})` : 'API key saved';
+        }
+        if (input) {
+          input.placeholder = keyPresent && keyMask ? `Saved (${keyMask}) · paste to replace` : 'Paste AIza... key';
+        }
+        if (clearBtn) clearBtn.classList.toggle('hidden', !editingExisting);
+        if (cancelBtn) cancelBtn.classList.toggle('hidden', !editingExisting);
+      };
+
+      if (animate && visChanged && activeTab === 'settings' && !REDUCED_MOTION && box) {
+        glideSiblingsAfter(box, applyChanges);
+        if (show && boxWasHidden) animateInlineReveal(box);
+        else if (show && showEditor && editorWasHidden) animateInlineReveal(editorRow);
+        else if (show && !showEditor && savedWasHidden) animateInlineReveal(savedRow);
+      } else {
+        applyChanges();
+      }
     }
 
-    function syncAgenticSubmenuVisibility() {
+    function syncAgenticSubmenuVisibility(animate) {
       const sub = document.getElementById('agenticModelSubmenu');
       const chk = document.getElementById('settingGeminiHelper');
       if (!sub) return;
       const on = Boolean((state.settings && state.settings.geminiHelper) || (chk && chk.checked));
-      sub.classList.toggle('hidden', !on);
-      if (on) syncAgenticApiKeyUi();
+      const wasHidden = sub.classList.contains('hidden');
+      const applyChanges = () => {
+        sub.classList.toggle('hidden', !on);
+        if (on) syncAgenticApiKeyUi(undefined, undefined, false);
+      };
+      if (animate && wasHidden === on && activeTab === 'settings' && !REDUCED_MOTION) {
+        glideSiblingsAfter(sub, applyChanges);
+        if (on) animateInlineReveal(sub);
+      } else {
+        applyChanges();
+      }
     }
 
     function requestGeminiNanoStatus(force) {
@@ -8860,18 +9086,22 @@
         const { box, top, scroll } = this.slideGeometry(cur, el);
         const w = this.width();
         const pk = el.__parked;
+        let dy = 0;
         if (el.classList.contains('parked') && pk && pk.dir === dir && pk.w === w
-          && Math.abs(pk.left - box.left) < 0.01 && Math.abs(pk.top - top) < 0.01 && Math.abs(pk.width - box.width) < 0.01) {
-          // 1.8.10: already waiting exactly where it slides in from, and drawn there: left untouched (its
-          // drag animation moves it). Setting its style and taking its `hidden` class off made the browser
-          // style it and record its whole drawing again in the drag's first frame: a late first frame,
-          // which a quick swipe shows as a jump. It becomes the page on screen when it lands.
+          && Math.abs(pk.left - box.left) < 0.01 && Math.abs(pk.width - box.width) < 0.01) {
+          // 1.8.10+: already waiting beside the screen and drawn on its GPU layer: carry any vertical scroll
+          // delta `dy = top - pk.top` inside `translate3d` instead of rewriting `style.top`, so swiping right
+          // after a vertical scroll needs zero layout or paint work on the first drag frame.
+          dy = top - pk.top;
+          if (Math.abs(dy) > 0.01) {
+            el.style.transform = `translate3d(${dir * w}px,${dy}px,0)`;
+          }
         } else {
           el.style.cssText = `position:absolute;left:${box.left}px;top:${top}px;width:${box.width}px;margin:0;will-change:transform;pointer-events:none;transition:none;transform:translate3d(${dir * w}px,0,0)`;
           el.classList.remove('hidden');
           el.__parked = null;
         }
-        this.neighbour = { tab, el, dir, scroll };
+        this.neighbour = { tab, el, dir, scroll, dy };
         return this.neighbour;
       },
       detach() {
@@ -8988,7 +9218,7 @@
         }
         this.stopDrag();
         if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${dx}px,0,0)`; }
-        if (n) n.el.style.transform = `translate3d(${dx + n.dir * w}px,0,0)`;
+        if (n) n.el.style.transform = `translate3d(${dx + n.dir * w}px,${n.dy || 0}px,0)`;
         // The bar's highlight slides the same fraction of the way to the neighbouring tab.
         if (n) NavIndicator.set(activeTab, n.tab, Math.abs(dx) / w);
         else NavIndicator.set(activeTab, activeTab, 0);
@@ -9013,22 +9243,22 @@
           const pk = el && el.__parked;
           if (!el || !pk || !el.classList.contains('parked') || pk.dir !== dir || pk.w !== w) return null;
           const g = this.slideGeometry(cur, el);
-          if (Math.abs(pk.left - g.box.left) > 0.01 || Math.abs(pk.top - g.top) > 0.01 || Math.abs(pk.width - g.box.width) > 0.01) return null;
-          return { tab, el, dir, scroll: g.scroll };
+          if (Math.abs(pk.left - g.box.left) > 0.01 || Math.abs(pk.width - g.box.width) > 0.01) return null;
+          return { tab, el, dir, scroll: g.scroll, dy: g.top - pk.top };
         };
         const prev = ready(TAB_ORDER[at - 1], -1);
         const next = ready(TAB_ORDER[at + 1], 1);
         // Both neighbours that exist must be ready (otherwise the swipe sets itself up as before).
         if ((TAB_ORDER[at - 1] && !prev) || (TAB_ORDER[at + 1] && !next)) return;
-        const move = (el, from, to) => {
-          const a = el.animate([{ transform: `translate3d(${from}px,0,0)` }, { transform: `translate3d(${to}px,0,0)` }], { duration: 2000, fill: 'both', easing: 'linear' });
+        const move = (el, from, to, dy = 0) => {
+          const a = el.animate([{ transform: `translate3d(${from}px,${dy}px,0)` }, { transform: `translate3d(${to}px,${dy}px,0)` }], { duration: 2000, fill: 'both', easing: 'linear' });
           a.pause();
           a.currentTime = 1000;
           return a;
         };
-        const anims = [move(cur, w, -w)];
-        if (prev) anims.push(move(prev.el, 0, -2 * w));
-        if (next) anims.push(move(next.el, 2 * w, 0));
+        const anims = [move(cur, w, -w, 0)];
+        if (prev) anims.push(move(prev.el, 0, -2 * w, prev.dy));
+        if (next) anims.push(move(next.el, 2 * w, 0, next.dy));
         const ind = NavIndicator.el();
         const rc = NavIndicator.rect(activeTab);
         const rp = prev && NavIndicator.rect(prev.tab);
@@ -9060,7 +9290,7 @@
         if (typeof dx === 'number') {
           const w = this.width();
           if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${dx}px,0,0)`; }
-          if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${dx + n.dir * w}px,0,0)`; }
+          if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${dx + n.dir * w}px,${n.dy || 0}px,0)`; }
           NavIndicator.set(activeTab, n ? n.tab : activeTab, n ? Math.max(0, Math.min(1, -dx * n.dir / w)) : 0);
         }
         pr.anims.forEach((a) => a.cancel());
@@ -9080,16 +9310,16 @@
         const ind = NavIndicator.el();
         const ra = NavIndicator.rect(activeTab);
         const rb = NavIndicator.rect(n.tab);
-        const move = (el, from, to) => {
-          const a = el.animate([{ transform: `translate3d(${from}px,0,0)` }, { transform: `translate3d(${to}px,0,0)` }], { duration: 1000, fill: 'both', easing: 'linear' });
+        const move = (el, from, to, dy = 0) => {
+          const a = el.animate([{ transform: `translate3d(${from}px,${dy}px,0)` }, { transform: `translate3d(${to}px,${dy}px,0)` }], { duration: 1000, fill: 'both', easing: 'linear' });
           a.pause();
           return a;
         };
-        const anims = [move(cur, 0, -n.dir * w), move(n.el, n.dir * w, 0)];
+        const anims = [move(cur, 0, -n.dir * w, 0), move(n.el, n.dir * w, 0, n.dy || 0)];
         // The highlight too, when the two tabs are the same width (they are: three equal columns).
         if (ind && ra && rb && Math.abs(ra.w - rb.w) < 0.5) {
           NavIndicator.set(activeTab, activeTab, 0);
-          anims.push(move(ind, ra.x, rb.x));
+          anims.push(move(ind, ra.x, rb.x, 0));
         }
         this.drag = { n, anims, ind: anims.length > 2 };
         return true;
@@ -9105,7 +9335,7 @@
           const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
           if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${dx}px,0,0)`; }
           d.n.el.style.transition = 'none';
-          d.n.el.style.transform = `translate3d(${dx + d.n.dir * w}px,0,0)`;
+          d.n.el.style.transform = `translate3d(${dx + d.n.dir * w}px,${d.n.dy || 0}px,0)`;
           if (d.ind) NavIndicator.set(activeTab, d.n.tab, Math.max(0, Math.min(1, -dx * d.n.dir / w)));
         }
         d.anims.forEach((a) => a.cancel());
@@ -9165,6 +9395,7 @@
         if (this._activeFinish) this.finishNow();
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
         const n = this.neighbour;
+        const ny = (n && n.dy) || 0;
         const w = this.width();
         const target = go && n ? -n.dir * w : 0;
         const { ms, ease, start } = this.settleCurve(dx, target, n ? (v || 0) : (v || 0) * 0.2, w);
@@ -9176,6 +9407,7 @@
           this.stopDrag(dx);
         }
         tabAnimating = true;
+        bumpMotionBusy(ms + 30);
         this._settlingEl = (go && n) ? n.el : null;
         if (go && n) this.activateIncomingHitTest(cur, n);
 
@@ -9191,7 +9423,7 @@
           }
           if (n) {
             const a = n.el.animate(
-              [{ transform: `translate3d(${start + n.dir * w}px,0,0)` }, { transform: `translate3d(${target + n.dir * w}px,0,0)` }],
+              [{ transform: `translate3d(${start + n.dir * w}px,${ny}px,0)` }, { transform: `translate3d(${target + n.dir * w}px,${ny}px,0)` }],
               opts
             );
             settleAnims.push(a);
@@ -9200,13 +9432,13 @@
         } else {
           if (start !== dx) {
             if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${start}px,0,0)`; }
-            if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${start + n.dir * w}px,0,0)`; }
+            if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${start + n.dir * w}px,${ny}px,0)`; }
             if (cur) getComputedStyle(cur).transform;
             if (n) getComputedStyle(n.el).transform;
           }
           const tr = `transform ${ms}ms ${ease}`;
           if (cur) { cur.style.transition = tr; cur.style.transform = `translate3d(${target}px,0,0)`; }
-          if (n) { n.el.style.transition = tr; n.el.style.transform = `translate3d(${target + n.dir * w}px,0,0)`; }
+          if (n) { n.el.style.transition = tr; n.el.style.transform = `translate3d(${target + n.dir * w}px,${ny}px,0)`; }
         }
         // The highlight glides to the tab the page lands on, with the same timing.
         if (n) NavIndicator.set(activeTab, n.tab, go ? 1 : 0, ms, ease); else NavIndicator.set(activeTab, activeTab, 0, ms, ease);
@@ -9611,6 +9843,7 @@
 
       document.querySelectorAll('.nav-btn').forEach((btn) => {
         const active = btn.getAttribute('data-nav') === normalized;
+        if (btn.classList.contains('nav-on') === active) return;
         if (active) {
           btn.setAttribute('aria-current', 'page');
           btn.className = 'nav-btn nav-on relative flex flex-col items-center justify-center py-1 rounded-full font-bold text-[11px]';
@@ -9622,16 +9855,16 @@
 
       NavIndicator.place(normalized);
       if (!(anim && anim.prepared)) prepareTab(normalized);
-      // The page just left is drawn already: if it's next to the new one, it waits beside the screen.
-      if (previous !== normalized && views[previous] && Math.abs(TAB_ORDER.indexOf(previous) - TAB_ORDER.indexOf(normalized)) === 1) Pager.park(previous, false);
-      parkSoon();
-      // Bring the page just left up to date while idle (e.g. the hub's cards after an hour ticks over).
-      if (previous !== normalized) queueTabPrerender();
       if (previous !== normalized) {
         if (anim && typeof anim.scroll === 'number') jumpScroll(anim.scroll);
         else jumpScroll(frac * Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
         syncAppScrolled();
       }
+      // The page just left is drawn already: park it at the new scrollY so an immediate swipe back is primed.
+      if (previous !== normalized && views[previous] && Math.abs(TAB_ORDER.indexOf(previous) - TAB_ORDER.indexOf(normalized)) === 1) Pager.park(previous, false);
+      parkSoon();
+      // Bring the page just left up to date while idle (e.g. the hub's cards after an hour ticks over).
+      if (previous !== normalized) queueTabPrerender();
     }
 
     let lastBackInterceptState = null;
@@ -9660,6 +9893,8 @@
     const FULLSCREEN_PAGE_IDS = new Set(['modalAddGame', 'modalAchievements']);
     const MODAL_IDS = ['modalGameActions', 'modalTrash', 'modalRecheck', 'modalWhatsNew', 'modalErrorLog', 'modalGameHealth', 'modalStorage', 'modalTheme', 'modalAppIcon', 'modalIconEditor', 'modalTodayResults', 'modalChanges', 'modalAddGame', 'modalAchievements', 'modalNextGame', 'modalAchievement', 'modalLogScore', 'modalDayEntry', 'modalDeleteGame', 'modalDuplicateGame', 'modalShareList', 'modalImportList'];
     const modalReturnFocusMap = new Map();
+    const modalCloseTimers = new Map();
+    let modalCloseSeq = 0;
     let pendingDuplicatePrompt = null;
     let activeDuplicatePrompt = null;
     const backGestureState = { active: false, pageId: '', edge: 0, progress: 0 };
@@ -9668,6 +9903,16 @@
     function clearAddPageTimers() {
       if (addPageCloseTimer) { clearTimeout(addPageCloseTimer); addPageCloseTimer = 0; }
       if (addPageCancelTimer) { clearTimeout(addPageCancelTimer); addPageCancelTimer = 0; }
+    }
+    function cancelPendingModalClose(id, el) {
+      const t = modalCloseTimers.get(id);
+      if (t) { clearTimeout(t); modalCloseTimers.delete(id); }
+      if (!el) return;
+      delete el.dataset.closing;
+      el.style.pointerEvents = '';
+      if (typeof el.getAnimations === 'function') el.getAnimations().forEach((a) => a.cancel());
+      const panel = el.querySelector('.modal-panel');
+      if (panel && typeof panel.getAnimations === 'function') panel.getAnimations().forEach((a) => a.cancel());
     }
 
     function resetAddPageTransform(el) {
@@ -9737,13 +9982,14 @@
 
     function isModalOpen(id) {
       const el = document.getElementById(id);
-      return Boolean(el && !el.classList.contains('hidden'));
+      return Boolean(el && !el.classList.contains('hidden') && !el.dataset.closing);
     }
     function openModal(id) {
       if (themedSelectOpen) themedSelectOpen.close();
       const el = document.getElementById(id);
       if (!el) return;
       const wasOpen = isModalOpen(id);
+      cancelPendingModalClose(id, el);
       const triggerFocus = !wasOpen ? document.activeElement : null;
       const keep = (id === 'modalAchievement' && isModalOpen('modalAchievements'))
         ? new Set(['modalAchievement', 'modalAchievements'])
@@ -9761,21 +10007,48 @@
       }
       el.classList.remove('hidden');
       syncBackInterceptState();
-      if (FULLSCREEN_PAGE_IDS.has(id) && !wasOpen && !REDUCED_MOTION && typeof el.animate === 'function') {
-        el.animate(
-          [{ transform: 'translate3d(24px, 0, 0)', opacity: 0 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }],
-          { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
-        );
+      if (!wasOpen && !REDUCED_MOTION && typeof el.animate === 'function') {
+        if (FULLSCREEN_PAGE_IDS.has(id)) {
+          bumpMotionBusy(235);
+          el.animate(
+            [{ transform: 'translate3d(24px, 0, 0)', opacity: 0 }, { transform: 'translate3d(0, 0, 0)', opacity: 1 }],
+            { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+          );
+        } else {
+          bumpMotionBusy(225);
+          const panel = el.querySelector('.modal-panel');
+          el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 175, easing: 'ease-out' });
+          if (panel && typeof panel.animate === 'function') {
+            const isSheet = panel.classList.contains('modal-sheet-panel') || id === 'modalGameActions';
+            panel.animate(
+              [
+                { transform: isSheet ? 'translate3d(0, 22px, 0) scale(0.98)' : 'translate3d(0, 12px, 0) scale(0.96)', opacity: 0 },
+                { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+              ],
+              { duration: 210, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            );
+          }
+        }
       }
       requestAnimationFrame(() => {
         const panel = el.querySelector('.modal-panel');
-        if (panel) panel.focus({ preventScroll: true });
+        if (panel && isModalOpen(id)) panel.focus({ preventScroll: true });
       });
     }
-    function closeModal(id) {
+    function closeModal(id, opts) {
       if (themedSelectOpen) themedSelectOpen.close();
       const el = document.getElementById(id);
       if (!el || el.classList.contains('hidden')) return;
+      const instant = Boolean(opts && opts.instant) || REDUCED_MOTION;
+      if (el.dataset.closing) {
+        if (instant) {
+          cancelPendingModalClose(id, el);
+          if (FULLSCREEN_PAGE_IDS.has(id)) resetAddPageTransform(el);
+          el.classList.add('hidden');
+          syncBackInterceptState();
+        }
+        return;
+      }
       let cancelCb = null;
       if (FULLSCREEN_PAGE_IDS.has(id)) {
         clearAddPageTimers();
@@ -9800,12 +10073,15 @@
         logModalCycleKey = '';
         logOpenedFromPlayer = false;
       }
-      const finishClose = () => {
-        if (FULLSCREEN_PAGE_IDS.has(id)) resetAddPageTransform(el);
-        el.classList.add('hidden');
-        syncBackInterceptState();
-        const prevFocus = modalReturnFocusMap.get(id);
-        modalReturnFocusMap.delete(id);
+
+      const token = String(++modalCloseSeq);
+      el.dataset.closing = token;
+      el.style.pointerEvents = 'none';
+      // Update modal-open / predictive-back state immediately so callers & device tests see closed state synchronously.
+      syncBackInterceptState();
+      const prevFocus = modalReturnFocusMap.get(id);
+      modalReturnFocusMap.delete(id);
+      const runPostCloseCallbacks = () => {
         if (typeof cancelCb === 'function') { cancelCb(); return; }
         const remainingOpen = MODAL_IDS.filter(isModalOpen);
         if (!remainingOpen.length) {
@@ -9823,29 +10099,72 @@
           }
         }
       };
-      if (FULLSCREEN_PAGE_IDS.has(id) && backGestureState.active && backGestureState.pageId === id && !REDUCED_MOTION) {
+      const finalizeDomHide = () => {
+        if (el.dataset.closing !== token) return;
+        const t = modalCloseTimers.get(id);
+        if (t) { clearTimeout(t); modalCloseTimers.delete(id); }
+        delete el.dataset.closing;
+        if (FULLSCREEN_PAGE_IDS.has(id)) resetAddPageTransform(el);
+        else el.style.pointerEvents = '';
+        el.classList.add('hidden');
+        syncBackInterceptState();
+      };
+
+      if (!instant && FULLSCREEN_PAGE_IDS.has(id) && backGestureState.active && backGestureState.pageId === id) {
         const edge = backGestureState.edge;
         backGestureState.active = false;
         backGestureState.pageId = '';
         const endTx = (edge === 1 ? -1 : 1) * 72;
-        el.style.pointerEvents = 'none';
+        bumpMotionBusy(180);
         el.style.transition = 'transform 165ms cubic-bezier(0.2, 0, 0, 1), opacity 150ms ease';
         el.style.transform = `translate3d(${endTx}px, 0, 0) scale(0.88)`;
         el.style.opacity = '0';
-        addPageCloseTimer = setTimeout(() => { addPageCloseTimer = 0; finishClose(); }, 165);
+        runPostCloseCallbacks();
+        addPageCloseTimer = setTimeout(() => { addPageCloseTimer = 0; finalizeDomHide(); }, 165);
+        modalCloseTimers.set(id, addPageCloseTimer);
         return;
       }
       if (backGestureState.pageId === id) {
         backGestureState.active = false;
         backGestureState.pageId = '';
       }
-      finishClose();
+      if (!instant && typeof el.animate === 'function') {
+        runPostCloseCallbacks();
+        if (FULLSCREEN_PAGE_IDS.has(id)) {
+          bumpMotionBusy(185);
+          const a = el.animate(
+            [{ transform: 'translate3d(0, 0, 0)', opacity: 1 }, { transform: 'translate3d(24px, 0, 0)', opacity: 0 }],
+            { duration: 170, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+          );
+          if (a && a.finished) a.finished.then(finalizeDomHide, finalizeDomHide);
+          modalCloseTimers.set(id, setTimeout(finalizeDomHide, 195));
+          return;
+        }
+        bumpMotionBusy(155);
+        const panel = el.querySelector('.modal-panel');
+        const isSheet = panel && (panel.classList.contains('modal-sheet-panel') || id === 'modalGameActions');
+        if (panel && typeof panel.animate === 'function') {
+          panel.animate(
+            [
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+              { transform: isSheet ? 'translate3d(0, 16px, 0) scale(0.985)' : 'translate3d(0, 8px, 0) scale(0.97)', opacity: 0 }
+            ],
+            { duration: 140, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+          );
+        }
+        const scrimAnim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-in', fill: 'forwards' });
+        if (scrimAnim && scrimAnim.finished) scrimAnim.finished.then(finalizeDomHide, finalizeDomHide);
+        modalCloseTimers.set(id, setTimeout(finalizeDomHide, 165));
+        return;
+      }
+      finalizeDomHide();
+      runPostCloseCallbacks();
     }
     function closeAllModals(except) {
       if (themedSelectOpen) themedSelectOpen.close();
       const keep = except instanceof Set ? except : new Set(except ? [except] : []);
       if (!keep.has('modalDeleteGame')) pendingConfirmCancel = null;
-      MODAL_IDS.forEach((id) => { if (!keep.has(id)) closeModal(id); });
+      MODAL_IDS.forEach((id) => { if (!keep.has(id)) closeModal(id, { instant: true }); });
     }
     function closeAddModal() {
       closeModal('modalAddGame');
@@ -10941,9 +11260,7 @@
     function startLiveTickTimer() {
       if (liveTickIntervalId !== null) return;
       liveTickIntervalId = setInterval(() => {
-        if (document.hidden) return;
-        // Not while a page slides (1.8.6): the next tick catches up.
-        if (tabAnimating || Pager.neighbour) return;
+        if (document.hidden || motionInFlight()) return;
         checkDailyRollovers({ silent: false });
         updateLiveTimers();
       }, 1000);
@@ -11020,51 +11337,142 @@
       });
       syncBackInterceptState();
 
-      // Score History pages: ‹ › buttons, and a sideways swipe that the list follows (like the calendar).
-      const goHistoryPage = (delta, fromSwipe) => {
+      // Score History pages: ‹ › buttons, and a live 1:1 two-panel sideways swipe that follows the finger.
+      const historyBlock = document.getElementById('historyBlock');
+      const histList = () => document.getElementById('historyTableBody');
+      let histGhostTimer = 0;
+      const createHistoryPreviewGhost = (delta, refEl) => {
+        if (!historyBlock || !refEl) return null;
+        const targetIdx = historyPage + delta;
+        if (!lastHistoryPages || targetIdx < 0 || targetIdx >= lastHistoryPages.length) return null;
+        const pageObj = lastHistoryPages[targetIdx];
+        if (!pageObj || !Array.isArray(pageObj.rows)) return null;
+        const ghost = document.createElement('div');
+        ghost.className = `${refEl.className} hist-ghost`;
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.top = `${refEl.offsetTop}px`;
+        ghost.style.left = `${refEl.offsetLeft}px`;
+        ghost.style.width = `${refEl.offsetWidth}px`;
+        ghost.innerHTML = buildHistoryPageHtml(pageObj.rows, lastHistoryQWords, lastHistoryGameFilter);
+        historyBlock.appendChild(ghost);
+        return ghost;
+      };
+      const goHistoryPage = (delta, fromDragDx, fromVelocity) => {
         const pageCount = Math.max(1, historyTotalPages || HubUiHelpers.paginateHistoryByDay(filteredHistoryLogs(), HISTORY_PAGE_SIZE).length);
         const next = Math.min(Math.max(0, historyPage + delta), pageCount - 1);
         if (next === historyPage) return false;
+        const list = histList();
+        if (historyBlock) {
+          historyBlock.querySelectorAll(':scope > .hist-ghost').forEach((n) => n.remove());
+        }
+        clearTimeout(histGhostTimer);
+
+        const dir = delta > 0 ? 1 : -1;
+        const span = ((historyBlock && historyBlock.offsetWidth) || 320) + 16;
+        const fromDrag = typeof fromDragDx === 'number';
+        const dragX = fromDrag ? fromDragDx : 0;
+        const vel = typeof fromVelocity === 'number' ? fromVelocity : 0;
+        let ghost = null;
+        if (!REDUCED_MOTION && list && historyBlock && typeof list.animate === 'function') {
+          ghost = list.cloneNode(true);
+          ghost.removeAttribute('id');
+          ghost.className = `${list.className} hist-ghost`;
+          ghost.setAttribute('aria-hidden', 'true');
+          ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+          ghost.style.top = `${list.offsetTop}px`;
+          ghost.style.left = `${list.offsetLeft}px`;
+          ghost.style.width = `${list.offsetWidth}px`;
+          ghost.style.transform = '';
+          ghost.style.transition = '';
+          ghost.style.opacity = '';
+          historyBlock.appendChild(ghost);
+        }
+        if (list) {
+          list.getAnimations().forEach((a) => a.cancel());
+          list.style.transition = '';
+          list.style.transform = '';
+          list.style.opacity = '';
+        }
+
         historyPage = next;
         renderHistoryList();
         statsRenderedKey = statsRenderKey();
         if (REDUCED_MOTION) return true;
-        const from = delta > 0 ? 1 : -1;
-        const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
-        const list = document.getElementById('historyTableBody');
+
+        const targetX = -dir * span;
+        const curve = Pager.settleCurve(dragX, targetX, vel, span);
+        const ms = Math.max(220, Math.min(340, curve.ms));
+        const ease = curve.ease;
+        const startX = curve.start;
+        const inStartX = startX + dir * span;
+        bumpMotionBusy(ms + 25);
+        if (ghost) {
+          const gAnim = ghost.animate(
+            [
+              { transform: `translate3d(${startX}px,0,0)`, opacity: 1 },
+              { transform: `translate3d(${targetX}px,0,0)`, opacity: fromDrag ? 1 : 0.3 }
+            ],
+            { duration: ms, easing: ease, fill: 'forwards' }
+          );
+          const dropGhost = () => { if (ghost && ghost.parentNode) ghost.remove(); };
+          if (gAnim && gAnim.finished) gAnim.finished.then(dropGhost, dropGhost);
+          histGhostTimer = setTimeout(dropGhost, ms + 40);
+        }
         if (list && typeof list.animate === 'function') {
-          list.getAnimations().forEach((a) => a.cancel());
           list.animate(
-            [{ transform: `translate3d(${from * (fromSwipe ? 28 : 22)}%,0,0)`, opacity: fromSwipe ? 0.35 : 0.15 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-            { duration: 240, easing: ease }
+            [
+              { transform: `translate3d(${inStartX}px,0,0)`, opacity: fromDrag ? 1 : 0.8 },
+              { transform: 'translate3d(0,0,0)', opacity: 1 }
+            ],
+            { duration: ms, easing: ease }
           );
         }
         const label = document.querySelector('#historyPager .page-label');
         if (label && typeof label.animate === 'function') {
           label.getAnimations().forEach((a) => a.cancel());
-          label.animate([{ transform: `translate3d(${from * 16}px,0,0)`, opacity: 0.25 }, { transform: 'translate3d(0,0,0)', opacity: 1 }], { duration: 220, easing: ease });
+          label.animate([{ transform: `translate3d(${dir * 14}px,0,0)`, opacity: 0.35 }, { transform: 'translate3d(0,0,0)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
         }
         return true;
       };
       document.getElementById('btnHistoryPrev').addEventListener('click', () => goHistoryPage(-1));
       document.getElementById('btnHistoryNext').addEventListener('click', () => goHistoryPage(1));
-      const historyBlock = document.getElementById('historyBlock');
       let hs = null;
       let histRaf = 0;
-      const histList = () => document.getElementById('historyTableBody');
+      const dropHistPreview = (stateObj) => {
+        if (stateObj && stateObj.preview) {
+          if (stateObj.preview.parentNode) stateObj.preview.remove();
+          stateObj.preview = null;
+          stateObj.previewDir = 0;
+        }
+      };
       const flushHistFrame = () => {
         histRaf = 0;
         if (!hs || !hs.locked || REDUCED_MOTION) return;
         const l = hs.el || histList();
         if (!l) return;
+        const span = hs.span;
         l.style.transition = 'none';
         l.style.transform = `translate3d(${hs.dx}px,0,0)`;
-        l.style.opacity = String(1 - Math.min(0.55, Math.abs(hs.dx) / hs.w));
+        if (hs.blocked || hs.dx === 0) {
+          if (hs.preview) hs.preview.style.transform = `translate3d(${(hs.previewDir || 1) * span}px,0,0)`;
+          return;
+        }
+        const dir = hs.dx < 0 ? 1 : -1;
+        if (!hs.preview || hs.previewDir !== dir) {
+          dropHistPreview(hs);
+          hs.preview = createHistoryPreviewGhost(dir, l);
+          hs.previewDir = dir;
+        }
+        if (hs.preview) {
+          hs.preview.style.transition = 'none';
+          hs.preview.style.transform = `translate3d(${hs.dx + dir * span}px,0,0)`;
+        }
       };
       historyBlock.addEventListener('touchstart', (e) => {
         if (histRaf) { cancelAnimationFrame(histRaf); histRaf = 0; }
+        const w = historyBlock.offsetWidth || 320;
         hs = e.touches && e.touches.length === 1
-          ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, w: historyBlock.offsetWidth || 320, el: histList(), samples: [] }
+          ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, w, span: w + 16, el: histList(), preview: null, previewDir: 0, samples: [] }
           : null;
       }, { passive: true });
       historyBlock.addEventListener('touchmove', (e) => {
@@ -11075,8 +11483,11 @@
           if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { hs = null; return; }
           if (Math.abs(dx) < 10) return;
           hs.locked = true;
+          setGestureDragging(true);
           hs.x += dx > 0 ? 10 : -10;
           hs.pages = Math.max(1, historyTotalPages);
+          clearTimeout(histGhostTimer);
+          historyBlock.querySelectorAll(':scope > .hist-ghost').forEach((n) => n.remove());
           if (hs.el && typeof hs.el.getAnimations === 'function') hs.el.getAnimations().forEach((a) => a.cancel());
         }
         const raw = e.touches[0].clientX - hs.x;
@@ -11095,34 +11506,51 @@
         const c = hs;
         hs = null;
         if (!c || !c.locked) return;
+        setGestureDragging(false);
         const l = c.el || histList();
         if (c.dx === 0 && !c.moved) {
+          dropHistPreview(c);
           if (l) { l.style.transition = ''; l.style.transform = ''; l.style.opacity = ''; }
           return;
         }
-        const first = c.samples[0];
-        const last = c.samples[c.samples.length - 1];
-        const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+        const vel = recentVelocity(c.samples);
         const cancelled = Boolean(e && e.type === 'touchcancel');
-        const canTurn = !cancelled && !c.blocked && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.35 && Math.abs(c.dx) > 24));
+        const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
+        const canTurn = !cancelled && !flickBack && !c.blocked && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22));
         if (canTurn) {
-          if (l) { l.style.transition = ''; l.style.transform = ''; l.style.opacity = ''; }
-          if (goHistoryPage(c.dx < 0 ? 1 : -1, true)) { haptic('tick'); return; }
+          dropHistPreview(c);
+          if (goHistoryPage(c.dx < 0 ? 1 : -1, c.dx, vel)) { haptic('tick'); return; }
         }
+        const prevGhost = c.preview;
+        const prevDir = c.previewDir;
+        c.preview = null;
         if (l) {
           const fromX = c.dx;
-          const fromOp = l.style.opacity || '1';
           l.style.transition = '';
           l.style.transform = '';
           l.style.opacity = '';
           if (!REDUCED_MOTION && typeof l.animate === 'function' && fromX !== 0) {
+            bumpMotionBusy(250);
             l.getAnimations().forEach((a) => a.cancel());
             l.animate(
-              [{ transform: `translate3d(${fromX}px,0,0)`, opacity: fromOp }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-              { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+              [{ transform: `translate3d(${fromX}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
+              { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
             );
+            if (prevGhost && typeof prevGhost.animate === 'function') {
+              const pAnim = prevGhost.animate(
+                [{ transform: `translate3d(${fromX + prevDir * c.span}px,0,0)` }, { transform: `translate3d(${prevDir * c.span}px,0,0)` }],
+                { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+              );
+              const rm = () => { if (prevGhost.parentNode) prevGhost.remove(); };
+              if (pAnim && pAnim.finished) pAnim.finished.then(rm, rm);
+              setTimeout(rm, 265);
+            } else if (prevGhost && prevGhost.parentNode) {
+              prevGhost.remove();
+            }
+            return;
           }
         }
+        if (prevGhost && prevGhost.parentNode) prevGhost.remove();
       };
       historyBlock.addEventListener('touchend', histEnd, { passive: true });
       historyBlock.addEventListener('touchcancel', histEnd, { passive: true });
@@ -11220,6 +11648,7 @@
           if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
           if (document.querySelector('#gamesGrid.drag-active')) { swipe = null; Pager.unprime(); return; }
           swipe.locked = true;
+          setGestureDragging(true);
           swipe.x += dx > 0 ? 12 : -12; // start from where the swipe was recognised, no jump
         }
         const raw = e.touches[0].clientX - swipe.x;
@@ -11249,12 +11678,10 @@
         const sw = swipe;
         swipe = null;
         if (!sw || !sw.locked) { Pager.unprime(); return; }
+        setGestureDragging(false);
         if (Date.now() - cardDragEndedAt < 400) cancelled = true; // that touch reordered a card
         const w = Pager.width() || window.innerWidth || 400;
-        const samples = sw.samples || [];
-        const first = samples[0];
-        const last = samples[samples.length - 1];
-        const velocity = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0; // px per ms
+        const velocity = recentVelocity(sw.samples); // px per ms (0 if held still before release)
         const idx = TAB_ORDER.indexOf(activeTab);
         const next = sw.dx < 0 ? idx + 1 : idx - 1;
         // A flick back against the drag direction cancels it.
@@ -11291,7 +11718,10 @@
       document.addEventListener('touchmove', (e) => {
         if (!hubPull || !e.touches || e.touches.length !== 1) return;
         if (activeTab !== 'dashboard' || HubPullRefresh.busy || document.querySelector('#gamesGrid.drag-active')) {
-          if (hubPull.active) HubPullRefresh.setVisual(0, false, false, true);
+          if (hubPull.active) {
+            setGestureDragging(false);
+            HubPullRefresh.setVisual(0, false, false, true);
+          }
           hubPull = null;
           return;
         }
@@ -11305,6 +11735,7 @@
           if (Math.abs(dx) > dy * 0.8) { hubPull = null; return; }
           if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) { hubPull = null; return; }
           hubPull.active = true;
+          setGestureDragging(true);
         }
         if (dy <= 0) {
           hubPull.pulled = 0;
@@ -11326,6 +11757,7 @@
         const p = hubPull;
         hubPull = null;
         if (!p || !p.active) return;
+        setGestureDragging(false);
         if (!cancelled && p.ready && activeTab === 'dashboard' && !HubPullRefresh.busy) {
           HubPullRefresh.start();
         } else {
@@ -11481,7 +11913,7 @@
       const geminiChk = document.getElementById('settingGeminiHelper');
       if (geminiChk) {
         geminiChk.addEventListener('change', () => {
-          syncAgenticSubmenuVisibility();
+          syncAgenticSubmenuVisibility(true);
           if (geminiChk.checked) requestGeminiNanoStatus(true);
         });
       }
@@ -11492,7 +11924,7 @@
           state.settings.agenticModel = normalizeAgenticModelId(agenticSel.value || 'auto');
           saveState({ sync: false });
           saveLaunchPrefs();
-          syncAgenticApiKeyUi();
+          syncAgenticApiKeyUi(undefined, undefined, true);
           try {
             window.AndroidBridge && window.AndroidBridge.setAgenticModel && window.AndroidBridge.setAgenticModel(state.settings.agenticModel);
           } catch (e) {}
@@ -11507,7 +11939,7 @@
       if (editApiKeyBtn) {
         editApiKeyBtn.addEventListener('click', () => {
           agenticApiKeyEditing = true;
-          syncAgenticApiKeyUi();
+          syncAgenticApiKeyUi(undefined, undefined, true);
           if (apiKeyInput) apiKeyInput.focus();
         });
       }
@@ -11515,7 +11947,7 @@
         cancelApiKeyBtn.addEventListener('click', () => {
           if (apiKeyInput) apiKeyInput.value = '';
           agenticApiKeyEditing = false;
-          syncAgenticApiKeyUi();
+          syncAgenticApiKeyUi(undefined, undefined, true);
         });
       }
       if (saveApiKeyBtn && apiKeyInput) {
@@ -11529,7 +11961,7 @@
           try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(raw); } catch (e) {}
           apiKeyInput.value = '';
           agenticApiKeyEditing = false;
-          syncAgenticApiKeyUi(true);
+          syncAgenticApiKeyUi(true, undefined, true);
           requestGeminiNanoStatus(true);
           if (window.AndroidBridge && typeof window.AndroidBridge.testAgenticApiKey === 'function') {
             const stEl = document.getElementById('geminiNanoStatusText');
@@ -11543,7 +11975,7 @@
           apiKeyInput.value = '';
           agenticApiKeyEditing = false;
           try { window.AndroidBridge && window.AndroidBridge.setAgenticApiKey && window.AndroidBridge.setAgenticApiKey(''); } catch (e) {}
-          syncAgenticApiKeyUi(false, '');
+          syncAgenticApiKeyUi(false, '', true);
           requestGeminiNanoStatus(true);
         });
       }
@@ -11839,10 +12271,43 @@
           renderGameCalendar();
         });
       }
-      // Month paging: ‹ › buttons, and a sideways swipe on the calendar (continuous two-panel slide:
-      // outgoing month glides off-screen at the finger's release velocity while the incoming month glides in right beside it).
+      // Month paging: ‹ › buttons, and a live 1:1 two-panel sideways swipe on the calendar
+      // (both outgoing and incoming months track the finger in real time, then glide smoothly on release).
+      const animateGamesGridSettle = () => {
+        if (REDUCED_MOTION) return;
+        const grid = document.getElementById('gamesGrid');
+        if (!grid || typeof grid.animate !== 'function') return;
+        bumpMotionBusy(180);
+        grid.getAnimations().forEach((a) => a.cancel());
+        grid.animate(
+          [{ opacity: 0.74, transform: 'translate3d(0, 6px, 0)' }, { opacity: 1, transform: 'translate3d(0, 0, 0)' }],
+          { duration: 165, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+        );
+      };
       let calGhostTimer = 0;
+      const createCalendarPreviewGhost = (delta, refGrid, wrap) => {
+        if (!refGrid || !wrap) return null;
+        const calGames = getCalendarGamesList();
+        if (!calGames.length) return null;
+        const game = calGames.find((g) => g.id === selectedCalendarGameId) || calGames[0];
+        const isActiveGame = state.games.some((g) => g.id === game.id);
+        const totalMonths = calendarYear * 12 + calendarMonth + delta;
+        const y = Math.floor(totalMonths / 12);
+        const m = ((totalMonths % 12) + 12) % 12;
+        const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
+        const { cellsHtml } = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
+        const ghost = document.createElement('div');
+        ghost.className = `${refGrid.className} cal-ghost`;
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.top = `${refGrid.offsetTop}px`;
+        ghost.style.left = `${refGrid.offsetLeft}px`;
+        ghost.style.width = `${refGrid.offsetWidth}px`;
+        ghost.innerHTML = cellsHtml;
+        wrap.appendChild(ghost);
+        return ghost;
+      };
       const shiftCalendarMonth = (delta, fromDragDx, fromVelocity) => {
+        if (!delta) return;
         const grid = document.getElementById('calendarDaysGrid');
         const swipeWrap = grid && grid.parentElement;
         if (swipeWrap) {
@@ -11853,7 +12318,8 @@
         let ghost = null;
         const dir = delta > 0 ? 1 : -1;
         const span = ((swipeWrap && swipeWrap.offsetWidth) || 320) + 16;
-        const dragX = typeof fromDragDx === 'number' ? fromDragDx : 0;
+        const fromDrag = typeof fromDragDx === 'number';
+        const dragX = fromDrag ? fromDragDx : 0;
         const vel = typeof fromVelocity === 'number' ? fromVelocity : 0;
         if (!REDUCED_MOTION && grid && swipeWrap && typeof grid.animate === 'function') {
           ghost = grid.cloneNode(true);
@@ -11861,6 +12327,12 @@
           ghost.className = `${grid.className} cal-ghost`;
           ghost.setAttribute('aria-hidden', 'true');
           ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+          ghost.style.top = `${grid.offsetTop}px`;
+          ghost.style.left = `${grid.offsetLeft}px`;
+          ghost.style.width = `${grid.offsetWidth}px`;
+          ghost.style.transform = '';
+          ghost.style.transition = '';
+          ghost.style.opacity = '';
           swipeWrap.appendChild(ghost);
         }
 
@@ -11871,10 +12343,10 @@
           grid.style.opacity = '';
         }
 
-        calendarMonth += delta;
-        if (calendarMonth < 0) { calendarMonth = 11; calendarYear -= 1; }
-        if (calendarMonth > 11) { calendarMonth = 0; calendarYear += 1; }
-        renderGameCalendar({ skipRecompute: true });
+        const totalMonths = calendarYear * 12 + calendarMonth + delta;
+        calendarYear = Math.floor(totalMonths / 12);
+        calendarMonth = ((totalMonths % 12) + 12) % 12;
+        renderGameCalendar({ skipRecompute: true, skipStats: true });
         if (recapPeriod === 'month') renderRecap();
         statsRenderedKey = statsRenderKey();
         if (REDUCED_MOTION) return;
@@ -11882,15 +12354,16 @@
         if (grid && typeof grid.animate === 'function') {
           const targetX = -dir * span;
           const curve = Pager.settleCurve(dragX, targetX, vel, span);
-          const ms = Math.max(250, Math.min(360, curve.ms));
+          const ms = Math.max(230, Math.min(350, curve.ms));
           const ease = curve.ease;
           const startX = curve.start;
           const inStartX = startX + dir * span;
+          bumpMotionBusy(ms + 25);
           if (ghost) {
             const gAnim = ghost.animate(
               [
                 { transform: `translate3d(${startX}px,0,0)`, opacity: 1 },
-                { transform: `translate3d(${targetX}px,0,0)`, opacity: 0.25 }
+                { transform: `translate3d(${targetX}px,0,0)`, opacity: fromDrag ? 1 : 0.3 }
               ],
               { duration: ms, easing: ease, fill: 'forwards' }
             );
@@ -11900,7 +12373,7 @@
           }
           grid.animate(
             [
-              { transform: `translate3d(${inStartX}px,0,0)`, opacity: 0.55 },
+              { transform: `translate3d(${inStartX}px,0,0)`, opacity: fromDrag ? 1 : 0.8 },
               { transform: 'translate3d(0,0,0)', opacity: 1 }
             ],
             { duration: ms, easing: ease }
@@ -11914,7 +12387,7 @@
           label.getAnimations().forEach((a) => a.cancel());
           label.animate(
             [{ transform: `translate3d(${dir * 14}px,0,0)`, opacity: 0.35 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
-            { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+            { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
           );
         }
       };
@@ -11927,18 +12400,41 @@
         let cs = null;
         let calRaf = 0;
         const calGrid = () => document.getElementById('calendarDaysGrid');
+        const dropCalPreview = (stateObj) => {
+          if (stateObj && stateObj.preview) {
+            if (stateObj.preview.parentNode) stateObj.preview.remove();
+            stateObj.preview = null;
+            stateObj.previewDir = 0;
+          }
+        };
         const flushCalFrame = () => {
           calRaf = 0;
           if (!cs || !cs.locked || REDUCED_MOTION) return;
           const g = cs.el || calGrid();
           if (!g) return;
+          const span = cs.span;
           g.style.transition = 'none';
           g.style.transform = `translate3d(${cs.dx}px,0,0)`;
+          if (cs.dx === 0) {
+            if (cs.preview) cs.preview.style.transform = `translate3d(${(cs.previewDir || 1) * span}px,0,0)`;
+            return;
+          }
+          const dir = cs.dx < 0 ? 1 : -1;
+          if (!cs.preview || cs.previewDir !== dir) {
+            dropCalPreview(cs);
+            cs.preview = createCalendarPreviewGhost(dir, g, calArea);
+            cs.previewDir = dir;
+          }
+          if (cs.preview) {
+            cs.preview.style.transition = 'none';
+            cs.preview.style.transform = `translate3d(${cs.dx + dir * span}px,0,0)`;
+          }
         };
         calArea.addEventListener('touchstart', (e) => {
           if (calRaf) { cancelAnimationFrame(calRaf); calRaf = 0; }
+          const w = calArea.offsetWidth || 320;
           cs = e.touches && e.touches.length === 1
-            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, w: calArea.offsetWidth || 320, el: calGrid(), samples: [] }
+            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, w, span: w + 16, el: calGrid(), preview: null, previewDir: 0, samples: [] }
             : null;
         }, { passive: true });
         calArea.addEventListener('touchmove', (e) => {
@@ -11949,7 +12445,10 @@
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { cs = null; return; }
             if (Math.abs(dx) < 10) return;
             cs.locked = true;
+            setGestureDragging(true);
             cs.x += dx > 0 ? 10 : -10;
+            clearTimeout(calGhostTimer);
+            calArea.querySelectorAll(':scope > .cal-ghost').forEach((n) => n.remove());
             if (cs.el && typeof cs.el.getAnimations === 'function') cs.el.getAnimations().forEach((a) => a.cancel());
           }
           const raw = e.touches[0].clientX - cs.x;
@@ -11964,43 +12463,88 @@
           const c = cs;
           cs = null;
           if (!c || !c.locked) return;
+          setGestureDragging(false);
           const g = c.el || calGrid();
-          const first = c.samples[0];
-          const last = c.samples[c.samples.length - 1];
-          const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+          const vel = recentVelocity(c.samples);
           const cancelled = Boolean(e && e.type === 'touchcancel');
           const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
           if (!cancelled && !flickBack && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22))) {
+            dropCalPreview(c);
             haptic('tick');
             shiftCalendarMonth(c.dx < 0 ? 1 : -1, c.dx, vel);
-          } else if (g) {
+            return;
+          }
+          const prevGhost = c.preview;
+          const prevDir = c.previewDir;
+          c.preview = null;
+          if (g) {
             const fromX = c.dx;
             g.style.transition = '';
             g.style.transform = '';
             if (!REDUCED_MOTION && typeof g.animate === 'function' && fromX !== 0) {
+              bumpMotionBusy(255);
               g.getAnimations().forEach((a) => a.cancel());
               g.animate(
                 [{ transform: `translate3d(${fromX}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
-                { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                { duration: 245, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
               );
+              if (prevGhost && typeof prevGhost.animate === 'function') {
+                const pAnim = prevGhost.animate(
+                  [{ transform: `translate3d(${fromX + prevDir * c.span}px,0,0)` }, { transform: `translate3d(${prevDir * c.span}px,0,0)` }],
+                  { duration: 245, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+                );
+                const rm = () => { if (prevGhost.parentNode) prevGhost.remove(); };
+                if (pAnim && pAnim.finished) pAnim.finished.then(rm, rm);
+                setTimeout(rm, 270);
+              } else if (prevGhost && prevGhost.parentNode) {
+                prevGhost.remove();
+              }
+              return;
             }
           }
+          if (prevGhost && prevGhost.parentNode) prevGhost.remove();
         };
         calArea.addEventListener('touchend', calEnd, { passive: true });
         calArea.addEventListener('touchcancel', calEnd, { passive: true });
       }
 
-      // Recap (1.8.3): continuous two-panel swipe for the three big boxes (outgoing week glides off-screen
-      // at the finger's release velocity while the incoming week glides in right beside it).
+      // Recap (1.8.3+): live 1:1 two-panel swipe for the three big boxes (outgoing and incoming periods track
+      // the finger together in real time, then glide seamlessly on release).
       const recapCardEl = document.getElementById('recapCard');
       let recapGhostTimer = 0;
+      const createRecapPreviewGhost = (dir, refEl) => {
+        if (!recapCardEl || !refEl) return null;
+        let data;
+        if (recapPeriod === 'month') {
+          const totalMonths = calendarYear * 12 + calendarMonth + dir;
+          const y = Math.floor(totalMonths / 12);
+          const m = ((totalMonths % 12) + 12) % 12;
+          data = recapDataFor('month', recapWeekOffset, y, m);
+        } else {
+          const nextOffset = recapWeekOffset + dir;
+          if (nextOffset > 0) return null;
+          data = recapDataFor('week', nextOffset, calendarYear, calendarMonth);
+        }
+        const tpl = document.createElement('template');
+        tpl.innerHTML = buildRecapSwipeHtml(data, recapPeriod).trim();
+        const ghost = tpl.content.firstElementChild;
+        if (!ghost) return null;
+        ghost.classList.add('recap-ghost');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.style.top = `${refEl.offsetTop}px`;
+        ghost.style.left = `${refEl.offsetLeft}px`;
+        ghost.style.width = `${refEl.offsetWidth}px`;
+        recapCardEl.appendChild(ghost);
+        return ghost;
+      };
       const shiftRecapWithSlide = (dir, fromDragDx, fromVelocity) => {
-        if (!recapCardEl) return;
+        if (!recapCardEl || !dir) return;
         recapCardEl.querySelectorAll(':scope > .recap-ghost').forEach((n) => n.remove());
         clearTimeout(recapGhostTimer);
         const oldSwipe = recapCardEl.querySelector('.recap-swipe');
         const span = (recapCardEl.offsetWidth || 320) + 16;
-        const dragX = typeof fromDragDx === 'number' ? fromDragDx : 0;
+        const fromDrag = typeof fromDragDx === 'number';
+        const dragX = fromDrag ? fromDragDx : 0;
         const vel = typeof fromVelocity === 'number' ? fromVelocity : 0;
         let ghost = null;
         if (!REDUCED_MOTION && oldSwipe && typeof oldSwipe.animate === 'function') {
@@ -12019,7 +12563,7 @@
         }
 
         if (recapPeriod === 'month') {
-          shiftCalendarMonth(dir);
+          shiftCalendarMonth(dir, fromDragDx, fromVelocity);
         } else {
           recapWeekOffset = Math.min(0, recapWeekOffset + dir);
           renderRecap();
@@ -12029,16 +12573,17 @@
         const nb = recapCardEl.querySelector('.recap-swipe');
         const targetX = -dir * span;
         const curve = Pager.settleCurve(dragX, targetX, vel, span);
-        const ms = Math.max(250, Math.min(360, curve.ms));
+        const ms = Math.max(230, Math.min(350, curve.ms));
         const ease = curve.ease;
         const startX = curve.start;
         const inStartX = startX + dir * span;
+        bumpMotionBusy(ms + 25);
         if (ghost) {
           recapCardEl.appendChild(ghost);
           const gAnim = ghost.animate(
             [
               { transform: `translate3d(${startX}px,0,0)`, opacity: 1 },
-              { transform: `translate3d(${targetX}px,0,0)`, opacity: 0.2 }
+              { transform: `translate3d(${targetX}px,0,0)`, opacity: fromDrag ? 1 : 0.25 }
             ],
             { duration: ms, easing: ease, fill: 'forwards' }
           );
@@ -12050,7 +12595,7 @@
           nb.getAnimations().forEach((a) => a.cancel());
           nb.animate(
             [
-              { transform: `translate3d(${inStartX}px,0,0)`, opacity: 0.55 },
+              { transform: `translate3d(${inStartX}px,0,0)`, opacity: fromDrag ? 1 : 0.78 },
               { transform: 'translate3d(0,0,0)', opacity: 1 }
             ],
             { duration: ms, easing: ease }
@@ -12062,19 +12607,42 @@
         let recapRaf = 0;
         const swipeEl = () => recapCardEl.querySelector('.recap-swipe');
         const canGo = (dir) => recapPeriod === 'month' || dir < 0 || recapWeekOffset < 0;
+        const dropRecapPreview = (stateObj) => {
+          if (stateObj && stateObj.preview) {
+            if (stateObj.preview.parentNode) stateObj.preview.remove();
+            stateObj.preview = null;
+            stateObj.previewDir = 0;
+          }
+        };
         const flushRecapFrame = () => {
           recapRaf = 0;
           if (!rs || !rs.locked || REDUCED_MOTION) return;
           const b = rs.el || swipeEl();
           if (!b) return;
+          const span = rs.span;
           b.style.transition = 'none';
           b.style.transform = `translate3d(${rs.dx}px,0,0)`;
+          if (rs.blocked || rs.dx === 0) {
+            if (rs.preview) rs.preview.style.transform = `translate3d(${(rs.previewDir || 1) * span}px,0,0)`;
+            return;
+          }
+          const dir = rs.dx < 0 ? 1 : -1;
+          if (!rs.preview || rs.previewDir !== dir) {
+            dropRecapPreview(rs);
+            rs.preview = createRecapPreviewGhost(dir, b);
+            rs.previewDir = dir;
+          }
+          if (rs.preview) {
+            rs.preview.style.transition = 'none';
+            rs.preview.style.transform = `translate3d(${rs.dx + dir * span}px,0,0)`;
+          }
         };
         recapCardEl.addEventListener('touchstart', (e) => {
           if (recapRaf) { cancelAnimationFrame(recapRaf); recapRaf = 0; }
           const onBoxes = e.target && e.target.closest && e.target.closest('.recap-swipe');
+          const w = recapCardEl.offsetWidth || 320;
           rs = onBoxes && e.touches && e.touches.length === 1
-            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, blocked: false, w: recapCardEl.offsetWidth || 320, el: swipeEl(), samples: [] }
+            ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, blocked: false, w, span: w + 16, el: swipeEl(), preview: null, previewDir: 0, samples: [] }
             : null;
         }, { passive: true });
         recapCardEl.addEventListener('touchmove', (e) => {
@@ -12085,7 +12653,10 @@
             if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { rs = null; return; }
             if (Math.abs(dx) < 10) return;
             rs.locked = true;
+            setGestureDragging(true);
             rs.x += dx > 0 ? 10 : -10;
+            clearTimeout(recapGhostTimer);
+            recapCardEl.querySelectorAll(':scope > .recap-ghost').forEach((n) => n.remove());
             if (rs.el && typeof rs.el.getAnimations === 'function') rs.el.getAnimations().forEach((a) => a.cancel());
           }
           const raw = e.touches[0].clientX - rs.x;
@@ -12104,32 +12675,52 @@
           const c = rs;
           rs = null;
           if (!c || !c.locked) return;
+          setGestureDragging(false);
           const b = c.el || swipeEl();
           if (c.dx === 0 && !c.moved) {
+            dropRecapPreview(c);
             if (b) { b.style.transition = ''; b.style.transform = ''; }
             return;
           }
           const dir = c.dx < 0 ? 1 : -1;
-          const first = c.samples[0];
-          const last = c.samples[c.samples.length - 1];
-          const vel = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
+          const vel = recentVelocity(c.samples);
           const cancelled = Boolean(e && e.type === 'touchcancel');
           const flickBack = Math.abs(vel) > 0.3 && Math.sign(vel) !== Math.sign(c.dx);
           if (!cancelled && !flickBack && !c.blocked && canGo(dir) && (Math.abs(c.dx) > c.w * 0.18 || (Math.abs(vel) > 0.32 && Math.abs(c.dx) > 22))) {
+            dropRecapPreview(c);
             haptic('tick');
             shiftRecapWithSlide(dir, c.dx, vel);
-          } else if (b) {
+            return;
+          }
+          const prevGhost = c.preview;
+          const prevDir = c.previewDir;
+          c.preview = null;
+          if (b) {
             const fromX = c.dx;
             b.style.transition = '';
             b.style.transform = '';
             if (!REDUCED_MOTION && typeof b.animate === 'function' && fromX !== 0) {
+              bumpMotionBusy(255);
               b.getAnimations().forEach((a) => a.cancel());
               b.animate(
                 [{ transform: `translate3d(${fromX}px,0,0)` }, { transform: 'translate3d(0,0,0)' }],
-                { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                { duration: 245, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
               );
+              if (prevGhost && typeof prevGhost.animate === 'function') {
+                const pAnim = prevGhost.animate(
+                  [{ transform: `translate3d(${fromX + prevDir * c.span}px,0,0)` }, { transform: `translate3d(${prevDir * c.span}px,0,0)` }],
+                  { duration: 245, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+                );
+                const rm = () => { if (prevGhost.parentNode) prevGhost.remove(); };
+                if (pAnim && pAnim.finished) pAnim.finished.then(rm, rm);
+                setTimeout(rm, 270);
+              } else if (prevGhost && prevGhost.parentNode) {
+                prevGhost.remove();
+              }
+              return;
             }
           }
+          if (prevGhost && prevGhost.parentNode) prevGhost.remove();
         };
         recapCardEl.addEventListener('touchend', recapEnd, { passive: true });
         recapCardEl.addEventListener('touchcancel', recapEnd, { passive: true });
@@ -12139,16 +12730,24 @@
         btnCalToday.addEventListener('click', () => {
           const calGames = getCalendarGamesList();
           const game = calGames.find((g) => g.id === selectedCalendarGameId) || calGames[0];
+          let targetYear;
+          let targetMonth;
           if (game) {
             const parts = getCycleDateKey(game.resetTime, game.resetZone).split('-');
-            calendarYear = parseInt(parts[0], 10) || new Date().getFullYear();
-            calendarMonth = (parseInt(parts[1], 10) || (new Date().getMonth() + 1)) - 1;
+            targetYear = parseInt(parts[0], 10) || new Date().getFullYear();
+            targetMonth = (parseInt(parts[1], 10) || (new Date().getMonth() + 1)) - 1;
           } else {
             const now = new Date();
-            calendarYear = now.getFullYear();
-            calendarMonth = now.getMonth();
+            targetYear = now.getFullYear();
+            targetMonth = now.getMonth();
           }
-          renderGameCalendar();
+          const monthDiff = (targetYear - calendarYear) * 12 + (targetMonth - calendarMonth);
+          if (monthDiff !== 0) {
+            haptic('tick');
+            shiftCalendarMonth(monthDiff);
+          } else {
+            renderGameCalendar();
+          }
         });
       }
 
@@ -12189,9 +12788,12 @@
       // Filter tabs (session-only: opening the app always starts on "All")
       document.querySelectorAll('.filter-tab').forEach((tab) => {
         tab.addEventListener('click', () => {
-          state.activeFilter = tab.getAttribute('data-filter') || 'all';
+          const nextFilter = tab.getAttribute('data-filter') || 'all';
+          const changed = state.activeFilter !== nextFilter;
+          state.activeFilter = nextFilter;
           renderFilterTabs();
           renderGamesGrid();
+          if (changed) animateGamesGridSettle();
         });
       });
 
@@ -12364,6 +12966,7 @@
         state.settings.hubSort = HUB_SORTS.includes(hubSortSel.value) ? hubSortSel.value : 'custom';
         saveState({ sync: false });
         renderGamesGrid();
+        animateGamesGridSettle();
       });
       document.getElementById('btnHistoryChanges').addEventListener('click', openChanges);
       document.getElementById('changesList').addEventListener('click', (e) => {
@@ -12372,7 +12975,26 @@
       });
       document.getElementById('recapCard').addEventListener('click', (e) => {
         const seg = e.target.closest('[data-recap-period]');
-        if (seg) { recapPeriod = seg.getAttribute('data-recap-period'); renderRecap(); return; }
+        if (seg) {
+          const nextPeriod = seg.getAttribute('data-recap-period');
+          if (nextPeriod && nextPeriod !== recapPeriod) {
+            const dir = nextPeriod === 'month' ? 1 : -1;
+            recapPeriod = nextPeriod;
+            renderRecap();
+            haptic('tick');
+            if (!REDUCED_MOTION && recapCardEl) {
+              const sw = recapCardEl.querySelector('.recap-swipe');
+              if (sw && typeof sw.animate === 'function') {
+                bumpMotionBusy(200);
+                sw.animate(
+                  [{ opacity: 0.4, transform: `translate3d(${dir * 16}px,0,0)` }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+                  { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                );
+              }
+            }
+          }
+          return;
+        }
         const wk = e.target.closest('[data-recap-week]');
         if (wk && !wk.disabled) { shiftRecapWithSlide(Number(wk.getAttribute('data-recap-week'))); }
       });
@@ -12483,13 +13105,35 @@
       }));
       document.getElementById('historyTableBody').addEventListener('click', (e) => {
         const b = e.target && e.target.closest ? e.target.closest('.hist-copy') : null;
-        if (!b) return;
-        // Found by game and day, not by position, so a result logged meanwhile can't shift it.
-        const gid = b.getAttribute('data-copy-game');
-        const gname = b.getAttribute('data-copy-name');
-        const date = b.getAttribute('data-copy-date');
-        const row = state.historyLogs.find((l) => l && l.date === date && (gid ? l.gameId === gid : (!l.gameId && l.gameName === gname)));
-        if (row) copyText(String(row.score || '').trim());
+        if (b) {
+          // Found by game and day, not by position, so a result logged meanwhile can't shift it.
+          const gid = b.getAttribute('data-copy-game');
+          const gname = b.getAttribute('data-copy-name');
+          const date = b.getAttribute('data-copy-date');
+          const row = state.historyLogs.find((l) => l && l.date === date && (gid ? l.gameId === gid : (!l.gameId && l.gameName === gname)));
+          if (row) copyText(String(row.score || '').trim());
+          return;
+        }
+        const sum = e.target && e.target.closest ? e.target.closest('details.hist-row > summary.hist-sum') : null;
+        if (sum) {
+          const det = sum.parentElement;
+          if (det && !REDUCED_MOTION && typeof det.animate === 'function') {
+            e.preventDefault();
+            const opening = !det.open;
+            glideSiblingsAfter(det, () => { det.open = opening; });
+            if (opening) {
+              const body = det.querySelector(':scope > .hist-body');
+              if (body && typeof body.animate === 'function') {
+                body.getAnimations().forEach((a) => a.cancel());
+                body.animate(
+                  [{ opacity: 0, transform: 'translate3d(0,-5px,0)' }, { opacity: 1, transform: 'translate3d(0,0,0)' }],
+                  { duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                );
+              }
+            }
+            haptic('tick');
+          }
+        }
       });
       document.getElementById('btnEditTodayEntry').addEventListener('click', () => {
         const game = state.games.find((g) => g.id === document.getElementById('editGameId').value);
