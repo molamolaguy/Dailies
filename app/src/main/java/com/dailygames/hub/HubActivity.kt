@@ -756,10 +756,18 @@ class HubActivity : ComponentActivity() {
         launchCover = null
         (cover.parent as? ViewGroup)?.removeView(cover)
         val appCtx = applicationContext
-        if (GamePrefs.blockAds(appCtx)) AdBlocker.warmUp(appCtx)
-        else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
+        // Defer background warmup slightly so the user's very first tab swipe or scroll
+        // after launch gets uncontended CPU/GPU headroom.
+        scaffoldRoot.postDelayed({
+            if (GamePrefs.blockAds(appCtx)) AdBlocker.warmUp(appCtx)
+            else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
+        }, 600L)
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            prewarmer().onHubResumed()
+            scaffoldRoot.postDelayed({
+                if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    prewarmer().onHubResumed()
+                }
+            }, 800L)
             val justSyncedAtStartup = startupNytSyncInFlight || (
                 startupNytSyncCompletedAt > 0L &&
                     (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
@@ -1733,7 +1741,12 @@ class HubActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_PLAY_ALL, playAll)
             .putExtra(GameActivity.EXTRA_LOGGED_RESULT, loggedResult)
         if (!lineup.isNullOrEmpty() && lineup.length < 200_000) i.putExtra(GameActivity.EXTRA_LINEUP, lineup)
-        gameLauncher.launch(i)
+        val animOpts = androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(
+            this,
+            R.anim.game_enter,
+            R.anim.hub_exit
+        )
+        gameLauncher.launch(i, animOpts)
     }
 
     private fun openExternal(uri: Uri) {

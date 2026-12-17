@@ -1,3 +1,20 @@
+# Dailies 1.16.7
+
+Eliminates remaining scroll, tab-swipe, Settings-fold, Calendar, and Score History stutters across the app so every gesture runs at a locked 120Hz from the very first frame after launch. It installs over 1.16.6 and keeps all your games, scores, API key, and settings. If you're on 1.16.6, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Locked 120Hz Daily Hub scrolling & instant search.** Removed both permanent non-passive (`{ passive: false }`) `touchmove` listeners from `#gamesGrid` drag-reorder and Hub pull-to-refresh (attaching them dynamically only while an active drag or top-of-page pull is underway), unlocking true Chromium GPU compositor-thread scrolling. Scoped `.app-scrolled` to `#appHeader` instead of `<html>` (eliminating a full-document style recalc on scroll start), switched parked-tab realignment to native `scrollend`, removed top-bar `box-shadow` transition repaints, tuned the frosted top banner blur (`8px`), isolated game-card paints, skipped `backdrop-filter` when the bottom dock is solid, and made Daily Hub live search filter cards in place without rebuilding the grid.
+- **Zero-stutter first tab swipe after app launch.** Kept **Scores** and **Settings** pre-parked on GPU layers immediately after launch warmup instead of tearing them down before the first gesture, and deferred post-launch ad-blocker and game prewarmer work by `600–800ms` so the first swipe gets uncontended CPU/GPU headroom.
+- **Butter-smooth Settings menu unfolding.** Pre-promoted all Settings section cards to GPU layers, removed mid-tap `contain: strict` and dynamic `will-change` invalidations, fired the tick haptic synchronously before the first animation frame, and layered gliding sibling cards cleanly above the opening section.
+- **Weekly-Recap-grade Calendar & Score History swipes.** Pre-cached adjacent Calendar months and Score History pages on idle for instant swipe startup, and reused the already-rasterized preview panel directly on `touchend` with `Pager.settleCurve` (matching Weekly Recap's exact 230–350ms glide) before swapping the real DOM invisibly on finish.
+- **Smooth Material 3 Game Player transitions.** Added native fade-scale enter and exit animations when opening and returning from the in-app WebView game player.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.6
 
 Removes the **Play Tomorrow's Puzzle (+1 Day)** date-spoofing enhancement, upgrades **Agentic Assistance** in the WebView player (zero-shift floating keyboard, multi-turn chat memory, deep Shadow-DOM & tile extraction, catalog puzzle rules, Nano refusal auto-escalation, 8.5s first-token failover to **Gemini 3.5 Flash-Lite**, adaptive thinking, and Stop/Copy controls), silences the startup NYT sync notification, simplifies the API key UI, and hardens Daily Hub progress, result detection, Game Enhancements, and 120fps animations. It installs over 1.16.5 and keeps all your games, scores, API key, and settings. If you're on 1.16.5, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
