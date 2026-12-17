@@ -1,2 +1,4 @@
-- Removed the Play Tomorrow's Puzzle (+1 Day) date-spoofing enhancement and date-spoof.js WebView hook so daily games always run cleanly with your device's real clock.
-- All other Game Enhancements (Keep Screen Awake, Mute Game Audio, Smart Timer Pause, Collapsible Game Bar, and Agentic Assistance) remain intact.
+- Removed Play Tomorrow's Puzzle (+1 Day) date spoofing so games always use your real clock.
+- Added automatic fallback to Gemini 3.5 Flash-Lite in the in-game AI assistant when Hydrogen or on-device Nano is busy or times out.
+- Silenced the NYT Games sync toast on app startup (background sync still runs quietly).
+- Removed "Get free key" and hid the API key box and Save/Test/Clear buttons once a key is saved.

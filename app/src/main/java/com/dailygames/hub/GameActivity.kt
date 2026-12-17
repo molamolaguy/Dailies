@@ -2596,7 +2596,23 @@ class GameActivity : ComponentActivity() {
                         setGeminiOutputText("Thinking...")
                         val sb = StringBuilder()
                         try {
-                            GeminiApiClient.streamHint(apiKey, profile, bitmap, pageText, gameName, userPrompt).collect { chunk ->
+                            GeminiApiClient.streamHint(
+                                apiKey = apiKey,
+                                profileId = profile,
+                                bitmap = bitmap,
+                                pageText = pageText,
+                                gameName = gameName,
+                                userRequest = userPrompt,
+                                onFallback = { fb ->
+                                    runOnUiThread {
+                                        if (isFinishing || isDestroyed) return@runOnUiThread
+                                        geminiModelLabel = fb.shortName
+                                        geminiTitleView?.text = fb.shortName
+                                        geminiInputView?.hint = "Ask ${fb.shortName}..."
+                                        setGeminiOutputText("$shortName busy · switching to ${fb.shortName}...")
+                                    }
+                                }
+                            ).collect { chunk ->
                                 sb.append(chunk)
                                 setGeminiOutputText(sb.toString().trim())
                                 geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
@@ -2614,9 +2630,47 @@ class GameActivity : ComponentActivity() {
                         return@launch
                     }
 
+                    val fallbackApiKey = GamePrefs.agenticApiKey(this@GameActivity)
+                    suspend fun streamApiFallback(reasonPrefix: String) {
+                        val fbSpec = GeminiApiClient.specForProfile(GeminiApiClient.FALLBACK_PROFILE_ID)
+                            ?: GeminiApiClient.MODELS.last()
+                        geminiModelLabel = fbSpec.shortName
+                        geminiTitleView?.text = fbSpec.shortName
+                        geminiInputView?.hint = "Ask ${fbSpec.shortName}..."
+                        setGeminiOutputText("$reasonPrefix · switching to ${fbSpec.shortName}...")
+                        val fbSb = StringBuilder()
+                        GeminiApiClient.streamHint(
+                            apiKey = fallbackApiKey,
+                            profileId = fbSpec.profileId,
+                            bitmap = bitmap,
+                            pageText = pageText,
+                            gameName = gameName,
+                            userRequest = userPrompt
+                        ).collect { chunk ->
+                            fbSb.append(chunk)
+                            setGeminiOutputText(fbSb.toString().trim())
+                            geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                        }
+                        if (fbSb.isEmpty()) {
+                            setGeminiOutputText("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                        }
+                    }
+
                     val helper = ensureGeminiHelper()
                     val status = helper.checkStatus()
                     if (status.availability != GeminiNanoHelper.Availability.AVAILABLE) {
+                        if (fallbackApiKey.isNotEmpty()) {
+                            try {
+                                streamApiFallback("On-device unavailable")
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                setGeminiOutputText(e.message ?: "Couldn't reach Gemini API. Try again.")
+                            } finally {
+                                bitmap?.let { if (!it.isRecycled) it.recycle() }
+                            }
+                            return@launch
+                        }
                         bitmap?.let { if (!it.isRecycled) it.recycle() }
                         refreshGeminiStatusInCard()
                         return@launch
@@ -2632,12 +2686,26 @@ class GameActivity : ComponentActivity() {
                             geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
                         }
                         if (sb.isEmpty()) {
-                            setGeminiOutputText("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                            if (fallbackApiKey.isNotEmpty()) {
+                                streamApiFallback(geminiModelLabel)
+                            } else {
+                                setGeminiOutputText("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                            }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Throwable) {
-                        setGeminiOutputText(GeminiNanoHelper.describeError(e))
+                        if (sb.isEmpty() && fallbackApiKey.isNotEmpty()) {
+                            try {
+                                streamApiFallback("$geminiModelLabel busy")
+                            } catch (fe: kotlinx.coroutines.CancellationException) {
+                                throw fe
+                            } catch (fe: Throwable) {
+                                setGeminiOutputText(fe.message ?: GeminiNanoHelper.describeError(e))
+                            }
+                        } else {
+                            setGeminiOutputText(GeminiNanoHelper.describeError(e))
+                        }
                     } finally {
                         bitmap?.let { if (!it.isRecycled) it.recycle() }
                     }
