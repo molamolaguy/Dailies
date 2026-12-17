@@ -775,12 +775,12 @@
     return false;
   }
 
-  // Standalone quoted clue / theme / lyric lines (e.g. Minute Cryptic's `"Wait 10 seconds..." (6)` or Strands' `“3/4 time”`)
+  // Standalone quoted clue / theme / lyric lines (e.g. Minute Cryptic's `"Wait 10 seconds..." (6)` or Strands' `“"3/4" time”`)
   // must not trigger false score fractions, clock durations, or failure phrases from inside the puzzle's prompt text.
-  const QUOTED_PROMPT_LINE_RE = /^[ \t\u00A0]*["“](?:[^"\n”]|""){2,220}["”](?:[ \t\u00A0]*\([0-9,\- ]+\))?[ \t\u00A0]*$/;
+  const QUOTED_PROMPT_LINE_RE = /^[ \t\u00A0]*(?:"(?:[^"\n]|""){2,220}"|\u201C[^\u201D\n]{2,220}\u201D)(?:[ \t\u00A0]*\([0-9,\- ]+\))?[ \t\u00A0]*$/;
   function stripQuotedPromptLines(text) {
     const raw = String(text || '');
-    if (!/["“]/.test(raw) || raw.indexOf('\n') < 0) return raw;
+    if (!/["\u201C]/.test(raw) || raw.indexOf('\n') < 0) return raw;
     const lines = raw.split(/\r?\n/);
     const kept = lines.filter((l) => !QUOTED_PROMPT_LINE_RE.test(l));
     return kept.some((l) => l.trim()) ? kept.join('\n') : raw;

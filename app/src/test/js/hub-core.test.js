@@ -1878,7 +1878,9 @@ test('1.14.3: Connections mistakes (0-3 completed, 4 failed) and Strands lightbu
     core.learnScoreFormat([...strandsRows, { date: '2026-12-10', outcome: 'Completed', score: strands0 }]),
     { kind: 'count', label: 'Fewest hints' }
   );
+
+  // 1.16.6: nested straight quotes inside curly-quoted Strands theme lines (“"3/4" time”, “"Game over"”)
+  const strandsNestedQuotes = 'Strands #284\n“"3/4" time & "Game over" 💡”\n🔵💡🔵🟡\n🔵🔵🔵';
+  assert.deepEqual(core.parseResultValue(strandsNestedQuotes), { kind: 'count', n: 1, unit: 'hints', group: 'c:hints', rank: 1, label: '1 hints' });
+  assert.equal(core.isFailedShareResult(strandsNestedQuotes), false);
 });
-
-
-

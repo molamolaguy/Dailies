@@ -53,6 +53,8 @@
 
   function ensureColorSchemeDark() {
     try {
+      var forcedLight = document.getElementById('dailies-force-light-scheme');
+      if (forcedLight && forcedLight.parentNode) forcedLight.parentNode.removeChild(forcedLight);
       var head = document.head || document.documentElement;
       if (!head) return;
       var meta = document.querySelector('meta[name="color-scheme"]');
@@ -256,6 +258,7 @@
   //    (via color-scheme: dark) when the page itself already renders a dark background with light text.
   //    GameActivity already paints the native WebView surface dark before first paint, so we must NOT
   //    inject an html background here (which would poison computed-background detection).
+  var colorProbeCtx = null;
   function parseColorToRgba(str) {
     if (!str || str === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
     var m = String(str).match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
@@ -269,15 +272,18 @@
     }
     // Modern CSS Color 4 spaces (lab(), oklch(), oklab(), color(display-p3 ...), etc. used by Tailwind v4)
     try {
-      var canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      var ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return null;
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = str;
-      ctx.fillRect(0, 0, 1, 1);
-      var d = ctx.getImageData(0, 0, 1, 1).data;
+      if (!colorProbeCtx) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        colorProbeCtx = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!colorProbeCtx) return null;
+      colorProbeCtx.clearRect(0, 0, 1, 1);
+      colorProbeCtx.fillStyle = '#000000';
+      colorProbeCtx.fillStyle = str;
+      colorProbeCtx.fillRect(0, 0, 1, 1);
+      var d = colorProbeCtx.getImageData(0, 0, 1, 1).data;
       return { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
     } catch (e) {
       return null;
