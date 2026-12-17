@@ -532,10 +532,17 @@ class HubActivity : ComponentActivity() {
         }
     }
 
+    private fun View.requestHighRefreshRate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createAndAttachWebView() {
         pageReady = false
         webView = WebView(this).apply {
+            requestHighRefreshRate()
             setBackgroundColor(surfaceColor)
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
@@ -1366,6 +1373,7 @@ class HubActivity : ComponentActivity() {
         }
 
         val wv = runCatching { WebView(wvContext) }.getOrElse { WebView(this) }.apply {
+            requestHighRefreshRate()
             setBackgroundColor(pageBg)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false

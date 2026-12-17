@@ -37,6 +37,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
@@ -783,6 +784,14 @@ class GameActivity : ComponentActivity() {
     private var accentColor = 0
     private var accentColors = intArrayOf(0, 0)
     private var donePrompt: View? = null
+    private val m3StandardInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val m3AccelerateInterpolator = PathInterpolator(0.4f, 0f, 1f, 1f)
+
+    private fun View.requestHighRefreshRate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
+    }
 
     private fun isDarkPagesActive(): Boolean = GamePrefs.darkPages(this) && !ThemePrefs.isLight(this)
 
@@ -809,6 +818,7 @@ class GameActivity : ComponentActivity() {
     // JavaScript is required: the games are web apps.
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun createGameWebView(): WebView = WebView(this).apply {
+        requestHighRefreshRate()
         setBackgroundColor(surfaceColor)
         applyDarkPages(this)
         settings.javaScriptEnabled = true
@@ -2293,6 +2303,7 @@ class GameActivity : ComponentActivity() {
         val bgAlpha = if (ThemePrefs.isLight(this)) 0xD8 else 0xCC
         val bg = (containerColor and 0x00FFFFFF) or (bgAlpha shl 24)
         val pill = LinearLayout(this).apply {
+            requestHighRefreshRate()
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(5), dp(14), dp(5))
@@ -2373,13 +2384,15 @@ class GameActivity : ComponentActivity() {
         val pill = collapsedBarPill ?: return
         if (barCollapsed == collapsed) return
         barCollapsed = collapsed
+        bar.requestHighRefreshRate()
         if (collapsed) {
             bar.animate().cancel()
             bar.animate()
+                .withLayer()
                 .translationY(-bar.height.coerceAtLeast(dp(56)).toFloat())
                 .alpha(0f)
-                .setDuration(200)
-                .setInterpolator(DecelerateInterpolator(1.8f))
+                .setDuration(195)
+                .setInterpolator(m3StandardInterpolator)
                 .withEndAction {
                     if (barCollapsed) {
                         bar.visibility = View.GONE
@@ -2394,17 +2407,20 @@ class GameActivity : ComponentActivity() {
             pill.translationY = -dp(14).toFloat()
             pill.alpha = 0f
             pill.animate()
+                .withLayer()
                 .translationY(0f)
                 .alpha(1f)
                 .setDuration(220)
-                .setInterpolator(DecelerateInterpolator(1.8f))
+                .setInterpolator(m3StandardInterpolator)
                 .start()
         } else {
             pill.animate().cancel()
             pill.animate()
+                .withLayer()
                 .translationY(-dp(12).toFloat())
                 .alpha(0f)
-                .setDuration(150)
+                .setDuration(145)
+                .setInterpolator(m3AccelerateInterpolator)
                 .withEndAction {
                     if (!barCollapsed) pill.visibility = View.GONE
                 }
@@ -2414,10 +2430,11 @@ class GameActivity : ComponentActivity() {
             bar.translationY = -dp(48).toFloat()
             bar.alpha = 0f
             bar.animate()
+                .withLayer()
                 .translationY(0f)
                 .alpha(1f)
                 .setDuration(220)
-                .setInterpolator(DecelerateInterpolator(1.8f))
+                .setInterpolator(m3StandardInterpolator)
                 .withEndAction { clampGeminiCardBounds() }
                 .start()
             bar.post { clampGeminiCardBounds() }
@@ -2440,16 +2457,18 @@ class GameActivity : ComponentActivity() {
             buildGeminiOverlayViews()
         }
         val card = geminiCard ?: return
+        card.animate().cancel()
         card.visibility = View.VISIBLE
         card.alpha = 0f
-        card.scaleX = 0.96f
-        card.scaleY = 0.96f
+        card.scaleX = 0.95f
+        card.scaleY = 0.95f
         card.animate()
+            .withLayer()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(220)
-            .setInterpolator(DecelerateInterpolator(2.0f))
+            .setDuration(215)
+            .setInterpolator(m3StandardInterpolator)
             .start()
         card.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
         card.post { clampGeminiCardBounds() }
@@ -2469,10 +2488,12 @@ class GameActivity : ComponentActivity() {
         }
         card.animate().cancel()
         card.animate()
+            .withLayer()
             .alpha(0f)
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .setDuration(160)
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(155)
+            .setInterpolator(m3AccelerateInterpolator)
             .withEndAction {
                 card.visibility = View.GONE
                 card.scaleX = 1f
@@ -2587,6 +2608,7 @@ class GameActivity : ComponentActivity() {
         ).also { geminiSparkles.add(it); it.start() }
 
         val card = LinearLayout(this).apply {
+            requestHighRefreshRate()
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(10), dp(18), dp(16))
             background = auroraBg
@@ -3662,6 +3684,7 @@ class GameActivity : ComponentActivity() {
                 super.onMeasure(widthMeasureSpec, cappedHeightSpec)
             }
         }.apply {
+            requestHighRefreshRate()
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             background = GradientDrawable().apply {
@@ -3756,13 +3779,13 @@ class GameActivity : ComponentActivity() {
                             rowBg.setColor(if (item.selected) barColors[1] else pressColor)
                             rowBg.cornerRadius = pressedCorner
                             v.animate().cancel()
-                            v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(110).start()
+                            v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(100).setInterpolator(m3StandardInterpolator).start()
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                             rowBg.setColor(baseRowColor)
                             rowBg.cornerRadius = restCorner
                             v.animate().cancel()
-                            v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(m3StandardInterpolator).start()
                         }
                     }
                     false
@@ -3792,19 +3815,20 @@ class GameActivity : ComponentActivity() {
         popup.setOnDismissListener { openPopups.remove(popup) }
         scroll.alpha = 0f
         scroll.translationY = -dp(6).toFloat()
-        scroll.scaleX = 0.97f
-        scroll.scaleY = 0.97f
+        scroll.scaleX = 0.96f
+        scroll.scaleY = 0.96f
         scroll.pivotY = 0f
         scroll.pivotX = if (alignRight) popupWidth.toFloat() else 0f
         runCatching {
             popup.showAsDropDown(anchor, offsetX, dp(6))
             scroll.animate()
+                .withLayer()
                 .alpha(1f)
                 .translationY(0f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(170)
-                .setInterpolator(DecelerateInterpolator())
+                .setDuration(180)
+                .setInterpolator(m3StandardInterpolator)
                 .start()
             selectedRow?.let { sel ->
                 scroll.post {
