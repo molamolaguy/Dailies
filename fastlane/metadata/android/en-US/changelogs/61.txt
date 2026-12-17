@@ -1,5 +1,4 @@
 - Removed Play Tomorrow's Puzzle (+1 Day) date spoofing so games always use your real clock.
-- Added automatic Gemini 3.5 Flash-Lite fallback & viewport/Back hardening in the in-game AI assistant.
-- Silenced the startup NYT sync toast and tightened NYT read-only sync & evening-reset progress tracking.
+- Upgraded in-game AI assistant: zero-shift floating keyboard, multi-turn memory, Shadow-DOM/tile reading, catalog rules, 8.5s Flash-Lite failover, Nano refusal escalation, and Stop/Copy.
+- Silenced startup NYT sync toast and tightened NYT read-only sync & evening-reset progress.
 - Simplified Agentic API key settings (hid input/buttons once saved, removed "Get free key").
-- Hardened result detection, Smart Timer Pause, Mute Audio, Dark Pages, and 120fps animations.

@@ -6119,7 +6119,10 @@
               name: String(g.name || '').slice(0, 80),
               url: String(g.url || '').slice(0, 2000),
               done: g.status !== 'ready',
-              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs)
+              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs),
+              category: String(g.category || '').slice(0, 60),
+              maxTries: String(g.maxTries || '').slice(0, 60),
+              desc: String(g.desc || '').slice(0, 200)
             };
           };
           const lineup = all.slice(from, from + 100).map(toLineupItem);

@@ -226,21 +226,35 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         }
     }
 
+    data class ChatTurn(
+        val user: String,
+        val assistant: String
+    )
+
+    /** Warms up Android AICore in the background when the player opens so first inference is fast. */
+    suspend fun prewarm() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        runCatching { checkStatus() }
+    }
+
     /**
-     * Streams a concise hint for the current puzzle using both the captured WebView [bitmap]
-     * (scaled down to keep TPU prefill fast) and visible [pageText] extracted from the DOM.
+     * Streams a concise hint or direct answer for the current puzzle using both the captured WebView
+     * [bitmap] (scaled down to keep TPU prefill fast), structured [pageText] extracted from the DOM,
+     * optional catalog [gameMeta], and recent [history] turns.
      */
     fun streamHint(
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
         userRequest: String,
+        gameMeta: String = "",
+        history: List<ChatTurn> = emptyList(),
         allowTextOnlyFallback: Boolean = true
     ): Flow<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return flow { emit("On-device Agentic Assistance requires Android 8.0 or newer.") }
         }
-        return streamHintApi26(bitmap, pageText, gameName, userRequest, allowTextOnlyFallback)
+        return streamHintApi26(bitmap, pageText, gameName, userRequest, gameMeta, history, allowTextOnlyFallback)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -249,6 +263,8 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         pageText: String,
         gameName: String,
         userRequest: String,
+        gameMeta: String,
+        history: List<ChatTurn>,
         allowTextOnlyFallback: Boolean
     ): Flow<String> = flow {
         val m = model()
@@ -284,19 +300,21 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 gameName = gameName,
                 pageText = if (attempt.includePageText) pageText else "",
                 userRequest = userRequest,
-                hasScreenshot = scaled != null
+                hasScreenshot = scaled != null,
+                gameMeta = gameMeta,
+                history = history
             )
             val request = if (scaled != null) {
                 generateContentRequest(ImagePart(scaled), TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 256
+                    maxOutputTokens = 320
                 }
             } else {
                 generateContentRequest(TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 256
+                    maxOutputTokens = 320
                 }
             }
             var emitted = false
@@ -341,7 +359,46 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
         private const val MAX_IMAGE_EDGE = 768
         private const val COMPACT_IMAGE_EDGE = 512
-        private const val MAX_PAGE_TEXT_CHARS = 1800
+        private const val MAX_NANO_PAGE_TEXT_CHARS = 1600
+        private const val MAX_API_PAGE_TEXT_CHARS = 2600
+        private const val MAX_NANO_HISTORY_CHARS = 700
+
+        private val EXPLICIT_NO_SPOILER_RE = Regex(
+            "\\b(without spoiling|don't spoil|do not spoil|no spoilers?|don't (tell|give) me (the )?(final )?(answer|solution)|just a (hint|clue|nudge))\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val ASKS_FOR_HINT_RE = Regex("\\b(hint|clue|nudge)\\b", RegexOption.IGNORE_CASE)
+        private val ASKS_DIRECT_ANSWER_RE = Regex(
+            "\\b(what('s| is| are) (the |this )?(answer|word|country|city|place|location|movie|game|pokemon|character|person|song|group|categories|solution)|give me (the )?(answer|word|solution)|tell me (the )?(answer|word|location|country|solution)|solve (it|this)|just tell me|who is (this|it)|where is (this|it))\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val REFUSAL_RE = Regex(
+            "(?:^|\\b)(i (?:can't|cannot|won't|will not|am unable to|am not able to|'m unable to|'m not able to) (?:just )?(?:give|provide|tell|reveal|spoil|share|solve)|" +
+                "i(?:'m| am) sorry,? (?:but )?i (?:can't|cannot|won't|am unable)|" +
+                "(?:instead of|rather than) (?:just )?(?:giving|telling|providing|revealing) (?:you )?(?:the )?(?:direct |exact |final )?(?:answer|word|solution|country|location)|" +
+                "giving (?:you |away )?the (?:direct |exact |final )?(?:answer|word|solution) would (?:spoil|ruin)|" +
+                "as an ai(?: assistant| language model)?,? i (?:can't|cannot|don't))",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun wantsHintOnly(userRequest: String): Boolean {
+            val req = userRequest.trim()
+            val explicitNoSpoiler = EXPLICIT_NO_SPOILER_RE.containsMatchIn(req)
+            val asksForHint = ASKS_FOR_HINT_RE.containsMatchIn(req)
+            val asksDirect = ASKS_DIRECT_ANSWER_RE.containsMatchIn(req)
+            return explicitNoSpoiler || (asksForHint && !asksDirect)
+        }
+
+        /**
+         * Detects when an on-device model politely refuses to give a direct puzzle answer even though
+         * the player did not ask for spoiler-free hints, allowing seamless cloud API escalation.
+         */
+        fun isDirectAnswerRefusal(responseText: String, userRequest: String): Boolean {
+            if (wantsHintOnly(userRequest)) return false
+            val sample = responseText.trim().take(260)
+            if (sample.isEmpty()) return false
+            return REFUSAL_RE.containsMatchIn(sample)
+        }
 
         fun normalizeProfileId(raw: String?): String {
             val clean = raw?.trim()?.lowercase().orEmpty()
@@ -387,43 +444,88 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             }
         }
 
+        fun buildSystemInstruction(
+            gameName: String,
+            gameMeta: String,
+            userRequest: String,
+            hasScreenshot: Boolean,
+            hasPageText: Boolean
+        ): String {
+            val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
+            val cleanMeta = gameMeta.trim()
+            val hintOnly = wantsHintOnly(userRequest)
+            return buildString {
+                append("You are an expert daily puzzle assistant inside Dailies, helping a solo player with \"").append(cleanGame).append("\".")
+                if (cleanMeta.isNotEmpty()) {
+                    append("\nGame rules & context: ").append(cleanMeta)
+                }
+                append("\n")
+                when {
+                    hasScreenshot && hasPageText ->
+                        append("Examine both the live screenshot and the extracted DOM/tile state in <board_context> carefully (including tile colors/states, typed inputs, and clues). ")
+                    hasScreenshot ->
+                        append("Examine the live screenshot carefully. ")
+                    hasPageText ->
+                        append("Use the extracted DOM/tile state in <board_context> carefully. ")
+                }
+                if (hintOnly) {
+                    append("Give a brief, helpful hint (1-3 short sentences) that nudges the player forward without revealing the final answer.")
+                } else {
+                    append("The player explicitly wants direct help on their own solo puzzle. Answer directly and concisely (1-3 short sentences). When asked for the answer, word, location, group, or best guess, state your best exact answer immediately without refusing or lecturing about spoilers.")
+                }
+            }
+        }
+
+        fun buildApiUserPrompt(
+            pageText: String,
+            userRequest: String
+        ): String {
+            val cleanText = pageText.trim().take(MAX_API_PAGE_TEXT_CHARS)
+            val req = userRequest.trim()
+            return buildString {
+                if (cleanText.isNotEmpty()) {
+                    append("<board_context>\n").append(cleanText).append("\n</board_context>\n\n")
+                }
+                append("Player request: ").append(req)
+            }
+        }
+
         fun buildPrompt(
             gameName: String,
             pageText: String,
             userRequest: String,
-            hasScreenshot: Boolean = true
+            hasScreenshot: Boolean = true,
+            gameMeta: String = "",
+            history: List<ChatTurn> = emptyList()
         ): String {
-            val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
-            val cleanText = pageText.trim().take(MAX_PAGE_TEXT_CHARS)
-            val req = userRequest.trim()
-            val explicitNoSpoiler = Regex(
-                "\\b(without spoiling|don't spoil|do not spoil|no spoilers?|don't (tell|give) me (the )?(final )?(answer|solution)|just a (hint|clue|nudge))\\b",
-                RegexOption.IGNORE_CASE
-            ).containsMatchIn(req)
-            val asksForHint = Regex("\\b(hint|clue|nudge)\\b", RegexOption.IGNORE_CASE).containsMatchIn(req)
-            val asksDirectAnswer = Regex(
-                "\\b(what('s| is) the (answer|word|country|city|movie|game|solution)|give me the (answer|solution)|solve it|just tell me)\\b",
-                RegexOption.IGNORE_CASE
-            ).containsMatchIn(req)
-            val wantsHintOnly = explicitNoSpoiler || (asksForHint && !asksDirectAnswer)
-            val sb = StringBuilder()
-            sb.append("You are an assistant helping the player with the daily game \"").append(cleanGame).append("\".\n")
-            if (hasScreenshot && cleanText.isNotEmpty()) {
-                sb.append("Look carefully at the screenshot and the visible page text in <page_text> below. ")
-            } else if (hasScreenshot) {
-                sb.append("Look carefully at the screenshot. ")
-            } else if (cleanText.isNotEmpty()) {
-                sb.append("Use the visible game text in <page_text> below. ")
-            }
-            if (wantsHintOnly) {
-                sb.append("Give a brief, helpful hint (1-3 short sentences) without giving away the final answer.\n")
-            } else {
-                sb.append("Answer the player's request directly and concisely (1-3 short sentences). If they ask for the answer or a guess, give your best direct answer right away.\n")
+            val cleanText = pageText.trim().take(MAX_NANO_PAGE_TEXT_CHARS)
+            val sys = buildSystemInstruction(
+                gameName = gameName,
+                gameMeta = gameMeta,
+                userRequest = userRequest,
+                hasScreenshot = hasScreenshot,
+                hasPageText = cleanText.isNotEmpty()
+            )
+            val sb = StringBuilder(sys).append("\n")
+            if (history.isNotEmpty()) {
+                val recent = history.takeLast(4)
+                val histSb = StringBuilder()
+                for (turn in recent) {
+                    val u = turn.user.trim().take(120)
+                    val a = turn.assistant.trim().take(180)
+                    if (u.isNotEmpty() && a.isNotEmpty()) {
+                        histSb.append("Player: ").append(u).append("\nAssistant: ").append(a).append("\n")
+                    }
+                }
+                val histText = histSb.toString().trim().takeLast(MAX_NANO_HISTORY_CHARS)
+                if (histText.isNotEmpty()) {
+                    sb.append("\n<recent_conversation>\n").append(histText).append("\n</recent_conversation>\n")
+                }
             }
             if (cleanText.isNotEmpty()) {
-                sb.append("\n<page_text>\n").append(cleanText).append("\n</page_text>\n")
+                sb.append("\n<board_context>\n").append(cleanText).append("\n</board_context>\n")
             }
-            sb.append("\nPlayer request: ").append(req)
+            sb.append("\nPlayer request: ").append(userRequest.trim())
             return sb.toString()
         }
 

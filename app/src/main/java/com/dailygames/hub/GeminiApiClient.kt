@@ -3,11 +3,14 @@ package com.dailygames.hub
 import android.graphics.Bitmap
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight, zero-dependency Gemini Developer API client (BYOK via Google AI Studio).
@@ -26,8 +30,8 @@ import java.net.URL
 object GeminiApiClient {
 
     private const val API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-    private const val MAX_IMAGE_EDGE = 1024
-    private const val JPEG_QUALITY = 82
+    private const val MAX_IMAGE_EDGE = 1536
+    private const val JPEG_QUALITY = 84
 
     data class ApiModelSpec(
         val profileId: String,
@@ -101,8 +105,30 @@ object GeminiApiClient {
     }
 
     const val FALLBACK_PROFILE_ID = "api:gemini-3.5-flash-lite"
-    private const val PRIMARY_TIMEOUT_WITH_FALLBACK_MS = 18_000
+    private const val FIRST_TOKEN_FALLBACK_TIMEOUT_MS = 8_500
     private const val STREAM_READ_TIMEOUT_MS = 45_000
+
+    private val MULTI_STEP_GAME_RE = Regex(
+        "\\b(connections|cryptic|crossword|strands|sudoku|pips|queens|tango|waffle|quordle|octordle|sedecordle|duotrigordle|nerdle|pokedoku|nintendoku|doku|immaculate|letter[- ]?boxed|spelling[- ]?bee|murmurdle|clueless|bracket\\s*city)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val MULTI_STEP_PROMPT_RE = Regex(
+        "\\b(all (4|four)|categories|groups|spangram|anagram|cryptic|intersect|step by step|explain why|deduce|eliminate|remaining words)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Uses MEDIUM thinking on Gemini 4 Hydrogen for multi-constraint deduction grids/cryptics
+     * (when the user isn't just asking for a quick nudge), and LOW thinking (~1s) everywhere else.
+     */
+    fun chooseThinkingLevel(gameName: String, gameMeta: String, userRequest: String): String {
+        if (GeminiNanoHelper.wantsHintOnly(userRequest)) return "LOW"
+        val combinedGame = "$gameName $gameMeta"
+        if (MULTI_STEP_PROMPT_RE.containsMatchIn(userRequest) || MULTI_STEP_GAME_RE.containsMatchIn(combinedGame)) {
+            return "MEDIUM"
+        }
+        return "LOW"
+    }
 
     fun fallbackSpecFor(spec: ApiModelSpec): ApiModelSpec? =
         if (spec.profileId == FALLBACK_PROFILE_ID) null else specForProfile(FALLBACK_PROFILE_ID)
@@ -112,9 +138,8 @@ object GeminiApiClient {
 
     /**
      * Streams a multimodal response from the Gemini Developer API over SSE.
-     * When the selected model has a fallback (e.g. Gemini 4 Hydrogen -> Gemini 3.5 Flash-Lite) and
-     * fails before emitting output due to overload (503/429/5xx), timeout, or an empty stream,
-     * automatically fails over to the fallback model and invokes [onFallback].
+     * Supports multi-turn [history], native `systemInstruction`, catalog [gameMeta], adaptive
+     * Gemini 4 thinking depth, and an 8.5s time-to-first-token failover watchdog to `Flash-Lite`.
      */
     fun streamHint(
         apiKey: String,
@@ -123,6 +148,8 @@ object GeminiApiClient {
         pageText: String,
         gameName: String,
         userRequest: String,
+        gameMeta: String = "",
+        history: List<GeminiNanoHelper.ChatTurn> = emptyList(),
         onFallback: ((ApiModelSpec) -> Unit)? = null
     ): Flow<String> = flow {
         val key = apiKey.trim()
@@ -134,23 +161,48 @@ object GeminiApiClient {
         val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val jpegBase64 = validBitmap?.let { encodeJpegBase64(it) }
 
-        val prompt = GeminiNanoHelper.buildPrompt(
+        val systemInstruction = GeminiNanoHelper.buildSystemInstruction(
             gameName = gameName,
-            pageText = pageText,
+            gameMeta = gameMeta,
             userRequest = userRequest,
-            hasScreenshot = jpegBase64 != null
+            hasScreenshot = jpegBase64 != null,
+            hasPageText = pageText.isNotBlank()
         )
+        val userPromptText = GeminiNanoHelper.buildApiUserPrompt(
+            pageText = pageText,
+            userRequest = userRequest
+        )
+        val thinkingLevel = chooseThinkingLevel(gameName, gameMeta, userRequest)
 
-        val parts = JSONArray()
+        val currentUserParts = JSONArray()
         if (jpegBase64 != null) {
-            parts.put(JSONObject().apply {
+            currentUserParts.put(JSONObject().apply {
                 put("inlineData", JSONObject().apply {
                     put("mimeType", "image/jpeg")
                     put("data", jpegBase64)
                 })
             })
         }
-        parts.put(JSONObject().apply { put("text", prompt) })
+        currentUserParts.put(JSONObject().apply { put("text", userPromptText) })
+
+        val contents = JSONArray()
+        for (turn in history.takeLast(6)) {
+            val u = turn.user.trim()
+            val a = turn.assistant.trim()
+            if (u.isEmpty() || a.isEmpty()) continue
+            contents.put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", u)))
+            })
+            contents.put(JSONObject().apply {
+                put("role", "model")
+                put("parts", JSONArray().put(JSONObject().put("text", a)))
+            })
+        }
+        contents.put(JSONObject().apply {
+            put("role", "user")
+            put("parts", currentUserParts)
+        })
 
         val specsToTry = if (fallbackSpec != null) listOf(primarySpec, fallbackSpec) else listOf(primarySpec)
         var lastError: Throwable? = null
@@ -165,8 +217,10 @@ object GeminiApiClient {
                 streamSingleModel(
                     apiKey = key,
                     spec = spec,
-                    parts = parts,
-                    readTimeoutMs = if (hasNextFallback) PRIMARY_TIMEOUT_WITH_FALLBACK_MS else STREAM_READ_TIMEOUT_MS
+                    systemInstruction = systemInstruction,
+                    contents = contents,
+                    thinkingLevel = thinkingLevel,
+                    firstTokenTimeoutMs = if (hasNextFallback) FIRST_TOKEN_FALLBACK_TIMEOUT_MS else 0
                 ) { chunk ->
                     emittedAny = true
                     emit(chunk)
@@ -195,46 +249,55 @@ object GeminiApiClient {
     private suspend fun streamSingleModel(
         apiKey: String,
         spec: ApiModelSpec,
-        parts: JSONArray,
-        readTimeoutMs: Int,
+        systemInstruction: String,
+        contents: JSONArray,
+        thinkingLevel: String,
+        firstTokenTimeoutMs: Int,
         onChunk: suspend (String) -> Unit
-    ) {
+    ) = coroutineScope {
         val isGemini4 = spec.modelId.startsWith("gemini-4-")
         val genConfig = JSONObject().apply {
             put("maxOutputTokens", 4096)
             if (isGemini4) {
-                // Gemini 4 models default to HIGH thinking and count thinking tokens against
-                // maxOutputTokens; LOW thinking + default temperature gives fast ~1-2s answers
-                // without burning the output budget or looping in internal reasoning.
                 put("thinkingConfig", JSONObject().apply {
-                    put("thinkingLevel", "LOW")
+                    put("thinkingLevel", thinkingLevel)
                 })
             } else {
-                put("temperature", 0.4)
+                put("temperature", 0.35)
             }
         }
         val body = JSONObject().apply {
-            put("contents", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", parts)
-                })
+            put("systemInstruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
             })
+            put("contents", contents)
             put("generationConfig", genConfig)
         }
 
         var conn: HttpURLConnection? = null
+        val firstTokenReceived = AtomicBoolean(false)
+        val watchdogTriggered = AtomicBoolean(false)
         val job = currentCoroutineContext()[kotlinx.coroutines.Job]
         val cancelHandle = job?.invokeOnCompletion { cause ->
             if (cause != null) runCatching { conn?.disconnect() }
         }
+        val watchdogJob = if (firstTokenTimeoutMs > 0) {
+            launch {
+                delay(firstTokenTimeoutMs.toLong())
+                if (!firstTokenReceived.get()) {
+                    watchdogTriggered.set(true)
+                    runCatching { conn?.disconnect() }
+                }
+            }
+        } else null
+
         try {
             val url = URL("$API_BASE/${spec.modelId}:streamGenerateContent?alt=sse")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 12_000
-                readTimeout = readTimeoutMs
+                connectTimeout = if (firstTokenTimeoutMs > 0) firstTokenTimeoutMs else 12_000
+                readTimeout = if (firstTokenTimeoutMs > 0) firstTokenTimeoutMs else STREAM_READ_TIMEOUT_MS
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream")
                 setRequestProperty("x-goog-api-key", apiKey)
@@ -264,10 +327,22 @@ object GeminiApiClient {
                     val jsonStr = line.removePrefix("data:").trim()
                     if (jsonStr.isEmpty() || jsonStr == "[DONE]") continue
                     val textChunk = extractTextFromSseChunk(jsonStr, spec.label)
-                    if (textChunk.isNotEmpty()) onChunk(textChunk)
+                    if (textChunk.isNotEmpty()) {
+                        if (firstTokenReceived.compareAndSet(false, true)) {
+                            watchdogJob?.cancel()
+                            runCatching { conn.readTimeout = STREAM_READ_TIMEOUT_MS }
+                        }
+                        onChunk(textChunk)
+                    }
                 }
             }
+        } catch (e: Throwable) {
+            if (watchdogTriggered.get() && !firstTokenReceived.get()) {
+                throw java.net.SocketTimeoutException("${spec.shortName} timed out waiting for first token.")
+            }
+            throw e
         } finally {
+            watchdogJob?.cancel()
             cancelHandle?.dispose()
             conn?.disconnect()
         }
