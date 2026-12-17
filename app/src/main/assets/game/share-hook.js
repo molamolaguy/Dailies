@@ -674,6 +674,21 @@
   // normal document or end-screen layout (e.g. Krillion's "Copy result" below its 7-row dive
   // breakdown, or a Share button sitting behind a sticky footer / system gesture bar): visible,
   // enabled, unclipped by overflow:hidden ancestors, and horizontally within the viewport.
+  function hasBlockingModalOutside(el) {
+    try {
+      var dialogs = deepQueryAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+      for (var i = 0; i < dialogs.length; i++) {
+        var d = dialogs[i];
+        if (d === el || (d.contains && d.contains(el))) continue;
+        if (d.closest && d.closest('[aria-hidden="true"], [inert], [hidden]')) continue;
+        var dcs = window.getComputedStyle(d);
+        if (dcs.display === 'none' || dcs.visibility === 'hidden' || Number(dcs.opacity) <= 0.05) continue;
+        var dr = d.getBoundingClientRect();
+        if (dr.width >= 120 && dr.height >= 80 && dr.bottom > 0 && dr.right > 0) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   function pressableBelowFold(el) {
     try {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
@@ -690,6 +705,20 @@
       if (r.top > Math.max(h * 5, 4000) || r.bottom < -Math.max(h * 3, 2400)) return false;
       var cs = window.getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none' || Number(cs.opacity) <= 0.05) return false;
+      if (hasBlockingModalOutside(el)) return false;
+      // When the button's center is inside the viewport (0 <= cy <= h), pressable() already tested
+      // direct hit-testing; only allow overlap if the button sits near the top/bottom edge and the
+      // covering element is a compact sticky bar/pill (<= 104px tall), never a modal backdrop or board.
+      if (cy >= 0 && cy <= h) {
+        if (r.bottom < h - 104 && r.top > 88) return false;
+        var hit = document.elementFromPoint(cx, cy);
+        if (!hit) return false;
+        if (hit !== el && !(el.contains && el.contains(hit))) {
+          if (hit.tagName === 'CANVAS' || hit.tagName === 'DIALOG') return false;
+          var hr = hit.getBoundingClientRect();
+          if (hr.height > 104) return false;
+        }
+      }
       var modal = findEndContainer(el);
       for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
         if (!modal && PROSE_BLOCK_RE.test(classAndId(p))) return false;

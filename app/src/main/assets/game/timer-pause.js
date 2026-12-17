@@ -30,8 +30,10 @@
   var isActive = true;
   var totalPausedMs = 0;
   var pausedAtReal = 0;
-  var activePointers = 0;
+  var activePointerIds = new Set();
+  var pointerSafetyTimerId = null;
   var idleTimerId = null;
+  var STALE_POINTER_TIMEOUT_MS = 12000;
 
   // Virtual interval entries: id -> { fn, args, delay, remaining, handle, scheduledAtReal, cancelled }
   var timers = new Map();
@@ -99,15 +101,32 @@
     });
   }
 
+  function clearPointerSafetyTimer() {
+    if (pointerSafetyTimerId !== null) {
+      realClearTimeout(pointerSafetyTimerId);
+      pointerSafetyTimerId = null;
+    }
+  }
+
+  function armPointerSafetyTimer() {
+    clearPointerSafetyTimer();
+    if (activePointerIds.size === 0) return;
+    pointerSafetyTimerId = realSetTimeout(function () {
+      pointerSafetyTimerId = null;
+      activePointerIds.clear();
+      scheduleIdlePause(IDLE_DELAY_MS);
+    }, STALE_POINTER_TIMEOUT_MS);
+  }
+
   function scheduleIdlePause(delayMs) {
     if (idleTimerId !== null) {
       realClearTimeout(idleTimerId);
       idleTimerId = null;
     }
-    if (activePointers > 0) return;
+    if (activePointerIds.size > 0) return;
     idleTimerId = realSetTimeout(function () {
       idleTimerId = null;
-      if (activePointers <= 0) pauseClock();
+      if (activePointerIds.size === 0) pauseClock();
     }, delayMs);
   }
 
@@ -118,6 +137,7 @@
         realClearTimeout(idleTimerId);
         idleTimerId = null;
       }
+      armPointerSafetyTimer();
     } else {
       scheduleIdlePause(IDLE_DELAY_MS);
     }
@@ -127,31 +147,50 @@
   scheduleIdlePause(INITIAL_GRACE_MS);
 
   // Listen for real typing, pointer/touch drawing, and keyboard input in capture phase.
-  var onPointerDown = function () {
-    activePointers = Math.min(10, activePointers + 1);
-    noteActivity(true);
-  };
-  var onPointerMove = function () {
-    if (activePointers > 0) noteActivity(true);
-  };
-  var onPointerUp = function () {
-    activePointers = Math.max(0, activePointers - 1);
-    if (activePointers === 0) scheduleIdlePause(IDLE_DELAY_MS);
-  };
+  // Use PointerEvent exclusively when supported so detached DOM targets on touchstart never double-increment.
   var onTyping = function () {
     noteActivity(false);
   };
 
   var opts = { capture: true, passive: true };
   try {
-    window.addEventListener('pointerdown', onPointerDown, opts);
-    window.addEventListener('pointermove', onPointerMove, opts);
-    window.addEventListener('pointerup', onPointerUp, opts);
-    window.addEventListener('pointercancel', onPointerUp, opts);
-    window.addEventListener('touchstart', onPointerDown, opts);
-    window.addEventListener('touchmove', onPointerMove, opts);
-    window.addEventListener('touchend', onPointerUp, opts);
-    window.addEventListener('touchcancel', onPointerUp, opts);
+    if ('PointerEvent' in window) {
+      var pidOf = function (e) { return (e && typeof e.pointerId === 'number') ? e.pointerId : 1; };
+      var onPointerDown = function (e) {
+        activePointerIds.add(pidOf(e));
+        noteActivity(true);
+      };
+      var onPointerMove = function (e) {
+        if (activePointerIds.has(pidOf(e)) || activePointerIds.size > 0) noteActivity(true);
+      };
+      var onPointerUp = function (e) {
+        activePointerIds.delete(pidOf(e));
+        if (activePointerIds.size === 0) {
+          clearPointerSafetyTimer();
+          scheduleIdlePause(IDLE_DELAY_MS);
+        }
+      };
+      window.addEventListener('pointerdown', onPointerDown, opts);
+      window.addEventListener('pointermove', onPointerMove, opts);
+      window.addEventListener('pointerup', onPointerUp, opts);
+      window.addEventListener('pointercancel', onPointerUp, opts);
+    } else {
+      var syncTouches = function (e) {
+        activePointerIds.clear();
+        var list = e && e.touches;
+        if (list && list.length > 0) {
+          for (var i = 0; i < list.length; i++) activePointerIds.add(list[i].identifier || i);
+          noteActivity(true);
+        } else {
+          clearPointerSafetyTimer();
+          scheduleIdlePause(IDLE_DELAY_MS);
+        }
+      };
+      window.addEventListener('touchstart', syncTouches, opts);
+      window.addEventListener('touchmove', syncTouches, opts);
+      window.addEventListener('touchend', syncTouches, opts);
+      window.addEventListener('touchcancel', syncTouches, opts);
+    }
     window.addEventListener('keydown', onTyping, opts);
     window.addEventListener('beforeinput', onTyping, opts);
     window.addEventListener('input', onTyping, opts);
@@ -160,12 +199,14 @@
     window.addEventListener('compositionend', onTyping, opts);
     window.addEventListener('blur', function (e) {
       if (e && e.target !== window) return;
-      activePointers = 0;
+      activePointerIds.clear();
+      clearPointerSafetyTimer();
       pauseClock();
     }, false);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
-        activePointers = 0;
+        activePointerIds.clear();
+        clearPointerSafetyTimer();
         pauseClock();
       }
     }, false);
@@ -217,15 +258,24 @@
     return id;
   };
 
-  window.clearInterval = function (id) {
+  function cancelVirtualEntry(id) {
     var entry = timers.get(id);
-    if (entry) {
-      entry.cancelled = true;
-      if (entry.handle !== null) realClearTimeout(entry.handle);
-      timers.delete(id);
-      return;
-    }
+    if (!entry) return false;
+    entry.cancelled = true;
+    if (entry.handle !== null) realClearTimeout(entry.handle);
+    timers.delete(id);
+    return true;
+  }
+
+  window.clearInterval = function (id) {
+    if (cancelVirtualEntry(id)) return;
     realClearInterval(id);
+  };
+
+  // HTML timers share an ID pool: clearTimeout(intervalId) must also cancel virtual intervals.
+  window.clearTimeout = function (id) {
+    if (cancelVirtualEntry(id)) return;
+    realClearTimeout(id);
   };
 
   // Diagnostic hook for unit/Playwright testing.

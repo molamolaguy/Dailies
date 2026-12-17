@@ -1,4 +1,5 @@
 - Removed Play Tomorrow's Puzzle (+1 Day) date spoofing so games always use your real clock.
-- Added automatic fallback to Gemini 3.5 Flash-Lite in the in-game AI assistant when Hydrogen or on-device Nano is busy or times out.
-- Silenced the NYT Games sync toast on app startup (background sync still runs quietly).
-- Removed "Get free key" and hid the API key box and Save/Test/Clear buttons once a key is saved.
+- Added automatic Gemini 3.5 Flash-Lite fallback & viewport/Back hardening in the in-game AI assistant.
+- Silenced the startup NYT sync toast and tightened NYT read-only sync & evening-reset progress tracking.
+- Simplified Agentic API key settings (hid input/buttons once saved, removed "Get free key").
+- Hardened result detection, Smart Timer Pause, Mute Audio, Dark Pages, and 120fps animations.

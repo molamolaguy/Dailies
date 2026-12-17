@@ -108,6 +108,7 @@ object GeminiApiClient {
         if (spec.profileId == FALLBACK_PROFILE_ID) null else specForProfile(FALLBACK_PROFILE_ID)
 
     private class RetriableApiException(val httpCode: Int, message: String) : IllegalStateException(message)
+    private class NonRetriableApiException(message: String) : IllegalStateException(message)
 
     /**
      * Streams a multimodal response from the Gemini Developer API over SSE.
@@ -130,8 +131,8 @@ object GeminiApiClient {
         }
         val primarySpec = specForProfile(profileId) ?: MODELS.first()
         val fallbackSpec = fallbackSpecFor(primarySpec)
-        val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
-        val jpegBase64 = if (hasImage && bitmap != null) encodeJpegBase64(bitmap) else null
+        val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val jpegBase64 = validBitmap?.let { encodeJpegBase64(it) }
 
         val prompt = GeminiNanoHelper.buildPrompt(
             gameName = gameName,
@@ -175,6 +176,8 @@ object GeminiApiClient {
                 }
                 lastError = IllegalStateException("${spec.label} returned an empty response.")
             } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: NonRetriableApiException) {
                 throw e
             } catch (e: Throwable) {
                 val canFallback = hasNextFallback && !emittedAny && (
@@ -221,6 +224,10 @@ object GeminiApiClient {
         }
 
         var conn: HttpURLConnection? = null
+        val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+        val cancelHandle = job?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { conn?.disconnect() }
+        }
         try {
             val url = URL("$API_BASE/${spec.modelId}:streamGenerateContent?alt=sse")
             conn = (url.openConnection() as HttpURLConnection).apply {
@@ -246,7 +253,7 @@ object GeminiApiClient {
                 if (code == 429 || code in 500..599) {
                     throw RetriableApiException(code, msg)
                 }
-                throw IllegalStateException(msg)
+                throw NonRetriableApiException(msg)
             }
 
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
@@ -256,28 +263,56 @@ object GeminiApiClient {
                     if (!line.startsWith("data:")) continue
                     val jsonStr = line.removePrefix("data:").trim()
                     if (jsonStr.isEmpty() || jsonStr == "[DONE]") continue
-                    val textChunk = extractTextFromSseChunk(jsonStr)
+                    val textChunk = extractTextFromSseChunk(jsonStr, spec.label)
                     if (textChunk.isNotEmpty()) onChunk(textChunk)
                 }
             }
         } finally {
+            cancelHandle?.dispose()
             conn?.disconnect()
         }
     }
 
-    private fun extractTextFromSseChunk(jsonStr: String): String {
+    private val BLOCKED_FINISH_REASONS = setOf(
+        "SAFETY",
+        "RECITATION",
+        "PROHIBITED_CONTENT",
+        "BLOCKLIST",
+        "SPII",
+        "IMAGE_SAFETY"
+    )
+
+    private fun extractTextFromSseChunk(jsonStr: String, modelLabel: String): String {
         val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return ""
+        val errObj = obj.optJSONObject("error")
+        if (errObj != null) {
+            val code = errObj.optInt("code", 500)
+            val msg = parseHttpError(code, jsonStr, modelLabel)
+            if (code == 429 || code in 500..599) throw RetriableApiException(code, msg)
+            throw NonRetriableApiException(msg)
+        }
+        val blockReason = obj.optJSONObject("promptFeedback")?.optString("blockReason", "").orEmpty()
+        if (blockReason.isNotEmpty()) {
+            throw NonRetriableApiException("Gemini API's safety filter blocked this screen. Try describing the clue in text.")
+        }
         val candidates = obj.optJSONArray("candidates") ?: return ""
         if (candidates.length() == 0) return ""
-        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
-        val parts = content.optJSONArray("parts") ?: return ""
+        val firstCand = candidates.optJSONObject(0) ?: return ""
+        val finishReason = firstCand.optString("finishReason", "").uppercase()
+        val content = firstCand.optJSONObject("content")
+        val parts = content?.optJSONArray("parts")
         val sb = StringBuilder()
-        for (i in 0 until parts.length()) {
-            val part = parts.optJSONObject(i) ?: continue
-            // Skip internal thinking parts so the compact popup stays crisp and direct.
-            if (part.optBoolean("thought", false)) continue
-            val t = part.optString("text", "")
-            if (t.isNotEmpty()) sb.append(t)
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                // Skip internal thinking parts so the compact popup stays crisp and direct.
+                if (part.optBoolean("thought", false)) continue
+                val t = part.optString("text", "")
+                if (t.isNotEmpty()) sb.append(t)
+            }
+        }
+        if (sb.isEmpty() && finishReason in BLOCKED_FINISH_REASONS) {
+            throw NonRetriableApiException("Gemini API's safety filter blocked this screen. Try describing the clue in text.")
         }
         return sb.toString()
     }

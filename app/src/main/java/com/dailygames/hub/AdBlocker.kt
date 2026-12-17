@@ -178,6 +178,7 @@ object GamePrefs {
         agenticModel: String = GeminiNanoHelper.PROFILE_AUTO
     ) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            remove("spoof_tomorrow")
             putBoolean(KEY_KEEP_AWAKE, keepAwake)
             putBoolean(KEY_MUTE_AUDIO, muteAudio)
             putBoolean(KEY_SMART_TIMER_PAUSE, smartTimerPause)

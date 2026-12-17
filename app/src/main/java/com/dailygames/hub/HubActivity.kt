@@ -395,6 +395,7 @@ class HubActivity : ComponentActivity() {
 
     @Volatile private var updateInProgress = false
     private var startupNytSyncPending = false
+    @Volatile private var startupNytSyncInFlight = false
     private var startupNytSyncCompletedAt = 0L
     private var launchedExternalNytApp = false
 
@@ -414,6 +415,7 @@ class HubActivity : ComponentActivity() {
         val isFreshOpen = savedInstanceState == null
         if (isFreshOpen && NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(appCtx)) {
             startupNytSyncPending = true
+            startupNytSyncInFlight = true
             Thread {
                 val outcome = runCatching { NytGamesSync.syncRecent(appCtx, force = true) }.getOrNull()
                 val json = outcome?.toJson {
@@ -422,6 +424,7 @@ class HubActivity : ComponentActivity() {
                     put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
                 }
                 runOnUiThread {
+                    startupNytSyncInFlight = false
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     startupNytSyncCompletedAt = SystemClock.elapsedRealtime()
                     if (json != null) {
@@ -750,8 +753,10 @@ class HubActivity : ComponentActivity() {
         else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             prewarmer().onHubResumed()
-            val justSyncedAtStartup = startupNytSyncCompletedAt > 0L &&
-                (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
+            val justSyncedAtStartup = startupNytSyncInFlight || (
+                startupNytSyncCompletedAt > 0L &&
+                    (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
+                )
             if (!justSyncedAtStartup) {
                 runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
             }
@@ -932,7 +937,7 @@ class HubActivity : ComponentActivity() {
                     if (launchedExternalNytApp) {
                         launchedExternalNytApp = false
                         if (NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
-                            triggerNytSyncAsync(force = true)
+                            triggerNytSyncAsync(force = true, source = "resume")
                         } else {
                             runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
                         }
@@ -1180,12 +1185,13 @@ class HubActivity : ComponentActivity() {
             .start()
     }
 
-    private fun triggerNytSyncAsync(force: Boolean) {
+    private fun triggerNytSyncAsync(force: Boolean, source: String? = null) {
         val appCtx = applicationContext
         Thread {
             val outcome = NytGamesSync.syncRecent(appCtx, force = force)
             val json = outcome.toJson {
                 put("force", force)
+                if (!source.isNullOrEmpty()) put("source", source)
                 put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
             }
             runOnUiThread {

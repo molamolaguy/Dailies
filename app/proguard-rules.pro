@@ -24,6 +24,10 @@
     public static final android.os.Parcelable$Creator CREATOR;
     <fields>;
 }
+-keepclassmembers class com.google.android.gms.internal.mlkit_genai_common.** {
+    public static final android.os.Parcelable$Creator CREATOR;
+    <fields>;
+}
 -keepclassmembers class * implements android.os.Parcelable {
     public static final ** CREATOR;
 }

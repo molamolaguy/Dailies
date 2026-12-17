@@ -234,12 +234,13 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        allowTextOnlyFallback: Boolean = true
     ): Flow<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return flow { emit("On-device Agentic Assistance requires Android 8.0 or newer.") }
         }
-        return streamHintApi26(bitmap, pageText, gameName, userRequest)
+        return streamHintApi26(bitmap, pageText, gameName, userRequest, allowTextOnlyFallback)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -247,30 +248,35 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        allowTextOnlyFallback: Boolean
     ): Flow<String> = flow {
         val m = model()
-        val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
+        val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val hasImage = validBitmap != null
         val hasPageText = pageText.isNotBlank()
 
-        // Ordered fallback ladder so AICore image/policy/size rejections (e.g. error code 4 on photo
-        // games like Farflung) automatically retry with lighter vision or clean text-only inputs.
+        // Ordered fallback ladder: never fall back to a completely blind (0-image, 0-page-text)
+        // prompt when screen context existed, and when a Cloud API fallback key is saved
+        // (allowTextOnlyFallback == false), let image rejections fail over to multimodal Cloud AI.
         data class Attempt(val maxImageEdge: Int, val includePageText: Boolean)
         val attempts = buildList {
             if (hasImage) {
                 add(Attempt(MAX_IMAGE_EDGE, hasPageText))
                 add(Attempt(COMPACT_IMAGE_EDGE, false))
             }
-            if (hasPageText) {
+            if (hasPageText && (!hasImage || allowTextOnlyFallback)) {
                 add(Attempt(0, true))
             }
-            add(Attempt(0, false))
+            if (!hasImage && !hasPageText) {
+                add(Attempt(0, false))
+            }
         }.distinct()
 
         var lastError: Throwable? = null
         for ((idx, attempt) in attempts.withIndex()) {
-            val scaled = if (attempt.maxImageEdge > 0 && hasImage && bitmap != null) {
-                scaleForInference(bitmap, attempt.maxImageEdge)
+            val scaled = if (attempt.maxImageEdge > 0 && validBitmap != null) {
+                scaleForInference(validBitmap, attempt.maxImageEdge)
             } else {
                 null
             }
@@ -310,7 +316,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 val canFallback = !emitted && idx < attempts.lastIndex && isFallbackEligible(e)
                 if (!canFallback) throw e
             } finally {
-                if (scaled != null && scaled !== bitmap && !scaled.isRecycled) {
+                if (scaled != null && scaled !== validBitmap && !scaled.isRecycled) {
                     scaled.recycle()
                 }
             }
@@ -339,7 +345,10 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
         fun normalizeProfileId(raw: String?): String {
             val clean = raw?.trim()?.lowercase().orEmpty()
-            if (GeminiApiClient.specForProfile(clean) != null) return clean
+            if (clean.startsWith("api:")) {
+                return GeminiApiClient.specForProfile(clean)?.profileId
+                    ?: GeminiApiClient.MODELS.first().profileId
+            }
             return when (clean) {
                 PROFILE_STABLE_FULL, PROFILE_STABLE_FAST, PROFILE_PREVIEW_FULL, PROFILE_PREVIEW_FAST -> clean
                 else -> PROFILE_AUTO
@@ -349,6 +358,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         private fun isFallbackEligible(t: Throwable): Boolean {
             val code = (t as? GenAiException)?.errorCode ?: return false
             return code == GenAiException.ErrorCode.REQUEST_PROCESSING_ERROR ||
+                code == GenAiException.ErrorCode.RESPONSE_PROCESSING_ERROR ||
                 code == GenAiException.ErrorCode.INVALID_INPUT_IMAGE ||
                 code == GenAiException.ErrorCode.REQUEST_TOO_LARGE ||
                 code == GenAiException.ErrorCode.NOT_SUPPORTED ||
@@ -386,18 +396,24 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
             val cleanText = pageText.trim().take(MAX_PAGE_TEXT_CHARS)
             val req = userRequest.trim()
-            val wantsHintOnly = Regex("\\b(hint|clue|nudge|without spoiling|don't spoil|no spoiler)\\b", RegexOption.IGNORE_CASE)
-                .containsMatchIn(req) &&
-                !Regex("\\b(answer|solution|solve|tell me|what is|where is|who is)\\b", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(req)
+            val explicitNoSpoiler = Regex(
+                "\\b(without spoiling|don't spoil|do not spoil|no spoilers?|don't (tell|give) me (the )?(final )?(answer|solution)|just a (hint|clue|nudge))\\b",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(req)
+            val asksForHint = Regex("\\b(hint|clue|nudge)\\b", RegexOption.IGNORE_CASE).containsMatchIn(req)
+            val asksDirectAnswer = Regex(
+                "\\b(what('s| is) the (answer|word|country|city|movie|game|solution)|give me the (answer|solution)|solve it|just tell me)\\b",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(req)
+            val wantsHintOnly = explicitNoSpoiler || (asksForHint && !asksDirectAnswer)
             val sb = StringBuilder()
-            sb.append("You are an on-device assistant helping the player with the daily game \"").append(cleanGame).append("\".\n")
+            sb.append("You are an assistant helping the player with the daily game \"").append(cleanGame).append("\".\n")
             if (hasScreenshot && cleanText.isNotEmpty()) {
-                sb.append("Look carefully at the screenshot and the visible text below. ")
+                sb.append("Look carefully at the screenshot and the visible page text in <page_text> below. ")
             } else if (hasScreenshot) {
                 sb.append("Look carefully at the screenshot. ")
             } else if (cleanText.isNotEmpty()) {
-                sb.append("Use the visible game text below. ")
+                sb.append("Use the visible game text in <page_text> below. ")
             }
             if (wantsHintOnly) {
                 sb.append("Give a brief, helpful hint (1-3 short sentences) without giving away the final answer.\n")
@@ -405,7 +421,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 sb.append("Answer the player's request directly and concisely (1-3 short sentences). If they ask for the answer or a guess, give your best direct answer right away.\n")
             }
             if (cleanText.isNotEmpty()) {
-                sb.append("\nVisible page text:\n").append(cleanText).append('\n')
+                sb.append("\n<page_text>\n").append(cleanText).append("\n</page_text>\n")
             }
             sb.append("\nPlayer request: ").append(req)
             return sb.toString()
