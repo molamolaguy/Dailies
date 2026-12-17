@@ -226,20 +226,35 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         }
     }
 
+    data class ChatTurn(
+        val user: String,
+        val assistant: String
+    )
+
+    /** Warms up Android AICore in the background when the player opens so first inference is fast. */
+    suspend fun prewarm() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        runCatching { checkStatus() }
+    }
+
     /**
-     * Streams a concise hint for the current puzzle using both the captured WebView [bitmap]
-     * (scaled down to keep TPU prefill fast) and visible [pageText] extracted from the DOM.
+     * Streams a concise hint or direct answer for the current puzzle using both the captured WebView
+     * [bitmap] (scaled down to keep TPU prefill fast), structured [pageText] extracted from the DOM,
+     * optional catalog [gameMeta], and recent [history] turns.
      */
     fun streamHint(
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        gameMeta: String = "",
+        history: List<ChatTurn> = emptyList(),
+        allowTextOnlyFallback: Boolean = true
     ): Flow<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return flow { emit("On-device Agentic Assistance requires Android 8.0 or newer.") }
         }
-        return streamHintApi26(bitmap, pageText, gameName, userRequest)
+        return streamHintApi26(bitmap, pageText, gameName, userRequest, gameMeta, history, allowTextOnlyFallback)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -247,30 +262,37 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        gameMeta: String,
+        history: List<ChatTurn>,
+        allowTextOnlyFallback: Boolean
     ): Flow<String> = flow {
         val m = model()
-        val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
+        val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val hasImage = validBitmap != null
         val hasPageText = pageText.isNotBlank()
 
-        // Ordered fallback ladder so AICore image/policy/size rejections (e.g. error code 4 on photo
-        // games like Farflung) automatically retry with lighter vision or clean text-only inputs.
+        // Ordered fallback ladder: never fall back to a completely blind (0-image, 0-page-text)
+        // prompt when screen context existed, and when a Cloud API fallback key is saved
+        // (allowTextOnlyFallback == false), let image rejections fail over to multimodal Cloud AI.
         data class Attempt(val maxImageEdge: Int, val includePageText: Boolean)
         val attempts = buildList {
             if (hasImage) {
                 add(Attempt(MAX_IMAGE_EDGE, hasPageText))
                 add(Attempt(COMPACT_IMAGE_EDGE, false))
             }
-            if (hasPageText) {
+            if (hasPageText && (!hasImage || allowTextOnlyFallback)) {
                 add(Attempt(0, true))
             }
-            add(Attempt(0, false))
+            if (!hasImage && !hasPageText) {
+                add(Attempt(0, false))
+            }
         }.distinct()
 
         var lastError: Throwable? = null
         for ((idx, attempt) in attempts.withIndex()) {
-            val scaled = if (attempt.maxImageEdge > 0 && hasImage && bitmap != null) {
-                scaleForInference(bitmap, attempt.maxImageEdge)
+            val scaled = if (attempt.maxImageEdge > 0 && validBitmap != null) {
+                scaleForInference(validBitmap, attempt.maxImageEdge)
             } else {
                 null
             }
@@ -278,19 +300,21 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 gameName = gameName,
                 pageText = if (attempt.includePageText) pageText else "",
                 userRequest = userRequest,
-                hasScreenshot = scaled != null
+                hasScreenshot = scaled != null,
+                gameMeta = gameMeta,
+                history = history
             )
             val request = if (scaled != null) {
                 generateContentRequest(ImagePart(scaled), TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 256
+                    maxOutputTokens = 320
                 }
             } else {
                 generateContentRequest(TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 256
+                    maxOutputTokens = 320
                 }
             }
             var emitted = false
@@ -310,7 +334,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 val canFallback = !emitted && idx < attempts.lastIndex && isFallbackEligible(e)
                 if (!canFallback) throw e
             } finally {
-                if (scaled != null && scaled !== bitmap && !scaled.isRecycled) {
+                if (scaled != null && scaled !== validBitmap && !scaled.isRecycled) {
                     scaled.recycle()
                 }
             }
@@ -335,11 +359,53 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
         private const val MAX_IMAGE_EDGE = 768
         private const val COMPACT_IMAGE_EDGE = 512
-        private const val MAX_PAGE_TEXT_CHARS = 1800
+        private const val MAX_NANO_PAGE_TEXT_CHARS = 1600
+        private const val MAX_API_PAGE_TEXT_CHARS = 2600
+        private const val MAX_NANO_HISTORY_CHARS = 700
+
+        private val EXPLICIT_NO_SPOILER_RE = Regex(
+            "\\b(without spoiling|don't spoil|do not spoil|no spoilers?|don't (tell|give) me (the )?(final )?(answer|solution)|just a (hint|clue|nudge))\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val ASKS_FOR_HINT_RE = Regex("\\b(hint|clue|nudge)\\b", RegexOption.IGNORE_CASE)
+        private val ASKS_DIRECT_ANSWER_RE = Regex(
+            "\\b(what('s| is| are) (the |this )?(answer|word|country|city|place|location|movie|game|pokemon|character|person|song|group|categories|solution)|give me (the )?(answer|word|solution)|tell me (the )?(answer|word|location|country|solution)|solve (it|this)|just tell me|who is (this|it)|where is (this|it))\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val REFUSAL_RE = Regex(
+            "(?:^|\\b)(i (?:can't|cannot|won't|will not|am unable to|am not able to|'m unable to|'m not able to) (?:just )?(?:give|provide|tell|reveal|spoil|share|solve)|" +
+                "i(?:'m| am) sorry,? (?:but )?i (?:can't|cannot|won't|am unable)|" +
+                "(?:instead of|rather than) (?:just )?(?:giving|telling|providing|revealing) (?:you )?(?:the )?(?:direct |exact |final )?(?:answer|word|solution|country|location)|" +
+                "giving (?:you |away )?the (?:direct |exact |final )?(?:answer|word|solution) would (?:spoil|ruin)|" +
+                "as an ai(?: assistant| language model)?,? i (?:can't|cannot|don't))",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun wantsHintOnly(userRequest: String): Boolean {
+            val req = userRequest.trim()
+            val explicitNoSpoiler = EXPLICIT_NO_SPOILER_RE.containsMatchIn(req)
+            val asksForHint = ASKS_FOR_HINT_RE.containsMatchIn(req)
+            val asksDirect = ASKS_DIRECT_ANSWER_RE.containsMatchIn(req)
+            return explicitNoSpoiler || (asksForHint && !asksDirect)
+        }
+
+        /**
+         * Detects when an on-device model politely refuses to give a direct puzzle answer even though
+         * the player did not ask for spoiler-free hints, allowing seamless cloud API escalation.
+         */
+        fun isDirectAnswerRefusal(responseText: String, userRequest: String): Boolean {
+            if (wantsHintOnly(userRequest)) return false
+            val sample = responseText.trim().take(260)
+            if (sample.isEmpty()) return false
+            return REFUSAL_RE.containsMatchIn(sample)
+        }
 
         fun normalizeProfileId(raw: String?): String {
             val clean = raw?.trim()?.lowercase().orEmpty()
-            if (GeminiApiClient.specForProfile(clean) != null) return clean
+            if (clean.startsWith("api:")) {
+                return GeminiApiClient.specForProfile(clean)?.profileId
+                    ?: GeminiApiClient.MODELS.first().profileId
+            }
             return when (clean) {
                 PROFILE_STABLE_FULL, PROFILE_STABLE_FAST, PROFILE_PREVIEW_FULL, PROFILE_PREVIEW_FAST -> clean
                 else -> PROFILE_AUTO
@@ -349,6 +415,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         private fun isFallbackEligible(t: Throwable): Boolean {
             val code = (t as? GenAiException)?.errorCode ?: return false
             return code == GenAiException.ErrorCode.REQUEST_PROCESSING_ERROR ||
+                code == GenAiException.ErrorCode.RESPONSE_PROCESSING_ERROR ||
                 code == GenAiException.ErrorCode.INVALID_INPUT_IMAGE ||
                 code == GenAiException.ErrorCode.REQUEST_TOO_LARGE ||
                 code == GenAiException.ErrorCode.NOT_SUPPORTED ||
@@ -377,37 +444,88 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
             }
         }
 
+        fun buildSystemInstruction(
+            gameName: String,
+            gameMeta: String,
+            userRequest: String,
+            hasScreenshot: Boolean,
+            hasPageText: Boolean
+        ): String {
+            val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
+            val cleanMeta = gameMeta.trim()
+            val hintOnly = wantsHintOnly(userRequest)
+            return buildString {
+                append("You are an expert daily puzzle assistant inside Dailies, helping a solo player with \"").append(cleanGame).append("\".")
+                if (cleanMeta.isNotEmpty()) {
+                    append("\nGame rules & context: ").append(cleanMeta)
+                }
+                append("\n")
+                when {
+                    hasScreenshot && hasPageText ->
+                        append("Examine both the live screenshot and the extracted DOM/tile state in <board_context> carefully (including tile colors/states, typed inputs, and clues). ")
+                    hasScreenshot ->
+                        append("Examine the live screenshot carefully. ")
+                    hasPageText ->
+                        append("Use the extracted DOM/tile state in <board_context> carefully. ")
+                }
+                if (hintOnly) {
+                    append("Give a brief, helpful hint (1-3 short sentences) that nudges the player forward without revealing the final answer.")
+                } else {
+                    append("The player explicitly wants direct help on their own solo puzzle. Answer directly and concisely (1-3 short sentences). When asked for the answer, word, location, group, or best guess, state your best exact answer immediately without refusing or lecturing about spoilers.")
+                }
+            }
+        }
+
+        fun buildApiUserPrompt(
+            pageText: String,
+            userRequest: String
+        ): String {
+            val cleanText = pageText.trim().take(MAX_API_PAGE_TEXT_CHARS)
+            val req = userRequest.trim()
+            return buildString {
+                if (cleanText.isNotEmpty()) {
+                    append("<board_context>\n").append(cleanText).append("\n</board_context>\n\n")
+                }
+                append("Player request: ").append(req)
+            }
+        }
+
         fun buildPrompt(
             gameName: String,
             pageText: String,
             userRequest: String,
-            hasScreenshot: Boolean = true
+            hasScreenshot: Boolean = true,
+            gameMeta: String = "",
+            history: List<ChatTurn> = emptyList()
         ): String {
-            val cleanGame = gameName.trim().ifEmpty { "Daily Puzzle" }
-            val cleanText = pageText.trim().take(MAX_PAGE_TEXT_CHARS)
-            val req = userRequest.trim()
-            val wantsHintOnly = Regex("\\b(hint|clue|nudge|without spoiling|don't spoil|no spoiler)\\b", RegexOption.IGNORE_CASE)
-                .containsMatchIn(req) &&
-                !Regex("\\b(answer|solution|solve|tell me|what is|where is|who is)\\b", RegexOption.IGNORE_CASE)
-                    .containsMatchIn(req)
-            val sb = StringBuilder()
-            sb.append("You are an on-device assistant helping the player with the daily game \"").append(cleanGame).append("\".\n")
-            if (hasScreenshot && cleanText.isNotEmpty()) {
-                sb.append("Look carefully at the screenshot and the visible text below. ")
-            } else if (hasScreenshot) {
-                sb.append("Look carefully at the screenshot. ")
-            } else if (cleanText.isNotEmpty()) {
-                sb.append("Use the visible game text below. ")
-            }
-            if (wantsHintOnly) {
-                sb.append("Give a brief, helpful hint (1-3 short sentences) without giving away the final answer.\n")
-            } else {
-                sb.append("Answer the player's request directly and concisely (1-3 short sentences). If they ask for the answer or a guess, give your best direct answer right away.\n")
+            val cleanText = pageText.trim().take(MAX_NANO_PAGE_TEXT_CHARS)
+            val sys = buildSystemInstruction(
+                gameName = gameName,
+                gameMeta = gameMeta,
+                userRequest = userRequest,
+                hasScreenshot = hasScreenshot,
+                hasPageText = cleanText.isNotEmpty()
+            )
+            val sb = StringBuilder(sys).append("\n")
+            if (history.isNotEmpty()) {
+                val recent = history.takeLast(4)
+                val histSb = StringBuilder()
+                for (turn in recent) {
+                    val u = turn.user.trim().take(120)
+                    val a = turn.assistant.trim().take(180)
+                    if (u.isNotEmpty() && a.isNotEmpty()) {
+                        histSb.append("Player: ").append(u).append("\nAssistant: ").append(a).append("\n")
+                    }
+                }
+                val histText = histSb.toString().trim().takeLast(MAX_NANO_HISTORY_CHARS)
+                if (histText.isNotEmpty()) {
+                    sb.append("\n<recent_conversation>\n").append(histText).append("\n</recent_conversation>\n")
+                }
             }
             if (cleanText.isNotEmpty()) {
-                sb.append("\nVisible page text:\n").append(cleanText).append('\n')
+                sb.append("\n<board_context>\n").append(cleanText).append("\n</board_context>\n")
             }
-            sb.append("\nPlayer request: ").append(req)
+            sb.append("\nPlayer request: ").append(userRequest.trim())
             return sb.toString()
         }
 

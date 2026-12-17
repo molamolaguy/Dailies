@@ -3,11 +3,14 @@ package com.dailygames.hub
 import android.graphics.Bitmap
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight, zero-dependency Gemini Developer API client (BYOK via Google AI Studio).
@@ -26,8 +30,8 @@ import java.net.URL
 object GeminiApiClient {
 
     private const val API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-    private const val MAX_IMAGE_EDGE = 1024
-    private const val JPEG_QUALITY = 82
+    private const val MAX_IMAGE_EDGE = 1536
+    private const val JPEG_QUALITY = 84
 
     data class ApiModelSpec(
         val profileId: String,
@@ -100,76 +104,203 @@ object GeminiApiClient {
         }
     }
 
-    /** Streams a multimodal response from the Gemini Developer API over SSE. */
+    const val FALLBACK_PROFILE_ID = "api:gemini-3.5-flash-lite"
+    private const val FIRST_TOKEN_FALLBACK_TIMEOUT_MS = 8_500
+    private const val STREAM_READ_TIMEOUT_MS = 45_000
+
+    private val MULTI_STEP_GAME_RE = Regex(
+        "\\b(connections|cryptic|crossword|strands|sudoku|pips|queens|tango|waffle|quordle|octordle|sedecordle|duotrigordle|nerdle|pokedoku|nintendoku|doku|immaculate|letter[- ]?boxed|spelling[- ]?bee|murmurdle|clueless|bracket\\s*city)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val MULTI_STEP_PROMPT_RE = Regex(
+        "\\b(all (4|four)|categories|groups|spangram|anagram|cryptic|intersect|step by step|explain why|deduce|eliminate|remaining words)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Uses MEDIUM thinking on Gemini 4 Hydrogen for multi-constraint deduction grids/cryptics
+     * (when the user isn't just asking for a quick nudge), and LOW thinking (~1s) everywhere else.
+     */
+    fun chooseThinkingLevel(gameName: String, gameMeta: String, userRequest: String): String {
+        if (GeminiNanoHelper.wantsHintOnly(userRequest)) return "LOW"
+        val combinedGame = "$gameName $gameMeta"
+        if (MULTI_STEP_PROMPT_RE.containsMatchIn(userRequest) || MULTI_STEP_GAME_RE.containsMatchIn(combinedGame)) {
+            return "MEDIUM"
+        }
+        return "LOW"
+    }
+
+    fun fallbackSpecFor(spec: ApiModelSpec): ApiModelSpec? =
+        if (spec.profileId == FALLBACK_PROFILE_ID) null else specForProfile(FALLBACK_PROFILE_ID)
+
+    private class RetriableApiException(val httpCode: Int, message: String) : IllegalStateException(message)
+    private class NonRetriableApiException(message: String) : IllegalStateException(message)
+
+    /**
+     * Streams a multimodal response from the Gemini Developer API over SSE.
+     * Supports multi-turn [history], native `systemInstruction`, catalog [gameMeta], adaptive
+     * Gemini 4 thinking depth, and an 8.5s time-to-first-token failover watchdog to `Flash-Lite`.
+     */
     fun streamHint(
         apiKey: String,
         profileId: String,
         bitmap: Bitmap?,
         pageText: String,
         gameName: String,
-        userRequest: String
+        userRequest: String,
+        gameMeta: String = "",
+        history: List<GeminiNanoHelper.ChatTurn> = emptyList(),
+        onFallback: ((ApiModelSpec) -> Unit)? = null
     ): Flow<String> = flow {
         val key = apiKey.trim()
         if (key.isEmpty()) {
             throw IllegalStateException("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
         }
-        val spec = specForProfile(profileId) ?: MODELS.first()
-        val hasImage = bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0
-        val jpegBase64 = if (hasImage && bitmap != null) encodeJpegBase64(bitmap) else null
+        val primarySpec = specForProfile(profileId) ?: MODELS.first()
+        val fallbackSpec = fallbackSpecFor(primarySpec)
+        val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val jpegBase64 = validBitmap?.let { encodeJpegBase64(it) }
 
-        val prompt = GeminiNanoHelper.buildPrompt(
+        val systemInstruction = GeminiNanoHelper.buildSystemInstruction(
             gameName = gameName,
-            pageText = pageText,
+            gameMeta = gameMeta,
             userRequest = userRequest,
-            hasScreenshot = jpegBase64 != null
+            hasScreenshot = jpegBase64 != null,
+            hasPageText = pageText.isNotBlank()
         )
+        val userPromptText = GeminiNanoHelper.buildApiUserPrompt(
+            pageText = pageText,
+            userRequest = userRequest
+        )
+        val thinkingLevel = chooseThinkingLevel(gameName, gameMeta, userRequest)
 
-        val parts = JSONArray()
+        val currentUserParts = JSONArray()
         if (jpegBase64 != null) {
-            parts.put(JSONObject().apply {
+            currentUserParts.put(JSONObject().apply {
                 put("inlineData", JSONObject().apply {
                     put("mimeType", "image/jpeg")
                     put("data", jpegBase64)
                 })
             })
         }
-        parts.put(JSONObject().apply { put("text", prompt) })
+        currentUserParts.put(JSONObject().apply { put("text", userPromptText) })
 
+        val contents = JSONArray()
+        for (turn in history.takeLast(6)) {
+            val u = turn.user.trim()
+            val a = turn.assistant.trim()
+            if (u.isEmpty() || a.isEmpty()) continue
+            contents.put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().put(JSONObject().put("text", u)))
+            })
+            contents.put(JSONObject().apply {
+                put("role", "model")
+                put("parts", JSONArray().put(JSONObject().put("text", a)))
+            })
+        }
+        contents.put(JSONObject().apply {
+            put("role", "user")
+            put("parts", currentUserParts)
+        })
+
+        val specsToTry = if (fallbackSpec != null) listOf(primarySpec, fallbackSpec) else listOf(primarySpec)
+        var lastError: Throwable? = null
+
+        for ((idx, spec) in specsToTry.withIndex()) {
+            val hasNextFallback = idx + 1 < specsToTry.size
+            if (idx > 0) {
+                onFallback?.invoke(spec)
+            }
+            var emittedAny = false
+            try {
+                streamSingleModel(
+                    apiKey = key,
+                    spec = spec,
+                    systemInstruction = systemInstruction,
+                    contents = contents,
+                    thinkingLevel = thinkingLevel,
+                    firstTokenTimeoutMs = if (hasNextFallback) FIRST_TOKEN_FALLBACK_TIMEOUT_MS else 0
+                ) { chunk ->
+                    emittedAny = true
+                    emit(chunk)
+                }
+                if (emittedAny || !hasNextFallback) {
+                    return@flow
+                }
+                lastError = IllegalStateException("${spec.label} returned an empty response.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: NonRetriableApiException) {
+                throw e
+            } catch (e: Throwable) {
+                val canFallback = hasNextFallback && !emittedAny && (
+                    e is RetriableApiException ||
+                        e is java.net.SocketTimeoutException ||
+                        e is java.io.IOException
+                    )
+                if (!canFallback) throw e
+                lastError = e
+            }
+        }
+        if (lastError != null) throw lastError
+    }.flowOn(Dispatchers.IO)
+
+    private suspend fun streamSingleModel(
+        apiKey: String,
+        spec: ApiModelSpec,
+        systemInstruction: String,
+        contents: JSONArray,
+        thinkingLevel: String,
+        firstTokenTimeoutMs: Int,
+        onChunk: suspend (String) -> Unit
+    ) = coroutineScope {
         val isGemini4 = spec.modelId.startsWith("gemini-4-")
         val genConfig = JSONObject().apply {
             put("maxOutputTokens", 4096)
             if (isGemini4) {
-                // Gemini 4 models default to HIGH thinking and count thinking tokens against
-                // maxOutputTokens; LOW thinking + default temperature gives fast ~1-2s answers
-                // without burning the output budget or looping in internal reasoning.
                 put("thinkingConfig", JSONObject().apply {
-                    put("thinkingLevel", "LOW")
+                    put("thinkingLevel", thinkingLevel)
                 })
             } else {
-                put("temperature", 0.4)
+                put("temperature", 0.35)
             }
         }
         val body = JSONObject().apply {
-            put("contents", JSONArray().apply {
-                put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", parts)
-                })
+            put("systemInstruction", JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
             })
+            put("contents", contents)
             put("generationConfig", genConfig)
         }
 
         var conn: HttpURLConnection? = null
+        val firstTokenReceived = AtomicBoolean(false)
+        val watchdogTriggered = AtomicBoolean(false)
+        val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+        val cancelHandle = job?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { conn?.disconnect() }
+        }
+        val watchdogJob = if (firstTokenTimeoutMs > 0) {
+            launch {
+                delay(firstTokenTimeoutMs.toLong())
+                if (!firstTokenReceived.get()) {
+                    watchdogTriggered.set(true)
+                    runCatching { conn?.disconnect() }
+                }
+            }
+        } else null
+
         try {
             val url = URL("$API_BASE/${spec.modelId}:streamGenerateContent?alt=sse")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 60_000
+                connectTimeout = if (firstTokenTimeoutMs > 0) firstTokenTimeoutMs else 12_000
+                readTimeout = if (firstTokenTimeoutMs > 0) firstTokenTimeoutMs else STREAM_READ_TIMEOUT_MS
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream")
-                setRequestProperty("x-goog-api-key", key)
+                setRequestProperty("x-goog-api-key", apiKey)
             }
             conn.outputStream.use { os ->
                 os.write(body.toString().toByteArray(Charsets.UTF_8))
@@ -181,7 +312,11 @@ object GeminiApiClient {
                 val errBody = runCatching {
                     conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 }.getOrDefault("")
-                throw IllegalStateException(parseHttpError(code, errBody, spec.label))
+                val msg = parseHttpError(code, errBody, spec.label)
+                if (code == 429 || code in 500..599) {
+                    throw RetriableApiException(code, msg)
+                }
+                throw NonRetriableApiException(msg)
             }
 
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
@@ -191,28 +326,68 @@ object GeminiApiClient {
                     if (!line.startsWith("data:")) continue
                     val jsonStr = line.removePrefix("data:").trim()
                     if (jsonStr.isEmpty() || jsonStr == "[DONE]") continue
-                    val textChunk = extractTextFromSseChunk(jsonStr)
-                    if (textChunk.isNotEmpty()) emit(textChunk)
+                    val textChunk = extractTextFromSseChunk(jsonStr, spec.label)
+                    if (textChunk.isNotEmpty()) {
+                        if (firstTokenReceived.compareAndSet(false, true)) {
+                            watchdogJob?.cancel()
+                            runCatching { conn.readTimeout = STREAM_READ_TIMEOUT_MS }
+                        }
+                        onChunk(textChunk)
+                    }
                 }
             }
+        } catch (e: Throwable) {
+            if (watchdogTriggered.get() && !firstTokenReceived.get()) {
+                throw java.net.SocketTimeoutException("${spec.shortName} timed out waiting for first token.")
+            }
+            throw e
         } finally {
+            watchdogJob?.cancel()
+            cancelHandle?.dispose()
             conn?.disconnect()
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
-    private fun extractTextFromSseChunk(jsonStr: String): String {
+    private val BLOCKED_FINISH_REASONS = setOf(
+        "SAFETY",
+        "RECITATION",
+        "PROHIBITED_CONTENT",
+        "BLOCKLIST",
+        "SPII",
+        "IMAGE_SAFETY"
+    )
+
+    private fun extractTextFromSseChunk(jsonStr: String, modelLabel: String): String {
         val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return ""
+        val errObj = obj.optJSONObject("error")
+        if (errObj != null) {
+            val code = errObj.optInt("code", 500)
+            val msg = parseHttpError(code, jsonStr, modelLabel)
+            if (code == 429 || code in 500..599) throw RetriableApiException(code, msg)
+            throw NonRetriableApiException(msg)
+        }
+        val blockReason = obj.optJSONObject("promptFeedback")?.optString("blockReason", "").orEmpty()
+        if (blockReason.isNotEmpty()) {
+            throw NonRetriableApiException("Gemini API's safety filter blocked this screen. Try describing the clue in text.")
+        }
         val candidates = obj.optJSONArray("candidates") ?: return ""
         if (candidates.length() == 0) return ""
-        val content = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
-        val parts = content.optJSONArray("parts") ?: return ""
+        val firstCand = candidates.optJSONObject(0) ?: return ""
+        val finishReason = firstCand.optString("finishReason", "").uppercase()
+        val content = firstCand.optJSONObject("content")
+        val parts = content?.optJSONArray("parts")
         val sb = StringBuilder()
-        for (i in 0 until parts.length()) {
-            val part = parts.optJSONObject(i) ?: continue
-            // Skip internal thinking parts so the compact popup stays crisp and direct.
-            if (part.optBoolean("thought", false)) continue
-            val t = part.optString("text", "")
-            if (t.isNotEmpty()) sb.append(t)
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                // Skip internal thinking parts so the compact popup stays crisp and direct.
+                if (part.optBoolean("thought", false)) continue
+                val t = part.optString("text", "")
+                if (t.isNotEmpty()) sb.append(t)
+            }
+        }
+        if (sb.isEmpty() && finishReason in BLOCKED_FINISH_REASONS) {
+            throw NonRetriableApiException("Gemini API's safety filter blocked this screen. Try describing the clue in text.")
         }
         return sb.toString()
     }

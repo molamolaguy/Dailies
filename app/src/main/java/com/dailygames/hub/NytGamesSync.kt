@@ -1688,6 +1688,15 @@ if(!window.__dailiesNytThemeObs){
     fun shouldOpenInNytApp(ctx: Context, rawUrl: String?): Boolean =
         openInNytApp(ctx) && isAnyNytGameUrl(rawUrl) && isNytAppInstalled(ctx)
 
+    /** True when NYT account auto-sync is signed in, not expired, enabled, and selected for [rawUrl]. */
+    fun isActivelyManagedUrl(ctx: Context, rawUrl: String?): Boolean {
+        val game = matchGameUrl(rawUrl) ?: return false
+        if (!isSignedIn() || !autoSyncEnabled(ctx)) return false
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SESSION_EXPIRED, false)) return false
+        return game.key in selectedGameKeys(ctx)
+    }
+
     fun statusJson(ctx: Context): String {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val signedIn = isSignedIn()
@@ -2648,6 +2657,8 @@ if(!window.__dailiesNytThemeObs){
 
         val guesses = gd.optJSONArray("guesses")
         val rows = ArrayList<String>()
+        var mixedRowCount = 0
+        var pureRowCount = 0
         var allMapped = true
         if (guesses != null && guesses.length() > 0) {
             for (i in 0 until guesses.length()) {
@@ -2655,6 +2666,8 @@ if(!window.__dailiesNytThemeObs){
                 val cards = g?.optJSONArray("cards") ?: guesses.optJSONArray(i)
                 if (cards == null || cards.length() == 0) continue
                 val row = StringBuilder()
+                var firstLvl = -1
+                var isPure = true
                 for (j in 0 until cards.length()) {
                     val tok = cardToken(cards.opt(j))
                     val lvl = cardLevels[tok]
@@ -2662,18 +2675,23 @@ if(!window.__dailiesNytThemeObs){
                         allMapped = false
                         break
                     }
-                    row.append(CONNECTIONS_EMOJIS[lvl.coerceIn(0, CONNECTIONS_EMOJIS.lastIndex)])
+                    val clamped = lvl.coerceIn(0, CONNECTIONS_EMOJIS.lastIndex)
+                    if (j == 0) firstLvl = clamped else if (clamped != firstLvl) isPure = false
+                    row.append(CONNECTIONS_EMOJIS[clamped])
                 }
                 if (!allMapped) break
+                if (cards.length() == 4 && isPure) pureRowCount += 1 else mixedRowCount += 1
                 rows += row.toString()
             }
         }
 
         val mistakes = gd.optInt("mistakes", if (won) 0 else 4)
-        val scoreText = if (allMapped && rows.isNotEmpty()) {
+        val validGrid = allMapped && rows.size >= 4 && ((won && pureRowCount >= 4) || (!won && mixedRowCount >= 4))
+        val mistakeLabel = if (mistakes == 1) "1 mistake" else "$mistakes mistakes"
+        val scoreText = if (validGrid) {
             "Connections\nPuzzle #$puzzleNum\n${rows.joinToString("\n")}"
         } else if (won) {
-            "Connections\nPuzzle #$puzzleNum\n$mistakes mistakes"
+            "Connections\nPuzzle #$puzzleNum\n$mistakeLabel"
         } else {
             "Connections\nPuzzle #$puzzleNum\nX/4"
         }

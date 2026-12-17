@@ -1,0 +1,4 @@
+- Removed Play Tomorrow's Puzzle (+1 Day) date spoofing so games always use your real clock.
+- Upgraded in-game AI: zero-shift keyboard, multi-turn memory, Shadow-DOM/tile reading, catalog rules, 8.5s Flash-Lite failover, Nano escalation, Stop/Copy & compact API key UI.
+- 120Hz motion overhaul: live 2-panel Calendar/Recap/History swipes, zero-reflow dropdowns, scroll-primed tab paging, GPU FLIP menus/rows & modal animations.
+- Silenced startup NYT toast & hardened evening-reset progress.

@@ -395,6 +395,7 @@ class HubActivity : ComponentActivity() {
 
     @Volatile private var updateInProgress = false
     private var startupNytSyncPending = false
+    @Volatile private var startupNytSyncInFlight = false
     private var startupNytSyncCompletedAt = 0L
     private var launchedExternalNytApp = false
 
@@ -414,6 +415,7 @@ class HubActivity : ComponentActivity() {
         val isFreshOpen = savedInstanceState == null
         if (isFreshOpen && NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(appCtx)) {
             startupNytSyncPending = true
+            startupNytSyncInFlight = true
             Thread {
                 val outcome = runCatching { NytGamesSync.syncRecent(appCtx, force = true) }.getOrNull()
                 val json = outcome?.toJson {
@@ -422,6 +424,7 @@ class HubActivity : ComponentActivity() {
                     put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
                 }
                 runOnUiThread {
+                    startupNytSyncInFlight = false
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     startupNytSyncCompletedAt = SystemClock.elapsedRealtime()
                     if (json != null) {
@@ -529,10 +532,17 @@ class HubActivity : ComponentActivity() {
         }
     }
 
+    private fun View.requestHighRefreshRate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createAndAttachWebView() {
         pageReady = false
         webView = WebView(this).apply {
+            requestHighRefreshRate()
             setBackgroundColor(surfaceColor)
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
@@ -750,8 +760,10 @@ class HubActivity : ComponentActivity() {
         else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             prewarmer().onHubResumed()
-            val justSyncedAtStartup = startupNytSyncCompletedAt > 0L &&
-                (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
+            val justSyncedAtStartup = startupNytSyncInFlight || (
+                startupNytSyncCompletedAt > 0L &&
+                    (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
+                )
             if (!justSyncedAtStartup) {
                 runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
             }
@@ -932,7 +944,7 @@ class HubActivity : ComponentActivity() {
                     if (launchedExternalNytApp) {
                         launchedExternalNytApp = false
                         if (NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
-                            triggerNytSyncAsync(force = true)
+                            triggerNytSyncAsync(force = true, source = "resume")
                         } else {
                             runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
                         }
@@ -1180,12 +1192,13 @@ class HubActivity : ComponentActivity() {
             .start()
     }
 
-    private fun triggerNytSyncAsync(force: Boolean) {
+    private fun triggerNytSyncAsync(force: Boolean, source: String? = null) {
         val appCtx = applicationContext
         Thread {
             val outcome = NytGamesSync.syncRecent(appCtx, force = force)
             val json = outcome.toJson {
                 put("force", force)
+                if (!source.isNullOrEmpty()) put("source", source)
                 put("status", JSONObject(NytGamesSync.statusJson(appCtx)))
             }
             runOnUiThread {
@@ -1360,6 +1373,7 @@ class HubActivity : ComponentActivity() {
         }
 
         val wv = runCatching { WebView(wvContext) }.getOrElse { WebView(this) }.apply {
+            requestHighRefreshRate()
             setBackgroundColor(pageBg)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -1708,8 +1722,7 @@ class HubActivity : ComponentActivity() {
             }.getOrNull()
         }
         val loggedFromLineup = lineupEntry?.let { if (it.has("loggedResult")) it.optBoolean("loggedResult", false) else null }
-        val spoofFromLineup = lineupEntry?.optBoolean("spoofTomorrow", false) ?: false
-        if (!playAll && !spoofFromLineup && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
+        if (!playAll && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
             return
         }
         val loggedResult = loggedFromLineup ?: GameStore.isCompletedWithLoggedResult(applicationContext, gameId)
@@ -1719,7 +1732,6 @@ class HubActivity : ComponentActivity() {
             .putExtra(GameActivity.EXTRA_URL, url)
             .putExtra(GameActivity.EXTRA_PLAY_ALL, playAll)
             .putExtra(GameActivity.EXTRA_LOGGED_RESULT, loggedResult)
-            .putExtra(GameActivity.EXTRA_SPOOF_TOMORROW, spoofFromLineup)
         if (!lineup.isNullOrEmpty() && lineup.length < 200_000) i.putExtra(GameActivity.EXTRA_LINEUP, lineup)
         gameLauncher.launch(i)
     }
@@ -2347,16 +2359,9 @@ class HubActivity : ComponentActivity() {
             GamePrefs.savePlayer(applicationContext, hideCookies, pullRefresh)
         }
 
-        /** Settings → Game Enhancements → Play Tomorrow's Puzzle (+1 Day). */
-        @JavascriptInterface
-        fun setSpoofTomorrow(on: Boolean) {
-            GamePrefs.setSpoofTomorrow(applicationContext, on)
-        }
-
-        /** Settings → Game Enhancements (all 6 toggles + Agentic Assistance model profile). */
+        /** Settings → Game Enhancements (all 5 toggles + Agentic Assistance model profile). */
         @JavascriptInterface
         fun setGameEnhancements(
-            spoofTomorrow: Boolean,
             keepAwake: Boolean,
             muteAudio: Boolean,
             smartTimerPause: Boolean,
@@ -2365,7 +2370,6 @@ class HubActivity : ComponentActivity() {
         ) {
             GamePrefs.saveGameEnhancements(
                 applicationContext,
-                spoofTomorrow,
                 keepAwake,
                 muteAudio,
                 smartTimerPause,
