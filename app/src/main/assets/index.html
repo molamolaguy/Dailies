@@ -8999,14 +8999,11 @@
         const b = document.getElementById('updateBanner');
         if (b) { b.classList.remove('hidden'); b.dataset.version = res.latest; }
         // "Check now": offer to download and install it straight away.
+        // For startup and pull-to-refresh checks, the Daily Hub update banner alone is shown (no extra in-app toast).
         if (manual) {
           openConfirmModal(`Update to Dailies ${res.latest}?`,
             'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
             'Download & install', () => startInAppUpdate(), 'primary');
-        } else if (res.fromStartup || fromPull) {
-          showToast(`Dailies ${res.latest} is available`,
-            'Tap to download and install the update from GitHub.',
-            'emerald', () => startInAppUpdate());
         }
       }
       if (fromPull && typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onUpdateDone) {
@@ -12536,6 +12533,7 @@
         ghost.style.top = `${refGrid.offsetTop}px`;
         ghost.style.left = `${refGrid.offsetLeft}px`;
         ghost.style.width = `${refGrid.offsetWidth}px`;
+        ghost.style.height = `${refGrid.offsetHeight}px`;
         ghost.innerHTML = cellsHtml;
         wrap.appendChild(ghost);
         return ghost;
@@ -12573,6 +12571,7 @@
           ghost.style.top = `${grid.offsetTop}px`;
           ghost.style.left = `${grid.offsetLeft}px`;
           ghost.style.width = `${grid.offsetWidth}px`;
+          ghost.style.height = `${grid.offsetHeight}px`;
           ghost.style.transform = '';
           ghost.style.transition = '';
           ghost.style.opacity = '';
