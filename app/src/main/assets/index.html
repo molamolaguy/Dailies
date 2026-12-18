@@ -697,7 +697,9 @@
                 </div>
                 <select id="settingAgenticModel" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
                   <option value="auto">Auto · On-Device (Recommended)</option>
+                  <option value="api:gemini-3.8-flash">Gemini 3.8 Flash (API)</option>
                   <option value="api:gemini-4-hydrogen">Gemini 4 Hydrogen (API)</option>
+                  <option value="api:gemini-3.6-flash">Gemini 3.6 Flash (API)</option>
                   <option value="api:gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (API)</option>
                 </select>
                 <div id="agenticApiKeyBox" class="hidden space-y-2 pt-1 border-t border-slate-800/80">
@@ -1723,8 +1725,13 @@
     function normalizeAgenticModelId(raw) {
       const id = String(raw || '').trim().toLowerCase();
       if (id === 'auto' || id === 'nano' || id === 'gemma') return id;
-      if (id === 'api:gemini-4-hydrogen' || id === 'api:gemini-3.5-flash-lite') return id;
-      if (id.startsWith('api:')) return 'api:gemini-4-hydrogen';
+      if (
+        id === 'api:gemini-3.8-flash' ||
+        id === 'api:gemini-4-hydrogen' ||
+        id === 'api:gemini-3.6-flash' ||
+        id === 'api:gemini-3.5-flash-lite'
+      ) return id;
+      if (id.startsWith('api:')) return 'api:gemini-3.8-flash';
       return 'auto';
     }
     function getDefaultSettings() {
