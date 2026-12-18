@@ -1498,10 +1498,10 @@ html[data-theme="light"] .bulk-bar { box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 
 #m3Scaffold > section { margin-top: 0 !important; }
 
 /* Calendar: ghost cross-slide without clipping the neighbouring cell glow. */
-.cal-swipe { position: relative; overflow: hidden; padding-inline: 4px; margin-inline: -4px; padding-block: 4px; margin-block: -4px; touch-action: pan-y; }
-.cal-ghost { position: absolute; pointer-events: none; z-index: 2; will-change: transform, opacity; }
-#calendarDowRow, #calendarDaysGrid { padding-inline: 2px; }
-#calendarDaysGrid { padding-block: 2px; }
+.cal-swipe { position: relative; overflow: clip; padding-inline: 4px; margin-inline: -4px; padding-block: 4px; margin-block: -4px; touch-action: pan-y; }
+.cal-ghost { position: absolute; pointer-events: none; z-index: 2; box-sizing: border-box; contain: layout style paint; backface-visibility: hidden; will-change: transform, opacity; }
+#calendarDowRow, #calendarDaysGrid, .cal-ghost { padding-inline: 2px; }
+#calendarDaysGrid, .cal-ghost { padding-block: 2px; }
 #btnRequestBrowserPerm[data-state="off"] { box-shadow: 0 4px 14px -3px var(--md-glow); }
 
 /* Open dialogs: safe-area padded so cards never hug status bar or nav bar, and zero overscroll stretch. */
@@ -3543,15 +3543,6 @@ html[data-theme="light"] .add-page-topbar {
   z-index: 2;
   will-change: transform, opacity;
 }
-/* Prevent accidental main-thread button :active border-radius/color repaints while swiping or dragging */
-html.gesture-dragging button,
-html.gesture-dragging [role="button"] {
-  transition: none !important;
-}
-html.gesture-dragging button:active,
-html.gesture-dragging [role="button"]:active {
-  transform: none !important;
-}
 /* Scrollable boxes, modal sheets, and result previews: isolate touch scroll momentum from parent document */
 .modal-sheet-panel,
 .game-actions-panel,
@@ -3576,8 +3567,10 @@ html.gesture-dragging [role="button"]:active {
 .browse-row {
   transition: transform 140ms var(--m3-spring-effects), background-color 120ms ease !important;
 }
-/* Pre-promote the ~9 Settings cards so sibling FLIP glides never pay GPU layer-promotion cost on tap,
-   and keep fold bodies out of contain:strict so opening never invalidates their subtree box model. */
+/* Pre-promote the ~9 Settings cards AND their .fold-body containers, and override line 1623's
+   `.fold:not(.fold-open) > :not(.fold-head) { display: none !important; }` (specificity 0,3,0) with
+   higher specificity (#m3Scaffold > #viewSettings = 2,3,0) so Settings fold bodies stay laid out
+   (height: 0) from launch and open at 120Hz on the very first tap. */
 #viewSettings > .fold {
   position: relative;
   contain: layout style;
@@ -3586,26 +3579,34 @@ html.gesture-dragging [role="button"]:active {
 #viewSettings > .fold.fold-gliding {
   z-index: 2;
 }
-#viewSettings > .fold:not(.fold-open) > .fold-body {
+#m3Scaffold > #viewSettings > .fold > .fold-body {
   display: block !important;
-  height: 0;
-  overflow: hidden;
+  contain: layout style;
+  will-change: transform, opacity;
+}
+#m3Scaffold > #viewSettings > .fold:not(.fold-open) > .fold-body {
+  display: block !important;
+  height: 0 !important;
+  overflow: hidden !important;
   visibility: hidden;
   pointer-events: none;
   margin-top: 0 !important;
   padding-top: 0 !important;
   padding-bottom: 0 !important;
-  contain: layout style;
 }
-#viewSettings > .fold.fold-open > .fold-body {
+#m3Scaffold > #viewSettings > .fold.fold-open > .fold-body {
   height: auto;
   overflow: visible;
   visibility: visible;
   pointer-events: auto;
-  contain: layout style;
+}
+/* Pause the continuous background-position repaint on the Gemini sparkle icon while its Settings card is closed. */
+#viewSettings > .fold:not(.fold-open) .gemini-wave-ico {
+  animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   #viewSettings > .fold,
+  #m3Scaffold > #viewSettings > .fold > .fold-body,
   [role="dialog"].fixed:not(.hidden):not(.add-game-page) > .modal-panel,
   .cal-ghost,
   .hist-ghost { will-change: auto; }

@@ -914,7 +914,7 @@
   // "38,412/50,000" (TimeGuessr, FoodGuessr), "265/500 km*" (Farflung), "5000 out of 5000" (Decade), or "12/15 points" (Thrice).
   const POINTS_OF_GLOBAL_RE = /(?<![0-9.,\/#])([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})[ \t\u00A0]*(?:\/|out[ \t\u00A0]+of)[ \t\u00A0]*(?:([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7})(?![0-9\/])(?:[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))?|([0-9]{1,2})(?![0-9\/])[ \t\u00A0]*(pts|points?|xp|km|m|meters?|metres?)(?![A-Za-z0-9_]))/gi;
   const SKIP_POINTS_OF_BEFORE_RE = /\b(uniqueness|rank|placement|position)[ \t\u00A0]*[:=#]?[ \t\u00A0]*$/i;
-  const DISTANCE_CONTEXT_RE = /depth|deep|dive|metre|meter|distance|krillion/i;
+  const DISTANCE_CONTEXT_RE = /depth|deep|dive|metre|meter|distance|krillion|noillirk|crowdict|climb|altitude|height|ascent|elevation|🎈/i;
   const GOLF_CONTEXT_RE = /\u26F3|golf|strokes?|(?<![A-Za-z])par(?![A-Za-z])/i;
   const MULTI_BOARD_GUESS_RE = /\b(?:quordle|octordle|sedecordle|duotrigordle|nordle)\b/i;
   const GOLF_REL_PAR_RE = /(?<![A-Za-z0-9_])(?:([0-9]{1,3})[ \t\u00A0]+(under|over)[ \t\u00A0]+(?:par|perfect)|\+([0-9]{1,3})[ \t\u00A0]+over[ \t\u00A0]+(?:par|perfect)|even[ \t\u00A0]+par)(?![A-Za-z0-9_])/i;
@@ -1208,6 +1208,23 @@
     if (m) {
       const val = Number(m[1]);
       return { kind: 'count', n: val, unit: 'rarity', group: 'c:rarity', rank: val, label: `${val} rarity` };
+    }
+    if (/\b(?:noillirk|krillion|crowdict)\b/i.test(t)) {
+      const nkLines = t.split(/\r?\n/);
+      for (let i = 1; i < nkLines.length; i++) {
+        const b = BARE_NUMBER_LINE_RE.exec(nkLines[i]);
+        if (b) {
+          const value = num(b[1]);
+          return { kind: 'points', value, unit: '', group: 'p:', rank: -value, label: pointsLabel(value, '') };
+        }
+      }
+      const dm = POINTS_RE.exec(cleaned);
+      if (dm) {
+        const uRaw = dm[3].toLowerCase();
+        const unit = /^(pts|points?)$/.test(uRaw) ? 'pts' : (/^(m|meters?|metres?)$/.test(uRaw) ? 'm' : uRaw);
+        const value = signed(dm[1], dm[2]);
+        return { kind: 'points', value, unit, group: `p:${unit}`, rank: -value, label: pointsLabel(value, unit) };
+      }
     }
     if (timeMatch) return timeMatch.score;
     m = TOP_PERCENT_RE.exec(cleaned);
