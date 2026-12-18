@@ -1,5 +1,5 @@
-- Eliminated cold-start Settings menu unfold stutters (fixed .fold-body specificity, GPU layer promotion, launch-cover pre-rasterization).
-- Eliminated cold-start tab swipe stutters (post-init warmup, zero root/inert style recalcs, zero primed-swipe JNI, deferred startup tasks).
-- Removed extra in-app/startup update notifications when the update banner is shown.
+- Fixed cold-start Settings unfold and tab swipe stutters (GPU layer warmup, zero root/inert style recalcs, deferred startup tasks).
+- Added free-tier Gemini 3.8 Flash and 3.6 Flash with smart multi-step fallback (Hydrogen -> 3.8 Flash -> 3.6 Flash -> Flash-Lite) and reasoning enabled.
+- Removed extra in-app update notifications when the update banner is shown.
 - Fixed Calendar slight expansion during month swipes.
-- Fixed Noillirk recording as a number score instead of a time.
+- Fixed Noillirk recording as a numeric score instead of a time.
