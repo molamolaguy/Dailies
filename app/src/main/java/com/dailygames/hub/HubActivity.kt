@@ -756,18 +756,18 @@ class HubActivity : ComponentActivity() {
         launchCover = null
         (cover.parent as? ViewGroup)?.removeView(cover)
         val appCtx = applicationContext
-        // Defer background warmup slightly so the user's very first tab swipe or scroll
-        // after launch gets uncontended CPU/GPU headroom.
+        // Defer background warmup until well after the user's initial swipes or Settings taps
+        // after launch so the first few seconds get completely uncontended CPU/GPU headroom.
         scaffoldRoot.postDelayed({
             if (GamePrefs.blockAds(appCtx)) AdBlocker.warmUp(appCtx)
             else Thread { PublicSuffix.ensureLoaded(appCtx) }.start()
-        }, 600L)
+        }, 2_200L)
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
             scaffoldRoot.postDelayed({
                 if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                     prewarmer().onHubResumed()
                 }
-            }, 800L)
+            }, 3_000L)
             val justSyncedAtStartup = startupNytSyncInFlight || (
                 startupNytSyncCompletedAt > 0L &&
                     (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
@@ -2791,8 +2791,8 @@ class HubActivity : ComponentActivity() {
         private const val RENDER_TIMEOUT_MS = 8_000L
         /** Longest the launch screen waits for the hub to draw before showing it anyway. */
         private const val STARTUP_NYT_SYNC_CAP_MS = 1_200L
-        private const val MAX_LAUNCH_HOLD_MS = 1_800L
-        private const val MAX_WARMUP_MS = 900L
+        private const val MAX_LAUNCH_HOLD_MS = 2_200L
+        private const val MAX_WARMUP_MS = 1_400L
         private const val HUB_RENDERER_CRASH_WINDOW_MS = 60_000L
         private const val MAX_IMPORT_BYTES = 50 * 1024 * 1024
         /** Characters per slice when handing an imported backup to the page. */

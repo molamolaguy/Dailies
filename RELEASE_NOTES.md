@@ -1,3 +1,17 @@
+# Dailies 1.16.8
+
+Eliminates the remaining cold-start stutters when swiping between app tabs or opening Settings sections for the first time after opening the app. It installs over 1.16.7 and keeps all your games, scores, API key, and settings. If you're on 1.16.7, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Fixed cold-start Settings menu unfolding stutter.** Fixed a CSS `!important` specificity override (`.fold:not(.fold-open) > :not(.fold-head)`) that had kept Settings `.fold-body` containers at `display: none` until their first tap, pre-promoted `#viewSettings > .fold > .fold-body` to GPU compositor layers, rehearsed unfolding every Settings section for one frame under the launch cover so text shaping and GPU textures are pre-rasterized before you ever tap them, and paused the hidden Gemini sparkle gradient animation while Game Enhancements is closed.
+- **Zero-stutter first tab swipes after app launch.** Moved `AndroidBridge.onHubReady()` to the end of `DOMContentLoaded` so launch-cover warmup runs *after* `initFolds()` and `themeSelect()` finish building the final Settings & Scores DOM; removed the `html.gesture-dragging` root class toggle and `el.inert` tab restyling that triggered full-document / 400-node style recalculations on swipe start and settle; removed the synchronous JNI call from `Pager.attach()`'s primed fast path; skipped hidden App Icon modal SVG rebuilds during Settings prep; and deferred post-launch timezone, catalog, reset-suggestion, ad-blocker, and game-prewarmer background tasks out past the initial interaction window.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.7
 
 Eliminates remaining scroll, tab-swipe, Settings-fold, Calendar, and Score History stutters across the app so every gesture runs at a locked 120Hz from the very first frame after launch. It installs over 1.16.6 and keeps all your games, scores, API key, and settings. If you're on 1.16.6, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
