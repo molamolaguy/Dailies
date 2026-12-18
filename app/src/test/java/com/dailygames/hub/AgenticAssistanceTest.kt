@@ -79,12 +79,41 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun normalizeProfileId_migratesRemovedPaidModelsToFreeTierHydrogen() {
-        assertEquals("api:gemini-4-hydrogen", GeminiNanoHelper.normalizeProfileId("api:gemini-4-neon"))
-        assertEquals("api:gemini-4-hydrogen", GeminiNanoHelper.normalizeProfileId("api:gemini-4-carbon"))
+    fun normalizeProfileId_migratesRemovedPaidModelsToFreeTier38Flash() {
+        assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-4-neon"))
+        assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-4-carbon"))
+        assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.8-flash"))
         assertEquals("api:gemini-4-hydrogen", GeminiNanoHelper.normalizeProfileId("api:gemini-4-hydrogen"))
+        assertEquals("api:gemini-3.6-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.6-flash"))
         assertEquals("api:gemini-3.5-flash-lite", GeminiNanoHelper.normalizeProfileId("api:gemini-3.5-flash-lite"))
         assertEquals(GeminiNanoHelper.PROFILE_AUTO, GeminiNanoHelper.normalizeProfileId("unknown_profile"))
+    }
+
+    @Test
+    fun fallbackChainFor_cascadesThroughSmartFreeTierModels() {
+        val hydrogen = GeminiApiClient.specForProfile("api:gemini-4-hydrogen")!!
+        assertEquals(
+            listOf("api:gemini-4-hydrogen", "api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(hydrogen).map { it.profileId }
+        )
+
+        val flash38 = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
+        assertEquals(
+            listOf("api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(flash38).map { it.profileId }
+        )
+
+        val flash36 = GeminiApiClient.specForProfile("api:gemini-3.6-flash")!!
+        assertEquals(
+            listOf("api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(flash36).map { it.profileId }
+        )
+
+        val lite = GeminiApiClient.specForProfile("api:gemini-3.5-flash-lite")!!
+        assertEquals(
+            listOf("api:gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(lite).map { it.profileId }
+        )
     }
 
     @Test

@@ -3175,7 +3175,16 @@ class GameActivity : ComponentActivity() {
                             gameName = targetGameName,
                             userRequest = userPrompt,
                             gameMeta = gameMeta,
-                            history = priorTurns
+                            history = priorTurns,
+                            onFallback = { nextSpec ->
+                                runOnUiThread {
+                                    if (seq != geminiRequestSeq) return@runOnUiThread
+                                    geminiModelLabel = nextSpec.shortName
+                                    geminiTitleView?.text = nextSpec.shortName
+                                    geminiInputView?.hint = "Ask ${nextSpec.shortName}..."
+                                    updateLiveReply("Switching to ${nextSpec.shortName}...")
+                                }
+                            }
                         ).collect { chunk ->
                             if (seq != geminiRequestSeq) return@collect
                             fbSb.append(chunk)
