@@ -306,7 +306,7 @@
     </section>
 
     <!-- View 2: MY RESULTS (MONTHLY CALENDAR + DAILY COMPLETION & SCORE HISTORY) -->
-    <section id="viewStats" class="tab-page hidden space-y-3" aria-hidden="true" inert>
+    <section id="viewStats" class="tab-page hidden space-y-3" aria-hidden="true">
       <!-- Monthly Game Completion & Missed Calendar -->
       <div class="glass-card rounded-2xl p-3.5 border border-slate-800 space-y-3">
         <div class="space-y-2 border-b border-slate-800 pb-3">
@@ -407,7 +407,7 @@
     </section>
 
     <!-- View 3: SETTINGS & REFRESH ALERTS TAB -->
-    <section id="viewSettings" class="tab-page hidden space-y-2.5" aria-hidden="true" inert>
+    <section id="viewSettings" class="tab-page hidden space-y-2.5" aria-hidden="true">
       <!-- 1. Display Settings -->
       <!-- 1.9.2: each section is a box that opens in place, one at a time. -->
       <div data-fold="display" class="glass-card rounded-2xl p-3.5 border border-slate-800">
@@ -1644,7 +1644,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.7';
+    const APP_VERSION = '1.16.8';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -4792,10 +4792,7 @@
       if (until > motionActiveUntil) motionActiveUntil = until;
     }
     function setGestureDragging(active) {
-      const on = Boolean(active);
-      if (gestureDragActive === on) return;
-      gestureDragActive = on;
-      document.documentElement.classList.toggle('gesture-dragging', on);
+      gestureDragActive = Boolean(active);
     }
     function recentVelocity(samples, nowMs) {
       if (!samples || samples.length < 2) return 0;
@@ -4883,14 +4880,33 @@
       const path = [0.2, 0.45, 0.7, 0.9, 1, 0.6, 0.25, 0];
       let ti = 0;
       let fi = -1;
+      let foldWarmHold = false;
+      const warmSettingsFoldBodies = (open) => {
+        document.querySelectorAll('#viewSettings > .fold').forEach((card) => {
+          if (card.classList.contains('hidden')) return;
+          if (open) {
+            const name = card.dataset.fold;
+            if (name && foldDirty.has(name)) { const f = foldDirty.get(name); foldDirty.delete(name); f(); }
+            card.classList.add('fold-open');
+          } else if (card.dataset.fold !== settingsSection) {
+            card.classList.remove('fold-open');
+          }
+        });
+      };
       const step = () => {
         try {
           if (fi < 0) {
             if (ti >= tabs.length) {
+              warmSettingsFoldBodies(false);
               Pager.stopDrag();
               NavIndicator.place(activeTab);
-              // Keep all warmed off-screen pages parked and marked drawn so the very first swipe after launch
-              // hits Pager.prime() at 120Hz with zero layout or paint work.
+              // Clear initial `inert` on all tabs under the cover (pointer-events: none + hidden/parked already
+              // prevent stray taps) so the first swipe landing never triggers a full-subtree inert style recalc,
+              // and keep all warmed off-screen pages parked and marked drawn for 120Hz Pager.prime() on frame 1.
+              TAB_ORDER.forEach((tab) => {
+                const el = document.getElementById(TAB_VIEW_IDS[tab]);
+                if (el && el.inert) el.inert = false;
+              });
               tabs.forEach((tab) => {
                 const el = document.getElementById(TAB_VIEW_IDS[tab]);
                 if (el) {
@@ -4903,14 +4919,31 @@
               return;
             }
             const tab = tabs[ti];
+            const el = document.getElementById(TAB_VIEW_IDS[tab]);
+            if (el && el.inert) el.inert = false;
             if (!Pager.attach(tab, TAB_ORDER.indexOf(tab) > at ? 1 : -1)) { ti += 1; requestAnimationFrame(step); return; }
             fi = 0;
           }
           const n = Pager.neighbour;
-          Pager.follow(-n.dir * w * path[fi]);
+          const pos = path[fi];
+          if (n && n.tab === 'settings' && pos === 1 && !foldWarmHold) {
+            // While Settings is full-screen under the launch cover, unfold every Settings section for one frame
+            // so Chromium shapes all text, checkboxes, badges, and uploads every .fold-body GPU texture ahead of time,
+            // then fold them back cleanly on the next frame before returning to the hub.
+            foldWarmHold = true;
+            warmSettingsFoldBodies(true);
+            Pager.follow(-n.dir * w * pos);
+            requestAnimationFrame(step);
+            return;
+          }
+          if (foldWarmHold) {
+            foldWarmHold = false;
+            warmSettingsFoldBodies(false);
+          }
+          Pager.follow(-n.dir * w * pos);
           fi += 1;
           if (fi >= path.length) { Pager.stopDrag(0); Pager.detach(); fi = -1; ti += 1; }
-        } catch (e) { try { Pager.stopDrag(0); Pager.detach(); NavIndicator.place(activeTab); } catch (e2) {} done(); return; }
+        } catch (e) { try { warmSettingsFoldBodies(false); Pager.stopDrag(0); Pager.detach(); NavIndicator.place(activeTab); } catch (e2) {} done(); return; }
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
@@ -4955,8 +4988,8 @@
       prerenderQueued = true;
       setTimeout(() => whenIdle(() => {
         prerenderQueued = false;
-        // Not during a swipe between tabs (the neighbouring page is already drawn then).
-        if (Pager.neighbour) return;
+        // Never contend with the launch cover warmup or an active swipe between tabs.
+        if (Pager.neighbour || Pager.primed || Pager.drag || tabAnimating) return;
         // Switching to Streaks & Log shows the current month anyway, which is what this draws.
         const redraw = (tab) => { const el = document.getElementById(TAB_VIEW_IDS[tab]); if (el) el.dataset.redraw = '1'; };
         if (activeTab !== 'stats' && statsRenderKey() !== statsRenderedKey) { prepareTab('stats'); redraw('stats'); }
@@ -8085,7 +8118,8 @@
       setChk('settingGeminiHelper', Boolean(s.geminiHelper));
       setVal('settingAgenticModel', normalizeAgenticModelId(s.agenticModel));
       syncAgenticSubmenuVisibility();
-      renderIconChoices();
+      if (isModalOpen('modalAppIcon')) renderIconChoices();
+      else renderDisplaySummaries();
       renderGoldAccentsSetting();
       renderArchivedList();
       setVal('settingStreakReminder', String(Number(s.streakReminderMinutes) || 0));
@@ -8965,14 +8999,11 @@
         const b = document.getElementById('updateBanner');
         if (b) { b.classList.remove('hidden'); b.dataset.version = res.latest; }
         // "Check now": offer to download and install it straight away.
+        // For startup and pull-to-refresh checks, the Daily Hub update banner alone is shown (no extra in-app toast).
         if (manual) {
           openConfirmModal(`Update to Dailies ${res.latest}?`,
             'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
             'Download & install', () => startInAppUpdate(), 'primary');
-        } else if (res.fromStartup || fromPull) {
-          showToast(`Dailies ${res.latest} is available`,
-            'Tap to download and install the update from GitHub.',
-            'emerald', () => startInAppUpdate());
         }
       }
       if (fromPull && typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onUpdateDone) {
@@ -9193,7 +9224,7 @@
         // Set up when the finger touched down (prime): nothing to do here but say which way.
         if (this.primed) {
           const pn = dir > 0 ? this.primed.next : this.primed.prev;
-          if (pn && pn.tab === tab) { this.neighbour = pn; prepareTab(tab); return pn; }
+          if (pn && pn.tab === tab) { this.neighbour = pn; return pn; }
           this.unprime();
         }
         this.detach();
@@ -9949,17 +9980,16 @@
             if (Pager.drawing && Pager.drawing.el === views[k]) Pager.drawing = null;
             views[k].classList.remove('parked'); views[k].__parkToken = (views[k].__parkToken || 0) + 1; views[k].__parked = null;
           }
-          // Pages off screen are only clipped (they stay laid out for smooth swipes): keep them out of
-          // reach of taps, the keyboard and screen readers. The page just left is clipped out of reach of
-          // taps at once and made inert a moment later (1.8.6): that restyles the whole page, and doing it
-          // for both pages as the slide landed was most of the work in that frame.
+          // Pages off screen stay laid out for instant swipes, clipped out of sight with pointer-events:none
+          // and aria-hidden="true" (toggling `inert` restyled the entire 400+ node subtree on swipe settle).
           const el = views[k];
-          if (!off) { el.__inertToken = (el.__inertToken || 0) + 1; if (el.inert) el.inert = false; el.setAttribute('aria-hidden', 'false'); }
-          else if (!el.inert) {
-            const token = (el.__inertToken = (el.__inertToken || 0) + 1);
+          if (!off) {
+            if (el.inert) el.inert = false;
+            el.setAttribute('aria-hidden', 'false');
+          } else {
             if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
-            setTimeout(() => whenIdle(() => { if (el.__inertToken === token && el.classList.contains('hidden')) { el.inert = true; el.setAttribute('aria-hidden', 'true'); } }, 1500), 350);
-          } else el.setAttribute('aria-hidden', 'true');
+            el.setAttribute('aria-hidden', 'true');
+          }
         }
       });
 
@@ -11431,24 +11461,16 @@
       if (pruneTrash()) saveState({ sync: false });
       maybeShowWhatsNew();
       // What the weekly check of the game pages found, once the hub has settled (1.8.5).
-      setTimeout(() => whenIdle(() => maybeShowRecheck(false), 3000), 3500);
-      setTimeout(() => whenIdle(loadCatalogLinkUpdates, 3000), 1500);
+      setTimeout(() => whenIdle(() => maybeShowRecheck(false), 3000), 6000);
+      setTimeout(() => whenIdle(loadCatalogLinkUpdates, 3000), 4200);
       // Draw Streaks & Log and Settings ahead while idle, so the first swipe to them doesn't (1.8.4).
       queueTabPrerender();
-      setTimeout(() => whenIdle(checkAllResetSuggestions, 3000), 2500);
+      setTimeout(() => whenIdle(checkAllResetSuggestions, 3000), 5000);
 
       // Enable button micro-animations only after first paint so initial load has zero transition lag
       requestAnimationFrame(() => {
         document.documentElement.classList.add('app-ready');
       });
-
-      // Tell the native shell the hub is interactive now. Waiting for onPageFinished meant waiting for
-      // every favicon download, which held back inset/theme updates and queued intents for seconds.
-      try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.onHubReady === 'function') {
-          window.AndroidBridge.onHubReady();
-        }
-      } catch (e) {}
 
       // Keep Android's predictive-back state in sync with modal visibility.
       // Every dialog (MODAL_IDS) and the "Finished?" sheet: a dialog missing here would leave the page
@@ -11747,8 +11769,9 @@
 
       const zoneSelect = document.getElementById('inputResetZone');
       const timeInput = document.getElementById('inputResetTime');
-      // Building the list of every time zone is slow (1.8.0): it's done when the Add/Edit form needs it, or once idle.
-      whenIdle(() => populateZoneSelect(zoneSelect), 4000);
+      // Building the list of ~400 time zones + JNI lookup is deferred past initial swipes
+      // (setZoneSelectValue populates it on demand if Add/Edit Game is opened sooner).
+      setTimeout(() => whenIdle(() => populateZoneSelect(zoneSelect), 4000), 5500);
       const updateZoneHint = () => {
         const hint = document.getElementById('inputResetZoneHint');
         if (!hint || !zoneSelect || !timeInput) return;
@@ -12510,6 +12533,7 @@
         ghost.style.top = `${refGrid.offsetTop}px`;
         ghost.style.left = `${refGrid.offsetLeft}px`;
         ghost.style.width = `${refGrid.offsetWidth}px`;
+        ghost.style.height = `${refGrid.offsetHeight}px`;
         ghost.innerHTML = cellsHtml;
         wrap.appendChild(ghost);
         return ghost;
@@ -12547,6 +12571,7 @@
           ghost.style.top = `${grid.offsetTop}px`;
           ghost.style.left = `${grid.offsetLeft}px`;
           ghost.style.width = `${grid.offsetWidth}px`;
+          ghost.style.height = `${grid.offsetHeight}px`;
           ghost.style.transform = '';
           ghost.style.transition = '';
           ghost.style.opacity = '';
@@ -13875,6 +13900,14 @@
           switchNavigation(target);
         });
       });
+
+      // Tell the native shell the hub is interactive ONLY AFTER initFolds(), themeSelect(), and all
+      // listeners are set up, so warmUnderCover() warms the finalized Settings & Scores DOM.
+      try {
+        if (window.AndroidBridge && typeof window.AndroidBridge.onHubReady === 'function') {
+          window.AndroidBridge.onHubReady();
+        }
+      } catch (e) {}
     });
   </script>
 </body>
