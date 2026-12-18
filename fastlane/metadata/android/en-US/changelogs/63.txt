@@ -1,0 +1,2 @@
+- Fixed cold-start Settings menu unfold stutters: fixed CSS specificity keeping fold bodies display:none until first tap, pre-promoted fold bodies to GPU layers, and pre-rasterized all Settings sections under the launch cover.
+- Fixed cold-start tab swipe stutters: ran launch warmup after fold/dropdown setup, removed root gesture-dragging & tab inert full-tree style recalcs, removed primed-swipe JNI calls, and deferred background startup tasks past initial swipes.
