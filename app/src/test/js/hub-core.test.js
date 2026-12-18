@@ -289,6 +289,13 @@ test('1.3.0: times, points and counts are scored like with like', () => {
   assert.equal(v('Dove 4,250m').label, '4,250m');
   const kr = v('Krillion #117 🦐\n60\n\n⬛⬛🫧🫧🫧🐟⬛');
   assert.deepEqual([kr.kind, kr.value, kr.label], ['points', 60, '60']); // not the puzzle number
+  // Noillirk: sub-1000m altitudes ("520m") and bare scores must record as numeric scores, never as minutes/time.
+  const n1 = v('Noillirk 🎈 Daily #47 · 520m\n🟨🟥🟥🟧🟩🟦⬜');
+  assert.deepEqual([n1.kind, n1.value, n1.label], ['points', 520, '520m']);
+  const n2 = v('Noillirk #47\n440\nTime: 1:12');
+  assert.deepEqual([n2.kind, n2.value, n2.label], ['points', 440, '440']);
+  const n3 = v('Noillirk 🎈 Classic · 9,394m\n🟨🟨🟥🟥🟧🟩🟦');
+  assert.deepEqual([n3.kind, n3.value, n3.label], ['points', 9394, '9,394m']);
   assert.deepEqual([v('Strands #200\n🔵🟡').kind, v('Strands #200\n🔵🟡').n, v('Strands #200\n🔵🟡').label], ['count', 0, '0 hints']);
 
   // Points: higher is better; times: lower is better.

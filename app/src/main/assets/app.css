@@ -1498,10 +1498,10 @@ html[data-theme="light"] .bulk-bar { box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 
 #m3Scaffold > section { margin-top: 0 !important; }
 
 /* Calendar: ghost cross-slide without clipping the neighbouring cell glow. */
-.cal-swipe { position: relative; overflow: hidden; padding-inline: 4px; margin-inline: -4px; padding-block: 4px; margin-block: -4px; touch-action: pan-y; }
-.cal-ghost { position: absolute; pointer-events: none; z-index: 2; will-change: transform, opacity; }
-#calendarDowRow, #calendarDaysGrid { padding-inline: 2px; }
-#calendarDaysGrid { padding-block: 2px; }
+.cal-swipe { position: relative; overflow: clip; padding-inline: 4px; margin-inline: -4px; padding-block: 4px; margin-block: -4px; touch-action: pan-y; }
+.cal-ghost { position: absolute; pointer-events: none; z-index: 2; box-sizing: border-box; contain: layout style paint; backface-visibility: hidden; will-change: transform, opacity; }
+#calendarDowRow, #calendarDaysGrid, .cal-ghost { padding-inline: 2px; }
+#calendarDaysGrid, .cal-ghost { padding-block: 2px; }
 #btnRequestBrowserPerm[data-state="off"] { box-shadow: 0 4px 14px -3px var(--md-glow); }
 
 /* Open dialogs: safe-area padded so cards never hug status bar or nav bar, and zero overscroll stretch. */
