@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Lightweight, zero-dependency Gemini Developer API client (BYOK via Google AI Studio).
  * Streams multimodal responses (live WebView screenshot + visible DOM text) over SSE so the
- * floating Neural Expressive popup works with cloud models like Gemini 4 Hydrogen, Neon, Carbon,
- * and 3.5 Flash-Lite without adding any third-party SDK bloat.
+ * floating Neural Expressive popup works with free-tier cloud models (Gemini 3.8 Flash,
+ * Gemini 4 Hydrogen, Gemini 3.6 Flash, and 3.5 Flash-Lite) without third-party SDK bloat.
  */
 object GeminiApiClient {
 
@@ -43,18 +43,32 @@ object GeminiApiClient {
 
     val MODELS: List<ApiModelSpec> = listOf(
         ApiModelSpec(
+            profileId = "api:gemini-3.8-flash",
+            modelId = "gemini-3.8-flash",
+            label = "Gemini 3.8 Flash (API)",
+            shortName = "3.8 Flash",
+            subtitle = "Smartest Flash multimodal model (free tier)"
+        ),
+        ApiModelSpec(
             profileId = "api:gemini-4-hydrogen",
             modelId = "gemini-4-hydrogen",
             label = "Gemini 4 Hydrogen (API)",
             shortName = "Hydrogen",
-            subtitle = "Fast Gemini 4 multimodal model (free tier)"
+            subtitle = "Gemini 4 multimodal model (free tier)"
+        ),
+        ApiModelSpec(
+            profileId = "api:gemini-3.6-flash",
+            modelId = "gemini-3.6-flash",
+            label = "Gemini 3.6 Flash (API)",
+            shortName = "3.6 Flash",
+            subtitle = "Fast, reliable Flash model (free tier)"
         ),
         ApiModelSpec(
             profileId = "api:gemini-3.5-flash-lite",
             modelId = "gemini-3.5-flash-lite",
             label = "Gemini 3.5 Flash-Lite (API)",
             shortName = "Flash-Lite",
-            subtitle = "Ultra-fast, lightweight API model (free tier)"
+            subtitle = "High-quota lightweight safety net (free tier)"
         )
     )
 
@@ -104,9 +118,15 @@ object GeminiApiClient {
         }
     }
 
-    const val FALLBACK_PROFILE_ID = "api:gemini-3.5-flash-lite"
+    const val FALLBACK_PROFILE_ID = "api:gemini-3.8-flash"
     private const val FIRST_TOKEN_FALLBACK_TIMEOUT_MS = 8_500
     private const val STREAM_READ_TIMEOUT_MS = 45_000
+
+    private val FALLBACK_ORDER = listOf(
+        "api:gemini-3.8-flash",
+        "api:gemini-3.6-flash",
+        "api:gemini-3.5-flash-lite"
+    )
 
     private val MULTI_STEP_GAME_RE = Regex(
         "\\b(connections|cryptic|crossword|strands|sudoku|pips|queens|tango|waffle|quordle|octordle|sedecordle|duotrigordle|nerdle|pokedoku|nintendoku|doku|immaculate|letter[- ]?boxed|spelling[- ]?bee|murmurdle|clueless|bracket\\s*city)\\b",
@@ -118,8 +138,8 @@ object GeminiApiClient {
     )
 
     /**
-     * Uses MEDIUM thinking on Gemini 4 Hydrogen for multi-constraint deduction grids/cryptics
-     * (when the user isn't just asking for a quick nudge), and LOW thinking (~1s) everywhere else.
+     * Uses MEDIUM thinking for multi-constraint deduction grids/cryptics (when the user isn't
+     * just asking for a quick nudge), and LOW thinking (~1s) everywhere else.
      */
     fun chooseThinkingLevel(gameName: String, gameMeta: String, userRequest: String): String {
         if (GeminiNanoHelper.wantsHintOnly(userRequest)) return "LOW"
@@ -130,8 +150,29 @@ object GeminiApiClient {
         return "LOW"
     }
 
+    /**
+     * Ordered failover chain starting with [spec]:
+     * - Hydrogen  -> 3.8 Flash -> 3.6 Flash -> Flash-Lite
+     * - 3.8 Flash -> 3.6 Flash -> Flash-Lite
+     * - 3.6 Flash -> Flash-Lite
+     * - Flash-Lite -> (end of chain)
+     */
+    fun fallbackChainFor(spec: ApiModelSpec): List<ApiModelSpec> {
+        val out = mutableListOf(spec)
+        val startIdx = FALLBACK_ORDER.indexOf(spec.profileId)
+        val tailIds = if (startIdx >= 0) {
+            FALLBACK_ORDER.drop(startIdx + 1)
+        } else {
+            FALLBACK_ORDER
+        }
+        for (id in tailIds) {
+            specForProfile(id)?.let { out.add(it) }
+        }
+        return out
+    }
+
     fun fallbackSpecFor(spec: ApiModelSpec): ApiModelSpec? =
-        if (spec.profileId == FALLBACK_PROFILE_ID) null else specForProfile(FALLBACK_PROFILE_ID)
+        fallbackChainFor(spec).getOrNull(1)
 
     private class RetriableApiException(val httpCode: Int, message: String) : IllegalStateException(message)
     private class NonRetriableApiException(message: String) : IllegalStateException(message)
@@ -139,7 +180,8 @@ object GeminiApiClient {
     /**
      * Streams a multimodal response from the Gemini Developer API over SSE.
      * Supports multi-turn [history], native `systemInstruction`, catalog [gameMeta], adaptive
-     * Gemini 4 thinking depth, and an 8.5s time-to-first-token failover watchdog to `Flash-Lite`.
+     * thinking depth across Gemini 3.5+/4 models, and an 8.5s time-to-first-token multi-hop
+     * failover chain (`Hydrogen` → `3.8 Flash` → `3.6 Flash` → `Flash-Lite`).
      */
     fun streamHint(
         apiKey: String,
@@ -157,7 +199,6 @@ object GeminiApiClient {
             throw IllegalStateException("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
         }
         val primarySpec = specForProfile(profileId) ?: MODELS.first()
-        val fallbackSpec = fallbackSpecFor(primarySpec)
         val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val jpegBase64 = validBitmap?.let { encodeJpegBase64(it) }
 
@@ -204,7 +245,7 @@ object GeminiApiClient {
             put("parts", currentUserParts)
         })
 
-        val specsToTry = if (fallbackSpec != null) listOf(primarySpec, fallbackSpec) else listOf(primarySpec)
+        val specsToTry = fallbackChainFor(primarySpec)
         var lastError: Throwable? = null
 
         for ((idx, spec) in specsToTry.withIndex()) {
@@ -255,16 +296,11 @@ object GeminiApiClient {
         firstTokenTimeoutMs: Int,
         onChunk: suspend (String) -> Unit
     ) = coroutineScope {
-        val isGemini4 = spec.modelId.startsWith("gemini-4-")
         val genConfig = JSONObject().apply {
             put("maxOutputTokens", 4096)
-            if (isGemini4) {
-                put("thinkingConfig", JSONObject().apply {
-                    put("thinkingLevel", thinkingLevel)
-                })
-            } else {
-                put("temperature", 0.35)
-            }
+            put("thinkingConfig", JSONObject().apply {
+                put("thinkingLevel", thinkingLevel)
+            })
         }
         val body = JSONObject().apply {
             put("systemInstruction", JSONObject().apply {
@@ -313,7 +349,7 @@ object GeminiApiClient {
                     conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 }.getOrDefault("")
                 val msg = parseHttpError(code, errBody, spec.label)
-                if (code == 429 || code in 500..599) {
+                if (code == 404 || code == 429 || code in 500..599) {
                     throw RetriableApiException(code, msg)
                 }
                 throw NonRetriableApiException(msg)
@@ -430,7 +466,7 @@ object GeminiApiClient {
                 apiMsg.ifEmpty { "Gemini API rejected that request (400)." }
             }
             401, 403 -> "Invalid or unauthorized Gemini API key. Verify it in Google AI Studio."
-            404 -> "$modelLabel isn't enabled for this API key (try Gemini 4 Hydrogen or 3.5 Flash-Lite)."
+            404 -> "$modelLabel isn't enabled for this API key (try Gemini 3.8 Flash, 3.6 Flash, or 3.5 Flash-Lite)."
             429 -> "Gemini API rate limit or quota reached — try again in a moment."
             else -> apiMsg.ifEmpty { "Gemini API error ($code). Try again." }
         }
