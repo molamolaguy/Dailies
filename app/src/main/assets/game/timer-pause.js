@@ -9,8 +9,13 @@
   window.__dailiesTimerPause = true;
 
   var IDLE_DELAY_MS = 500;
-  var INITIAL_GRACE_MS = 750;
+  var INITIAL_GRACE_MS = 2800;
+  var POST_LOAD_GRACE_MS = 600;
+  var MAX_INITIAL_GRACE_MS = 6000;
   var MIN_PAUSABLE_INTERVAL_MS = 100;
+  var MIN_ONE_SEC_TIMEOUT_MS = 900;
+  var MAX_ONE_SEC_TIMEOUT_MS = 1100;
+  var POINTER_SAFETY_THROTTLE_MS = 180;
 
   var realSetTimeout = window.setTimeout.bind(window);
   var realClearTimeout = window.clearTimeout.bind(window);
@@ -26,18 +31,58 @@
     ? RealDate.now.bind(RealDate)
     : function () { return new RealDate().getTime(); };
 
-  // Clock state: starts active for INITIAL_GRACE_MS so SPA hydration settles, then pauses until input.
+  // Record initial page-load midnight floor in BOTH local time and UTC so paused VirtualDate
+  // never regresses backwards into yesterday's puzzle date near local or UTC midnight.
+  var bootWallNow = RealDateNow();
+  var bootMidnightFloorMs = (function (ms) {
+    try {
+      var localStart = new RealDate(ms);
+      localStart.setHours(0, 0, 0, 0);
+      var d = new RealDate(ms);
+      var utcStart = RealDate.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      return Math.max(localStart.getTime(), utcStart);
+    } catch (_) {
+      return 0;
+    }
+  })(bootWallNow);
+
+  var bootReal = realPerfNow();
+  var loadCompleteAtReal = document.readyState === 'complete' ? bootReal : null;
+
+  // Clock state: starts active for INITIAL_GRACE_MS (and until readyState === 'complete' + 600ms, capped at 6s)
+  // so SPA hydration and load-time polling intervals settle, then pauses until input.
   var isActive = true;
   var totalPausedMs = 0;
   var pausedAtReal = 0;
   var activePointerIds = new Set();
   var pointerSafetyTimerId = null;
+  var lastPointerSafetyArmAt = -Infinity;
   var idleTimerId = null;
   var STALE_POINTER_TIMEOUT_MS = 12000;
+  var oneSecTimeoutDepth = 0;
 
-  // Virtual interval entries: id -> { fn, args, delay, remaining, handle, scheduledAtReal, cancelled }
+  // Virtual timer entries: id -> { fn, args, delay, remaining, handle, scheduledAtReal, cancelled, once, isOneSecTimeout }
   var timers = new Map();
   var nextVirtualId = 900000000;
+
+  function remainingGraceMs() {
+    var elapsed = Math.max(0, realPerfNow() - bootReal);
+    if (elapsed >= MAX_INITIAL_GRACE_MS) return 0;
+    var maxLeft = MAX_INITIAL_GRACE_MS - elapsed;
+    if (loadCompleteAtReal === null) {
+      if (document.readyState === 'complete') {
+        loadCompleteAtReal = realPerfNow();
+      } else {
+        return maxLeft;
+      }
+    }
+    var targetElapsed = Math.min(
+      MAX_INITIAL_GRACE_MS,
+      Math.max(INITIAL_GRACE_MS, (loadCompleteAtReal - bootReal) + POST_LOAD_GRACE_MS)
+    );
+    var left = targetElapsed - elapsed;
+    return left > 0 ? left : 0;
+  }
 
   function currentPausedMs() {
     if (isActive) return totalPausedMs;
@@ -45,7 +90,8 @@
   }
 
   function virtualDateNow() {
-    return Math.round(RealDateNow() - currentPausedMs());
+    var raw = Math.round(RealDateNow() - currentPausedMs());
+    return raw < bootMidnightFloorMs ? bootMidnightFloorMs : raw;
   }
 
   function scheduleEntry(id, entry) {
@@ -60,8 +106,14 @@
         entry.remaining = 0;
         return;
       }
-      entry.remaining = entry.delay;
-      scheduleEntry(id, entry);
+      if (entry.once) {
+        entry.cancelled = true;
+        timers.delete(id);
+      } else {
+        entry.remaining = entry.delay;
+        scheduleEntry(id, entry);
+      }
+      if (entry.isOneSecTimeout) oneSecTimeoutDepth++;
       try {
         if (typeof entry.fn === 'function') {
           entry.fn.apply(window, entry.args);
@@ -70,6 +122,8 @@
         }
       } catch (err) {
         realSetTimeout(function () { throw err; }, 0);
+      } finally {
+        if (entry.isOneSecTimeout) oneSecTimeoutDepth--;
       }
     }, wait);
   }
@@ -106,13 +160,25 @@
       realClearTimeout(pointerSafetyTimerId);
       pointerSafetyTimerId = null;
     }
+    lastPointerSafetyArmAt = -Infinity;
   }
 
-  function armPointerSafetyTimer() {
-    clearPointerSafetyTimer();
-    if (activePointerIds.size === 0) return;
+  function armPointerSafetyTimer(throttled) {
+    if (activePointerIds.size === 0) {
+      clearPointerSafetyTimer();
+      return;
+    }
+    var now = realPerfNow();
+    if (throttled && pointerSafetyTimerId !== null && (now - lastPointerSafetyArmAt) < POINTER_SAFETY_THROTTLE_MS) {
+      return;
+    }
+    if (pointerSafetyTimerId !== null) {
+      realClearTimeout(pointerSafetyTimerId);
+    }
+    lastPointerSafetyArmAt = now;
     pointerSafetyTimerId = realSetTimeout(function () {
       pointerSafetyTimerId = null;
+      lastPointerSafetyArmAt = -Infinity;
       activePointerIds.clear();
       scheduleIdlePause(IDLE_DELAY_MS);
     }, STALE_POINTER_TIMEOUT_MS);
@@ -124,23 +190,47 @@
       idleTimerId = null;
     }
     if (activePointerIds.size > 0) return;
+    var wait = Math.max(delayMs, remainingGraceMs());
     idleTimerId = realSetTimeout(function () {
       idleTimerId = null;
-      if (activePointerIds.size === 0) pauseClock();
-    }, delayMs);
+      if (activePointerIds.size > 0) return;
+      var graceLeft = remainingGraceMs();
+      if (graceLeft > 0) {
+        scheduleIdlePause(graceLeft);
+        return;
+      }
+      pauseClock();
+    }, wait);
   }
 
-  function noteActivity(holdOpen) {
+  function noteActivity(holdOpen, fromMove) {
     resumeClock();
     if (holdOpen) {
       if (idleTimerId !== null) {
         realClearTimeout(idleTimerId);
         idleTimerId = null;
       }
-      armPointerSafetyTimer();
+      armPointerSafetyTimer(Boolean(fromMove));
     } else {
       scheduleIdlePause(IDLE_DELAY_MS);
     }
+  }
+
+  function onLoadComplete() {
+    if (loadCompleteAtReal !== null) return;
+    loadCompleteAtReal = realPerfNow();
+    if (isActive && activePointerIds.size === 0) {
+      scheduleIdlePause(IDLE_DELAY_MS);
+    }
+  }
+
+  if (loadCompleteAtReal === null) {
+    try {
+      document.addEventListener('readystatechange', function () {
+        if (document.readyState === 'complete') onLoadComplete();
+      }, false);
+      window.addEventListener('load', onLoadComplete, { once: true });
+    } catch (_) {}
   }
 
   // Start initial grace timer.
@@ -149,7 +239,7 @@
   // Listen for real typing, pointer/touch drawing, and keyboard input in capture phase.
   // Use PointerEvent exclusively when supported so detached DOM targets on touchstart never double-increment.
   var onTyping = function () {
-    noteActivity(false);
+    noteActivity(false, false);
   };
 
   var opts = { capture: true, passive: true };
@@ -158,10 +248,10 @@
       var pidOf = function (e) { return (e && typeof e.pointerId === 'number') ? e.pointerId : 1; };
       var onPointerDown = function (e) {
         activePointerIds.add(pidOf(e));
-        noteActivity(true);
+        noteActivity(true, false);
       };
       var onPointerMove = function (e) {
-        if (activePointerIds.has(pidOf(e)) || activePointerIds.size > 0) noteActivity(true);
+        if (activePointerIds.has(pidOf(e)) || activePointerIds.size > 0) noteActivity(true, true);
       };
       var onPointerUp = function (e) {
         activePointerIds.delete(pidOf(e));
@@ -176,11 +266,12 @@
       window.addEventListener('pointercancel', onPointerUp, opts);
     } else {
       var syncTouches = function (e) {
+        var isMove = Boolean(e && e.type === 'touchmove');
         activePointerIds.clear();
         var list = e && e.touches;
         if (list && list.length > 0) {
           for (var i = 0; i < list.length; i++) activePointerIds.add(list[i].identifier || i);
-          noteActivity(true);
+          noteActivity(true, isMove);
         } else {
           clearPointerSafetyTimer();
           scheduleIdlePause(IDLE_DELAY_MS);
@@ -251,11 +342,52 @@
       remaining: ms,
       handle: null,
       scheduledAtReal: 0,
-      cancelled: false
+      cancelled: false,
+      once: false,
+      isOneSecTimeout: false
     };
     timers.set(id, entry);
     if (isActive) scheduleEntry(id, entry);
     return id;
+  };
+
+  // Hook recursive ~1s setTimeout(fn, delay) clocks (900..1100ms) when paused while keeping short UI
+  // animation timeouts (< 900ms) and one-off post-input animations running in real time.
+  window.setTimeout = function (fn, delay) {
+    var ms = Number(delay) || 0;
+    if (ms < MIN_ONE_SEC_TIMEOUT_MS || ms > MAX_ONE_SEC_TIMEOUT_MS) {
+      return realSetTimeout.apply(window, arguments);
+    }
+    var args = Array.prototype.slice.call(arguments, 2);
+    if (oneSecTimeoutDepth > 0 || !isActive) {
+      var id = ++nextVirtualId;
+      var entry = {
+        fn: fn,
+        args: args,
+        delay: ms,
+        remaining: ms,
+        handle: null,
+        scheduledAtReal: 0,
+        cancelled: false,
+        once: true,
+        isOneSecTimeout: true
+      };
+      timers.set(id, entry);
+      if (isActive) scheduleEntry(id, entry);
+      return id;
+    }
+    return realSetTimeout(function () {
+      oneSecTimeoutDepth++;
+      try {
+        if (typeof fn === 'function') {
+          fn.apply(window, args);
+        } else if (typeof fn === 'string') {
+          (0, eval)(fn);
+        }
+      } finally {
+        oneSecTimeoutDepth--;
+      }
+    }, ms);
   };
 
   function cancelVirtualEntry(id) {
@@ -272,7 +404,7 @@
     realClearInterval(id);
   };
 
-  // HTML timers share an ID pool: clearTimeout(intervalId) must also cancel virtual intervals.
+  // HTML timers share an ID pool: clearTimeout(intervalId) must also cancel virtual intervals/timeouts.
   window.clearTimeout = function (id) {
     if (cancelVirtualEntry(id)) return;
     realClearTimeout(id);

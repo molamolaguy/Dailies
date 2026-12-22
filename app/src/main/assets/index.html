@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: https: http: data: blob:; font-src 'self' file: data:; connect-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
   <title>Dailies</title>
   <link rel="stylesheet" href="app.css" />
+  <link rel="preload" href="fonts/GoogleSansFlex.woff2" as="font" type="font/woff2" crossorigin />
   <script>
     // Timing probe for device tests (only with the localStorage flag `dailies_test_motion`): every timer, idle
     // task, frame callback, event listener and native call that takes over 8 ms, in window.__probe.
@@ -232,7 +233,7 @@
             <p class="hub-hero-eyebrow">Today's Progress</p>
             <div class="hub-hero-metric">
               <strong id="kpiDoneCount" class="hub-hero-num">0 / 0</strong>
-              <span class="hub-hero-unit">done</span>
+              <span id="kpiDoneUnit" class="hub-hero-unit">done</span>
             </div>
           </div>
           <button id="btnPlayAll" type="button" class="play-next play-all-bar android-only hidden">
@@ -697,6 +698,7 @@
                 </div>
                 <select id="settingAgenticModel" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
                   <option value="auto">Auto · On-Device (Recommended)</option>
+                  <option value="api:gemini-helium">Gemini Helium (API)</option>
                   <option value="api:gemini-3.8-flash">Gemini 3.8 Flash (API)</option>
                   <option value="api:gemini-4-hydrogen">Gemini 4 Hydrogen (API)</option>
                   <option value="api:gemini-3.6-flash">Gemini 3.6 Flash (API)</option>
@@ -710,13 +712,13 @@
                     <span id="agenticApiKeySavedText" class="text-emerald-300/90 font-semibold">API key saved</span>
                     <button id="btnEditAgenticApiKey" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 shrink-0">Change</button>
                   </div>
-                  <div id="agenticApiKeyEditorRow" class="flex items-center gap-1.5">
-                    <input id="inputAgenticApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste AIza... key" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
+                  <div id="agenticApiKeyEditorRow" class="flex flex-wrap items-center gap-1.5">
+                    <input id="inputAgenticApiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste AIza... key" class="flex-1 min-w-[170px] px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
                     <button id="btnSaveAgenticApiKey" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold shrink-0">Save</button>
                     <button id="btnClearAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold shrink-0">Clear</button>
                     <button id="btnCancelAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold shrink-0">Cancel</button>
                   </div>
-                  <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier includes Gemini 4 Hydrogen &amp; 3.5 Flash-Lite.</p>
+                  <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier includes Gemini Helium, 3.8/3.6 Flash, 4 Hydrogen &amp; 3.5 Flash-Lite.</p>
                 </div>
                 <div id="geminiNanoStatusRow" class="flex items-center justify-between gap-2 text-[11px]">
                   <span id="geminiNanoStatusText" class="text-slate-400">Scanning models...</span>
@@ -788,9 +790,9 @@
               </div>
             </div>
 
-            <label class="set-row flex items-center justify-between gap-3 cursor-pointer">
+            <label for="settingNytAutoSync" class="set-row flex items-center justify-between gap-3 cursor-pointer">
               <div class="min-w-0 flex-1">
-                <p class="font-bold text-white">Sync New Progress Automatically</p>
+                <p class="font-bold text-white">Auto-sync results</p>
                 <p class="text-[11px] text-slate-400">Check selected NYT games on app open and before streak reminders, marking solved puzzles completed and adding them to your log</p>
               </div>
               <input id="settingNytAutoSync" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
@@ -1050,7 +1052,7 @@
             <p class="mt-1 text-[11px] text-slate-400">Reminds you when you have a streak and haven't logged today.</p>
           </div>
 
-          <label class="flex items-center justify-between gap-3 cursor-pointer select-none pt-1">
+          <label class="android-only flex items-center justify-between gap-3 cursor-pointer select-none pt-1">
             <span class="text-xs text-slate-200">Notify me right when this game's next puzzle reset occurs</span>
             <input id="inputNotifyEnabled" type="checkbox" checked class="w-4 h-4 rounded accent-indigo-500 shrink-0" />
           </label>
@@ -1413,10 +1415,11 @@
     <div tabindex="-1" class="modal-panel glass-card next-game-panel w-full max-w-md border border-slate-700 shadow-2xl">
       <div class="flex items-center gap-3">
         <div id="nextGameIcon" class="next-game-icon" aria-hidden="true"></div>
-        <div class="min-w-0">
+        <div class="min-w-0 flex-1">
           <h3 id="nextGameTitle" class="text-base font-bold text-white truncate">Logged</h3>
           <p id="nextGameSub" class="text-xs text-slate-400"></p>
         </div>
+        <button id="btnCloseNextGame" type="button" data-close-modal="modalNextGame" class="icon-btn shrink-0" aria-label="Close"><span class="ico ico-close" aria-hidden="true"></span></button>
       </div>
       <div class="next-game-actions">
         <button id="btnNextGameHome" type="button" class="px-4 py-2.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold">Back to home</button>
@@ -1577,6 +1580,7 @@
     // TRANSPARENT OUTLINE PNG ICON GENERATOR (Matches Nav Bar 1.8px Stroke Theme)
     // =========================================================================
     const OUTLINE_PNG_ICONS = (() => {
+      const cache = {};
       function renderOutlinePng(drawFn, strokeColor) {
         try {
           const canvas = document.createElement('canvas');
@@ -1595,45 +1599,49 @@
         }
       }
 
-      const checkPng = renderOutlinePng((ctx) => {
-        ctx.beginPath();
-        ctx.moveTo(4.5, 12.5);
-        ctx.lineTo(9.5, 17.5);
-        ctx.lineTo(19.5, 6.5);
-        ctx.stroke();
-      }, '#E2E8F0');
-
-      const settingsPng = renderOutlinePng((ctx) => {
-        if (typeof Path2D === 'function') {
-          ctx.stroke(new Path2D('M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'));
-        }
-        ctx.beginPath();
-        ctx.arc(12, 12, 3.2, 0, Math.PI * 2);
-        ctx.stroke();
-      }, '#CBD5E1');
-
-      const upPng = renderOutlinePng((ctx) => {
-        ctx.beginPath();
-        ctx.moveTo(6, 15);
-        ctx.lineTo(12, 9);
-        ctx.lineTo(18, 15);
-        ctx.stroke();
-      }, '#CBD5E1');
-
-      const downPng = renderOutlinePng((ctx) => {
-        ctx.beginPath();
-        ctx.moveTo(6, 9);
-        ctx.lineTo(12, 15);
-        ctx.lineTo(18, 9);
-        ctx.stroke();
-      }, '#CBD5E1');
-
-      return {
-        check: checkPng,
-        settings: settingsPng,
-        up: upPng,
-        down: downPng
+      const builders = {
+        check: () => renderOutlinePng((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(4.5, 12.5);
+          ctx.lineTo(9.5, 17.5);
+          ctx.lineTo(19.5, 6.5);
+          ctx.stroke();
+        }, '#E2E8F0'),
+        settings: () => renderOutlinePng((ctx) => {
+          if (typeof Path2D === 'function') {
+            ctx.stroke(new Path2D('M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'));
+          }
+          ctx.beginPath();
+          ctx.arc(12, 12, 3.2, 0, Math.PI * 2);
+          ctx.stroke();
+        }, '#CBD5E1'),
+        up: () => renderOutlinePng((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(6, 15);
+          ctx.lineTo(12, 9);
+          ctx.lineTo(18, 15);
+          ctx.stroke();
+        }, '#CBD5E1'),
+        down: () => renderOutlinePng((ctx) => {
+          ctx.beginPath();
+          ctx.moveTo(6, 9);
+          ctx.lineTo(12, 15);
+          ctx.lineTo(18, 9);
+          ctx.stroke();
+        }, '#CBD5E1')
       };
+
+      const icons = {};
+      Object.keys(builders).forEach((k) => {
+        Object.defineProperty(icons, k, {
+          enumerable: true,
+          get() {
+            if (!(k in cache)) cache[k] = builders[k]();
+            return cache[k];
+          }
+        });
+      });
+      return icons;
     })();
 
     // =========================================================================
@@ -1646,7 +1654,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.8';
+    const APP_VERSION = '1.16.9';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -1703,7 +1711,8 @@
     function applyNavTransparency(v) {
       const n = navTransparencyValue(v);
       const t = n / 100;
-      const r = document.documentElement.style;
+      const navEl = document.getElementById('bottomNavWrapper');
+      const r = (navEl || document.documentElement).style;
       r.setProperty('--nav-alpha', `${100 - n}%`);
       // Toward Clear it turns into clear glass (1.8.7): less of the theme's colour, a faint white sheen,
       // a brighter edge and less colour boost behind it.
@@ -1712,7 +1721,13 @@
       r.setProperty('--nav-sat', (1.3 - 0.3 * t).toFixed(2));
       // How much of the gold / ruby accent the bar keeps: none at all when fully clear (1.8.8).
       r.setProperty('--nav-accent', (1 - t).toFixed(3));
-      document.documentElement.dataset.navSolid = n <= 0 ? 'true' : 'false';
+      const solid = n <= 0 ? 'true' : 'false';
+      if (navEl) {
+        if (navEl.dataset.navSolid !== solid) navEl.dataset.navSolid = solid;
+      }
+      if (document.documentElement.dataset.navSolid !== solid) {
+        document.documentElement.dataset.navSolid = solid;
+      }
     }
     function setNavTransparencyControl(v) {
       const n = navTransparencyValue(v);
@@ -1726,12 +1741,13 @@
       const id = String(raw || '').trim().toLowerCase();
       if (id === 'auto' || id === 'nano' || id === 'gemma') return id;
       if (
+        id === 'api:gemini-helium' ||
         id === 'api:gemini-3.8-flash' ||
         id === 'api:gemini-4-hydrogen' ||
         id === 'api:gemini-3.6-flash' ||
         id === 'api:gemini-3.5-flash-lite'
       ) return id;
-      if (id.startsWith('api:')) return 'api:gemini-3.8-flash';
+      if (id.startsWith('api:')) return 'api:gemini-helium';
       return 'auto';
     }
     function getDefaultSettings() {
@@ -1968,9 +1984,9 @@
     }
 
     function stateFromParsed(parsed, source) {
-      const logs = Array.isArray(parsed.historyLogs)
+      const logs = HubUiHelpers.dedupeHistoryLogs(Array.isArray(parsed.historyLogs)
         ? parsed.historyLogs.filter((l) => l && typeof l === 'object' && typeof l.date === 'string')
-        : [];
+        : []);
       const isLegacySchema = !(Number(parsed.schemaVersion) >= STATE_SCHEMA_VERSION);
       const seenIds = new Set();
       const validGames = [];
@@ -2127,7 +2143,8 @@
       // the middle of an animation.
       const s0 = state.settings || {};
       const iconForLauncher = typeof launcherIconStyle === 'function' ? launcherIconStyle() : currentAppIcon();
-      const sig = JSON.stringify([s0.amoledDark, s0.dynamicWallpaper, s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
+      const effectiveDynamic = s0.dynamicWallpaper !== false && !s0.dailyRandomTheme;
+      const sig = JSON.stringify([s0.amoledDark, effectiveDynamic, Boolean(s0.dailyRandomTheme), s0.themeMode, s0.streakReminderMinutes, iconForLauncher, s0.darkGamePages,
         s0.blockAdsInGames, s0.autoLogFromShare, s0.preloadGames, s0.recheckGames, s0.hideCookieBanners, s0.pullToRefresh, s0.findResults, Boolean(s0.updateCheck),
         Boolean(s0.keepScreenAwake), Boolean(s0.muteGameAudio), Boolean(s0.smartTimerPause), Boolean(s0.collapsibleGameBar), Boolean(s0.geminiHelper), String(s0.agenticModel || 'auto')]);
       if (sig === lastLaunchPrefs) return;
@@ -2143,7 +2160,7 @@
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.setThemePrefs === 'function') {
           const s = state.settings || {};
-          window.AndroidBridge.setThemePrefs(s.dynamicWallpaper !== false, Boolean(s.amoledDark));
+          window.AndroidBridge.setThemePrefs(s.dynamicWallpaper !== false && !s.dailyRandomTheme, Boolean(s.amoledDark));
         }
         if (window.AndroidBridge && typeof window.AndroidBridge.setThemeMode === 'function') {
           window.AndroidBridge.setThemeMode((state.settings || {}).themeMode || 'dark');
@@ -2191,12 +2208,16 @@
     // Bumped on every change to the saved state, so a tab knows when its render is out of date.
     let stateRev = 0;
     function saveState(opts) {
-      // `keeps: ['dashboard']`: a change the hub doesn't show (an achievement, the last version seen), so
-      // its drawing stays up to date. (1.8.5: the startup saves made the first swipe away from the hub
-      // redraw it, and draw it again beside the screen, just as Streaks & Log landed.)
-      const hubWasCurrent = opts && opts.keeps && opts.keeps.includes('dashboard') && typeof dashboardRenderKey === 'function' && dashboardRenderedKey === dashboardRenderKey();
+      // `keeps: ['dashboard', 'stats', 'settings']`: metadata-only saves (such as lastSeenVersion or update check)
+      // preserve already-warmed tab render keys so the first swipe after launch never triggers a redundant redraw.
+      const keeps = (opts && Array.isArray(opts.keeps)) ? opts.keeps : [];
+      const hubWasCurrent = keeps.includes('dashboard') && typeof dashboardRenderKey === 'function' && dashboardRenderedKey === dashboardRenderKey();
+      const statsWasCurrent = keeps.includes('stats') && typeof statsRenderKey === 'function' && statsRenderedKey === statsRenderKey();
+      const settingsWasCurrent = keeps.includes('settings') && typeof settingsRenderKey === 'function' && settingsRenderedKey === settingsRenderKey();
       stateRev += 1;
       if (hubWasCurrent) dashboardRenderedKey = dashboardRenderKey();
+      if (statsWasCurrent) statsRenderedKey = statsRenderKey();
+      if (settingsWasCurrent) settingsRenderedKey = settingsRenderKey();
       queueTabPrerender();
       if (!opts || opts.sync !== false) syncWanted = true;
       if (opts && opts.syncNow) syncWanted = 'now';
@@ -2350,8 +2371,13 @@
     // =========================================================================
     // DEVICE WALLPAPER DYNAMIC COLOR & EDGE-TO-EDGE INSETS BRIDGE
     // =========================================================================
+    let lastDevicePaletteSig = window.__INITIAL_WALLPAPER_PALETTE__ ? JSON.stringify(window.__INITIAL_WALLPAPER_PALETTE__) : '';
+    let themeChoicesDirty = true;
     window.applyDeviceDynamicColors = function (palette) {
       if (!palette || typeof palette !== 'object') return;
+      const sig = JSON.stringify(palette);
+      const unchanged = sig === lastDevicePaletteSig;
+      lastDevicePaletteSig = sig;
       deviceWallpaperPalette = palette;
       try {
         localStorage.setItem('dailydeck_launch_theme_cache_v1', JSON.stringify({
@@ -2360,7 +2386,7 @@
           palette: palette
         }));
       } catch (e) {}
-      applyThemeAndSettings();
+      if (!unchanged) applyThemeAndSettings();
     };
 
     /** Light or dark, from Settings → Theme ("system" follows the phone's dark-theme setting). */
@@ -2485,6 +2511,7 @@
           + `<span class="${swatchCls}" style="${swatch}">${inner}</span>`
           + `<span class="theme-name">${escapeHtml(t.label)}</span></button>`;
       }).join('');
+      themeChoicesDirty = false;
       renderDisplaySummaries();
     }
     function chooseColorTheme(id) {
@@ -2660,7 +2687,9 @@
           if (sig !== lastPlayerColorsSig) { lastPlayerColorsSig = sig; b.setPlayerColors(colors ? sig : ''); }
         }
       } catch (e) {}
-      renderThemeChoices();
+      renderDisplaySummaries();
+      if (typeof isModalOpen === 'function' && isModalOpen('modalTheme')) renderThemeChoices();
+      else themeChoicesDirty = true;
     }
 
     // =========================================================================
@@ -2755,9 +2784,19 @@
       }
     }
 
+    const checkedCycleResetAt = new WeakMap();
+    let lastRolloverNowMs = 0;
+
     function checkDailyRollovers(opts) {
       const silent = Boolean(opts && opts.silent);
       let changed = false;
+      const now = new Date();
+      const nowMs = now.getTime();
+      const clockMovedBack = lastRolloverNowMs > 0 && nowMs < lastRolloverNowMs - 2000;
+      lastRolloverNowMs = nowMs;
+      let localTzId = '';
+      try { localTzId = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+      const tzTail = `${now.getTimezoneOffset()}|${localTzId}`;
       const todayLocal = localTodayKey();
       if (state.settings && state.settings.dailyRandomTheme && todayLocal !== lastRenderedThemeDay) {
         lastRenderedThemeDay = todayLocal;
@@ -2766,13 +2805,26 @@
       }
 
       state.games.forEach((g) => {
-        const currentKey = getCycleDateKey(g.resetTime, g.resetZone);
+        if (!clockMovedBack && g.lastCycleKey) {
+          const cached = nextResetCache.get(g.id);
+          const expectedSig = `${g.resetTime}|${g.resetZone}|${tzTail}`;
+          if (cached && cached.at > nowMs && cached.sig === expectedSig) {
+            const stamp = `${g.lastCycleKey}|${expectedSig}|${cached.at}`;
+            if (checkedCycleResetAt.get(g) === stamp) return;
+          }
+        }
+        const currentKey = getCycleDateKey(g.resetTime, g.resetZone, now);
         if (!g.lastCycleKey) {
           g.lastCycleKey = currentKey;
           changed = true;
           return;
         }
-        if (g.lastCycleKey === currentKey) return;
+        if (g.lastCycleKey === currentKey) {
+          msUntilNextResetCached(g, now);
+          const cached = nextResetCache.get(g.id);
+          if (cached) checkedCycleResetAt.set(g, `${g.lastCycleKey}|${cached.sig}|${cached.at}`);
+          return;
+        }
         if (g.archived) {
           // Days while archived aren't tracked: just move to the current puzzle.
           g.lastCycleKey = currentKey;
@@ -3326,6 +3378,7 @@
 
       const resultMeta = Object.assign({}, initialMeta);
       let didScrapeLive = false;
+      let scrapeError = '';
 
       try {
         if (window.AndroidBridge && typeof window.AndroidBridge.scrapeWebsite === 'function') {
@@ -3336,11 +3389,12 @@
             setTimeout(() => {
               if (pendingScrapeResolvers.has(reqId)) {
                 pendingScrapeResolvers.delete(reqId);
-                resolve({ ok: false, requestId: reqId });
+                resolve({ ok: false, error: 'timeout', requestId: reqId });
               }
             }, 24000);
           });
 
+          scrapeError = (res && !res.ok && res.error) ? String(res.error) : (res && !res.ok ? 'failed' : '');
           if (res && res.parsed) {
             const p = res.parsed;
             const finalUrl = cleanGameUrl(res.finalUrl || cleaned) || cleaned;
@@ -3389,12 +3443,19 @@
       if (reqId !== latestActiveScrapeId) return null;
 
       if (statusBadge) {
-        statusBadge.innerHTML = '<span class="icon-label"><span class="ico ico-verified" aria-hidden="true"></span>' + (resultMeta.knownSchedule
-          ? 'Reset time from built-in list'
-          : (didScrapeLive ? 'Scraped from site' : 'Filled from domain')) + '</span>';
+        const failedUnverified = !resultMeta.knownSchedule && !didScrapeLive && Boolean(scrapeError);
+        statusBadge.classList.toggle('text-amber-300', failedUnverified);
+        statusBadge.classList.toggle('text-indigo-300', !failedUnverified);
+        if (failedUnverified) {
+          statusBadge.textContent = "Couldn't read page — filled from domain (check reset time)";
+        } else {
+          statusBadge.innerHTML = '<span class="icon-label"><span class="ico ico-verified" aria-hidden="true"></span>' + (resultMeta.knownSchedule
+            ? 'Reset time from built-in list'
+            : (didScrapeLive ? 'Scraped from site' : 'Filled from domain')) + '</span>';
+        }
         setTimeout(() => {
           if (reqId === latestActiveScrapeId) statusBadge.classList.add('hidden');
-        }, 3000);
+        }, failedUnverified ? 4500 : 3000);
       }
       if (btn) {
         btn.disabled = false;
@@ -3445,6 +3506,8 @@
       const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
       let readyCount = 0;
       let doneCount = 0;
+      let failedCount = 0;
+      let missedCount = 0;
       let topStreak = 0;
 
       for (let i = 0; i < total; i++) {
@@ -3459,7 +3522,13 @@
             }
           }
         }
-        if (doneForCalendarDay) doneCount += 1;
+        if (doneForCalendarDay) {
+          doneCount += 1;
+        } else if (g.status === 'failed') {
+          failedCount += 1;
+        } else if (g.status === 'missed') {
+          missedCount += 1;
+        }
         if (g.status === 'ready') readyCount += 1;
         if ((g.streak || 0) > topStreak) topStreak = g.streak || 0;
       }
@@ -3479,6 +3548,13 @@
       if (readyCountEl) readyCountEl.textContent = allDone ? 'All done!' : String(readyCount);
       if (readyLabelEl) readyLabelEl.classList.toggle('hidden', allDone);
       document.getElementById('kpiDoneCount').textContent = `${doneCount} / ${total}`;
+      const doneUnitEl = document.getElementById('kpiDoneUnit');
+      if (doneUnitEl) {
+        const extra = [];
+        if (failedCount > 0) extra.push(`${failedCount} failed`);
+        if (missedCount > 0) extra.push(`${missedCount} missed`);
+        doneUnitEl.textContent = extra.length ? `done · ${extra.join(', ')}` : 'done';
+      }
       document.getElementById('kpiTopStreak').textContent = `${topStreak}d`;
     }
 
@@ -3622,8 +3698,8 @@
       const nytManaged = isNytSyncedGame(g);
       const todayRow = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
       const loggedToday = (status === 'completed' || status === 'failed') && Boolean(todayRow);
-      const rawTodayScore = todayRow ? String(todayRow.score || '').trim() : '';
-      const hasCompletedResult = status === 'completed' && rawTodayScore.length > 0 && !/^auto-marked missed\b/i.test(rawTodayScore);
+      const rawTodayScore = todayRow ? String(todayRow.score || '').replace(/^\r?\n+|\s+$/g, '') : '';
+      const hasCompletedResult = status === 'completed' && rawTodayScore.trim().length > 0 && !/^auto-marked missed\b/i.test(rawTodayScore.trim());
       if (!hasCompletedResult) openCardResults.delete(g.id);
       const isResultOpen = hasCompletedResult && openCardResults.has(g.id);
       const scoreSummary = hasCompletedResult ? summarizeCardResult(g, rawTodayScore) : '';
@@ -3827,6 +3903,21 @@
     }
 
     // ---- Archive ----
+    function restoreUnarchivedGame(g) {
+      if (!g) return;
+      delete g.archived;
+      const cycleKey = getCycleDateKey(g.resetTime, g.resetZone);
+      g.addedCycleKey = cycleKey;
+      g.lastCycleKey = cycleKey;
+      const histStatus = g.dayHistory && g.dayHistory[cycleKey];
+      const todayRow = findLogRow(g, cycleKey);
+      g.status = (histStatus === 'completed' || histStatus === 'failed' || histStatus === 'missed')
+        ? histStatus
+        : (todayRow ? (todayRow.outcome === 'Failed' ? 'failed' : (todayRow.outcome === 'Missed' ? 'missed' : 'completed')) : 'ready');
+      g.todayScore = (todayRow && !/^auto-marked missed\b/i.test(String(todayRow.score || ''))) ? String(todayRow.score || '') : '';
+      recomputeGameStatsFromHistory(g);
+    }
+
     function setArchived(ids, archived) {
       const games = state.games.filter((g) => ids.includes(g.id) && Boolean(g.archived) !== archived);
       if (!games.length) return;
@@ -3840,10 +3931,7 @@
         if (archived) {
           g.archived = true;
         } else {
-          delete g.archived;
-          // Like a newly added game: today isn't counted as missed unless it's played.
-          g.addedCycleKey = getCycleDateKey(g.resetTime, g.resetZone);
-          g.lastCycleKey = g.addedCycleKey;
+          restoreUnarchivedGame(g);
         }
       });
       saveState();
@@ -4042,8 +4130,9 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
-    window.onCsvSaved = function (ok) {
+    window.onCsvSaved = function (ok, reason) {
       if (ok) showToast('History exported', `${plural(state.historyLogs.length, 'result')} saved as a spreadsheet.`, 'emerald');
+      else if (reason === 'io_error') showToast('Could not export CSV', 'Check available storage space or try another folder.', 'indigo');
       else showToast('Export cancelled', 'No spreadsheet file was saved.', 'indigo');
     };
 
@@ -4326,7 +4415,7 @@
       grid.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) { finish(false); return; }
         const card = e.target.closest('[data-card-game-id]');
-        if (!card || e.target.closest('input, textarea, select, .gc-result-panel, [data-action="toggle-card-result"], [data-action="copy-card-result"]')) return;
+        if (!card || e.target.closest('button, a, [role="button"], input, textarea, select, .gc-result-panel, [data-action="toggle-card-result"], [data-action="copy-card-result"]')) return;
         const t = e.touches[0];
         lastTouchY = t.clientY;
         clearPress();
@@ -4341,8 +4430,8 @@
         const t = e.touches[0];
         if (!t) return;
         lastTouchY = t.clientY;
-        if (press && (Math.abs(t.clientX - press.x) > SLOP_PX || Math.abs(t.clientY - press.y) > SLOP_PX)) {
-          clearPress(); // it's a scroll or swipe, not a long press
+        if (press && (Math.abs(t.clientX - press.x) > 7 || Math.abs(t.clientY - press.y) > SLOP_PX)) {
+          clearPress(); // it's a scroll or horizontal tab swipe, not a long press
         }
       }, { passive: true });
 
@@ -4670,8 +4759,9 @@
           if (sameTrigger) return;
         }
         // Read trigger geometry BEFORE mutating DOM so appending 400+ options causes only 1 layout pass.
+        // Use documentElement.clientHeight/clientWidth so Web CSS zoom (115% / 130%) shares the exact coordinate space of getBoundingClientRect().
         const r = btn.getBoundingClientRect();
-        const vh = window.innerHeight;
+        const vh = document.documentElement.clientHeight || window.innerHeight;
         const clientW = document.documentElement.clientWidth || window.innerWidth;
         const openScrollY = window.scrollY;
         const below = Math.max(0, vh - r.bottom - 12);
@@ -4692,13 +4782,16 @@
         menu.style.left = `${left}px`;
         menu.style.maxHeight = `${maxH}px`;
 
-        let html = '';
-        const item = (o) => `<button type="button" role="option" class="tsel-item${o.selected ? ' on' : ''}" aria-selected="${o.selected}" data-value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.textContent)}${o.selected ? '<span class="tsel-check" aria-hidden="true">✓</span>' : ''}</button>`;
-        [...sel.children].forEach((c) => {
-          if (c.tagName === 'OPTGROUP') html += `<p class="tsel-group">${escapeHtml(c.label)}</p>` + [...c.children].map(item).join('');
-          else html += item(c);
-        });
-        menu.innerHTML = html;
+        const buildItemsHtml = () => {
+          let html = '';
+          const item = (o) => `<button type="button" role="option" class="tsel-item${o.selected ? ' on' : ''}" aria-selected="${o.selected}" data-value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.textContent)}${o.selected ? '<span class="tsel-check" aria-hidden="true">✓</span>' : ''}</button>`;
+          [...sel.children].forEach((c) => {
+            if (c.tagName === 'OPTGROUP') html += `<p class="tsel-group">${escapeHtml(c.label)}</p>` + [...c.children].map(item).join('');
+            else html += item(c);
+          });
+          return html;
+        };
+        menu.innerHTML = buildItemsHtml();
         document.body.appendChild(menu);
 
         const placeBelow = below >= Math.min(260, menu.scrollHeight) || below >= above;
@@ -4778,7 +4871,13 @@
           document.addEventListener('pointerdown', outside, true);
           window.addEventListener('scroll', onScroll, true);
         }, 0);
-        themedSelectOpen = { close, btn };
+        const refreshMenu = () => {
+          if (closed || !menu.isConnected) return;
+          const prevScroll = menu.scrollTop;
+          menu.innerHTML = buildItemsHtml();
+          menu.scrollTop = prevScroll;
+        };
+        themedSelectOpen = { close, btn, sel, refreshMenu };
         syncBackInterceptState();
       });
     }
@@ -5434,8 +5533,13 @@
       (c.before || []).forEach(({ id, archived, added }) => {
         const g = state.games.find((x) => x.id === id);
         if (!g) return;
-        if (archived) g.archived = true; else delete g.archived;
-        if (added) g.addedCycleKey = added; else delete g.addedCycleKey;
+        if (archived) {
+          g.archived = true;
+          if (added) g.addedCycleKey = added; else delete g.addedCycleKey;
+        } else {
+          restoreUnarchivedGame(g);
+          if (added) g.addedCycleKey = added;
+        }
         n += 1;
       });
       if (!n) return false;
@@ -5781,6 +5885,11 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.9': [
+        ['sparkle', 'Gemini Helium + High/Medium Thinking AI Overhaul', 'Added free-tier Gemini Helium, upgraded all Gemini API models to High/Medium thinking with multi-turn thought signatures and puzzle constraint cross-checking, and fixed Gemini 4 Hydrogen timeouts with a smart two-stage SSE watchdog and automatic Cloud fallback chain (Helium → 3.8 Flash → 4 Hydrogen → 3.6 Flash → 3.5 Flash-Lite).'],
+        ['swipe', 'Stutter-Free First Launch, Swiping & Scrolling', 'Eliminated cold-start worker contention, removed touchstart animation churn and off-screen viewport overlays, preloaded Google Sans Flex, added chained tab swiping with per-tab scroll memory, and kept Calendar & Score History previews independent.'],
+        ['wrench', 'NYT Sync, Game Player & UI Polish', 'Fixed late-night Spelling Bee, weekend 6 PM ET Crosswords, and historical NYT Sudoku difficulty syncing; made the in-game top bar responsive on narrow screens; preserved leading spaces in ASCII/emoji grids; and excluded API keys from cloud backups.']
+      ],
       '1.16.6': [
         ['sparkle', 'Removed +1 Day Date Spoofing & AI Assistant Fallback', 'Removed Play Tomorrow\'s Puzzle (+1 Day) so games always use your real clock, and added automatic fallback to Gemini 3.5 Flash-Lite in the in-game AI assistant whenever Gemini 4 Hydrogen or on-device Nano is busy or times out.'],
         ['check', 'Quieter Startup & Cleaner Agentic Settings', 'Silenced the NYT Games sync toast during app startup (it still syncs quietly in the background), removed the "Get free key" link, and automatically hide the API key input and Save/Test/Clear buttons once your key is saved.']
@@ -6051,7 +6160,7 @@
       // A brand-new install has nothing to compare against; someone updating from 1.7.x has games or history.
       const updating = seen ? versionBefore(seen, APP_VERSION) : (state.games.length > 0 || state.historyLogs.length > 0);
       state.lastSeenVersion = APP_VERSION;
-      saveState({ sync: false, keeps: ['dashboard'] });
+      saveState({ sync: false, keeps: ['dashboard', 'stats', 'settings'] });
       if (!updating || !WHATS_NEW[APP_VERSION]) return;
       setTimeout(() => { if (!isAnyModalOpen()) openWhatsNew(); }, 1200);
     }
@@ -7297,7 +7406,7 @@
     const calPreviewCache = new Map();
     function getCachedCalendarMonthHtml(game, isActiveGame, y, m) {
       const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
-      const cacheKey = `${game.id}|${isActiveGame ? 1 : 0}|${y}-${m}|${todayKey}|${statsRenderKey()}`;
+      const cacheKey = `${game.id}|${isActiveGame ? 1 : 0}|${y}-${m}|${todayKey}|${stateRev}|${state.historyLogs.length}`;
       if (calPreviewCache.has(cacheKey)) return calPreviewCache.get(cacheKey);
       const { cellsHtml } = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
       if (calPreviewCache.size >= 6) calPreviewCache.delete(calPreviewCache.keys().next().value);
@@ -7571,7 +7680,8 @@
       const body = ACH_SVG_PATHS[iconKey] || ACH_SVG_PATHS.star;
       return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     }
-    function renderAchievements() {
+    let achievementsGridDirty = true;
+    function renderAchievements(forceGrid) {
       const grid = document.getElementById('achievementsGrid');
       if (!grid) return;
       const all = currentAchievements();
@@ -7588,10 +7698,11 @@
       if (count) count.textContent = countText;
       const summaryCount = document.getElementById('achievementsSummaryCount');
       if (summaryCount) summaryCount.textContent = countText;
-      // What the gold unlocks need is an easter egg: the Achievements card doesn't say.
-      // Every tile is the same size: icon, name and progress. Tap one for what it takes.
-      // Two grids (1.8.3): the secrets' heading used to be a row of one grid whose rows are all as tall
-      // as a tile, which left a tile-high gap under it.
+      if (!forceGrid && !(typeof isModalOpen === 'function' && isModalOpen('modalAchievements'))) {
+        achievementsGridDirty = true;
+        return;
+      }
+      achievementsGridDirty = false;
       grid.innerHTML = '<div class="ach-grid">' + all.map((a, i) => {
         const nx = a.next;
         const pct = nx && !nx.below && nx.target > 0 ? Math.round((nx.progress / nx.target) * 100) : 0;
@@ -7684,8 +7795,10 @@
     let dayEntryRef = null; // { gameId, date }
     /** Read-only snapshot of one calendar day: outcome, time, play time, streak and the result text. */
     function openDayEntry(gameId, date) {
-      const game = state.games.find((g) => g.id === gameId);
+      const liveGame = state.games.find((g) => g.id === gameId);
+      const game = liveGame || getCalendarGamesList().find((g) => g.id === gameId);
       if (!game) return;
+      const inHub = Boolean(liveGame);
       dayEntryRef = { gameId, date };
       const row = findLogRow(game, date);
       const outcome = getGameDayOutcome(game, date, getLogIndex());
@@ -7709,8 +7822,8 @@
         if (row.streak !== undefined && row.streak !== null && row.streak !== '') chips.push(`<span class="day-chip streak">🔥 ${escapeHtml(plural(row.streak, 'day'))}</span>`);
       }
       document.getElementById('dayEntryChips').innerHTML = chips.join('');
-      const rawDayScore = row ? String(row.score || '').trim() : '';
-      const score = /^auto-marked missed\b/i.test(rawDayScore) ? '' : rawDayScore;
+      const rawDayScore = row ? String(row.score || '').replace(/^\r?\n+|\s+$/g, '') : '';
+      const score = /^auto-marked missed\b/i.test(rawDayScore.trim()) ? '' : rawDayScore;
       const pre = document.getElementById('dayEntryScore');
       pre.textContent = score;
       pre.classList.toggle('hidden', !score);
@@ -7719,7 +7832,7 @@
       const editBtn = document.getElementById('btnDayEntryEdit');
       if (editBtn) {
         const nytManaged = isNytSyncedGame(game);
-        editBtn.classList.toggle('hidden', nytManaged);
+        editBtn.classList.toggle('hidden', nytManaged || !inHub || Boolean(game.archived));
         editBtn.textContent = row || outcome ? 'Edit' : 'Log result';
       }
       openModal('modalDayEntry');
@@ -7785,11 +7898,11 @@
     const historyFilter = { game: '', outcome: 'all', query: '' };
     /** The search words, lower-cased; every word must appear in the result, game name or date. */
     const historyQueryWords = () => historyFilter.query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-    function historyRowMatches(l, words) {
+    function historyRowMatches(l, words, nameById) {
       if (!words.length) return true;
       // The game's current name too, so a renamed game's older rows are found by either name.
-      const current = l.gameId ? (state.games.find((g) => g.id === l.gameId) || {}).name : '';
-      const hay = `${l.score || ''}\n${l.gameName || ''}\n${current || ''}\n${formatCycleDateLabel(l.date)}\n${l.date || ''}\n${l.outcome || ''}`.toLowerCase();
+      const current = l.gameId ? (nameById ? (nameById.get(l.gameId) || '') : ((state.games.find((g) => g.id === l.gameId) || {}).name || '')) : '';
+      const hay = `${l.score || ''}\n${l.gameName || ''}\n${current}\n${formatCycleDateLabel(l.date)}\n${l.date || ''}\n${l.outcome || ''}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     }
     /** The result text, escaped, with search words highlighted. */
@@ -7811,22 +7924,24 @@
     const historyRowGameKey = (l) => (l.gameId ? `id:${l.gameId}` : `name:${l.gameName || ''}`);
     function filteredHistoryLogs() {
       const words = historyQueryWords();
+      const nameById = words.length ? new Map(state.games.map((g) => [g.id, g.name || ''])) : null;
       return state.historyLogs.filter((l) => l
         && (!historyFilter.game || historyRowGameKey(l) === historyFilter.game)
         && (historyFilter.outcome === 'all' || l.outcome === historyFilter.outcome)
-        && historyRowMatches(l, words));
+        && historyRowMatches(l, words, nameById));
     }
     /** One option per game that has results (current names first, then removed games), newest name wins. */
     function renderHistoryFilterOptions() {
       const sel = document.getElementById('historyFilterGame');
       if (!sel) return;
+      const nameById = new Map(state.games.map((g) => [g.id, g.name]));
       const seen = new Map();
       state.historyLogs.forEach((l) => {
         if (!l) return;
         const key = historyRowGameKey(l);
         if (!seen.has(key)) {
-          const live = l.gameId && state.games.find((g) => g.id === l.gameId);
-          seen.set(key, live ? live.name : (l.gameName || 'Game'));
+          const liveName = l.gameId ? nameById.get(l.gameId) : '';
+          seen.set(key, liveName || l.gameName || 'Game');
         }
       });
       if (historyFilter.game && !seen.has(historyFilter.game)) historyFilter.game = '';
@@ -7940,7 +8055,7 @@
       if (!lastHistoryPages || targetIdx < 0 || targetIdx >= lastHistoryPages.length) return null;
       const pageObj = lastHistoryPages[targetIdx];
       if (!pageObj || !Array.isArray(pageObj.rows)) return null;
-      const cacheKey = `${targetIdx}|${lastHistoryPages.length}|${lastHistoryGameFilter || ''}|${(lastHistoryQWords || []).join('\u0001')}|${statsRenderKey()}`;
+      const cacheKey = `${targetIdx}|${lastHistoryPages.length}|${lastHistoryGameFilter || ''}|${historyFilter.outcome}|${(lastHistoryQWords || []).join('\u0001')}|${stateRev}|${state.historyLogs.length}|${new Date().toDateString()}`;
       if (histPreviewCache.has(cacheKey)) return histPreviewCache.get(cacheKey);
       const html = buildHistoryPageHtml(pageObj.rows, lastHistoryQWords, lastHistoryGameFilter);
       if (histPreviewCache.size >= 6) histPreviewCache.delete(histPreviewCache.keys().next().value);
@@ -7975,8 +8090,8 @@
     function historyRowHtml(item, qWords) {
       const ok = item.outcome === 'Completed';
       const isFailed = item.outcome === 'Failed';
-      const rawScore = String(item.score || '').trim();
-      const autoMissed = !ok && /^Auto-marked missed/i.test(rawScore);
+      const rawScore = String(item.score || '').replace(/^\r?\n+|\s+$/g, '');
+      const autoMissed = !ok && /^Auto-marked missed/i.test(rawScore.trim());
       const score = autoMissed ? '' : rawScore;
       // The name is already on the row: "Wordle 1,234 3/6" previews as "1,234 3/6".
       const name = String(item.gameName || '').trim();
@@ -8285,6 +8400,9 @@
           }
         }
         sel.value = selected;
+        if (themedSelectOpen && themedSelectOpen.sel === sel && typeof themedSelectOpen.refreshMenu === 'function') {
+          themedSelectOpen.refreshMenu();
+        }
       } else if (sel) {
         sel.value = selected;
       }
@@ -8311,17 +8429,17 @@
           txt.textContent = `Download failed: ${data.error}`;
         } else {
           txt.textContent = hasApiKey
-            ? 'Supported on this phone — ready to download via AICore (using Flash-Lite cloud fallback meanwhile)'
+            ? 'Supported on this phone — ready to download via AICore (using Gemini Helium cloud fallback meanwhile)'
             : 'Supported on this phone — ready to download via AICore';
         }
         if (btn) btn.classList.remove('hidden');
       } else if (status === 'downloading') {
         const mb = Math.max(0, Math.round((Number(data.bytes) || 0) / (1024 * 1024)));
         const base = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
-        txt.textContent = hasApiKey ? `${base} Using Flash-Lite cloud fallback meanwhile.` : base;
+        txt.textContent = hasApiKey ? `${base} Using Gemini Helium cloud fallback meanwhile.` : base;
       } else {
         txt.textContent = hasApiKey
-          ? 'Using Gemini 3.5 Flash-Lite cloud fallback (on-device AICore unavailable)'
+          ? 'Using Gemini Helium cloud fallback (on-device AICore unavailable)'
           : 'On-device AICore not available (you can pick a Gemini API model above)';
       }
     };
@@ -8426,11 +8544,16 @@
       }
       if (Number(raw.lastSyncAt) >= 0) nytSyncUiState.lastSyncAt = Number(raw.lastSyncAt) || 0;
       if (typeof raw.lastSummary === 'string') nytSyncUiState.lastSummary = raw.lastSummary;
-      if (typeof raw.importRunning === 'boolean' && raw.importRunning) nytSyncUiState.importing = true;
+      if (typeof raw.importRunning === 'boolean') nytSyncUiState.importing = raw.importRunning;
       nytSyncUiState.loaded = true;
       if (Array.isArray(raw.pendingResults) && raw.pendingResults.length > 0) {
+        const keys = raw.pendingResults
+          .map((r) => (r && r.key && r.date) ? `${String(r.key).toLowerCase()}|${String(r.date)}` : '')
+          .filter(Boolean);
         try {
-          if (window.AndroidBridge && typeof window.AndroidBridge.clearNytPendingResults === 'function') {
+          if (window.AndroidBridge && typeof window.AndroidBridge.consumeNytPendingResults === 'function') {
+            window.AndroidBridge.consumeNytPendingResults(JSON.stringify(keys));
+          } else if (window.AndroidBridge && typeof window.AndroidBridge.clearNytPendingResults === 'function') {
             window.AndroidBridge.clearNytPendingResults();
           }
         } catch (e) {}
@@ -8599,9 +8722,7 @@
       targets.forEach((nyt) => {
         const archivedMatch = state.games.find((g) => g && g.archived && HubCore.matchNytSyncKey(g.url) === nyt.key);
         if (archivedMatch) {
-          delete archivedMatch.archived;
-          archivedMatch.addedCycleKey = getCycleDateKey(archivedMatch.resetTime, archivedMatch.resetZone);
-          recomputeGameStatsFromHistory(archivedMatch);
+          restoreUnarchivedGame(archivedMatch);
           addedNames.push(archivedMatch.name);
           return;
         }
@@ -8766,6 +8887,14 @@
     };
 
     window.onNytSyncResult = function (payload) {
+      if (payload && payload.alreadyRunning) {
+        nytSyncUiState.syncing = true;
+        renderNytSyncCard();
+        if (typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onNytDone) {
+          HubPullRefresh.onNytDone({ ok: true, alreadyRunning: true }, null);
+        }
+        return;
+      }
       nytSyncUiState.syncing = false;
       const src = nytSyncPendingSource
         || (payload && payload.source)
@@ -8958,6 +9087,9 @@
       renderAutoBackupStatus(status);
       if (wasBusy && status && status.enabled && !status.error) showToast('Backup saved', status.lastName || 'Saved to your backup folder.', 'emerald');
     };
+    window.onAutoBackupPickerCancelled = function () {
+      autoBackupBusy = false;
+    };
     let autoBackupBusy = false;
 
     // ---- Opt-in update check (Settings → About) ----
@@ -8993,7 +9125,7 @@
       }
       if (res.ok) {
         state.settings.lastUpdateCheckAt = Date.now();
-        saveState({ sync: false, keeps: ['dashboard'] });
+        saveState({ sync: false, keeps: ['dashboard', 'stats', 'settings'] });
       }
       if (out && manual) {
         out.textContent = !res.ok ? "Couldn't reach GitHub. Try again later."
@@ -9065,7 +9197,9 @@
       if (s.state === 'downloading') {
         setUpdateBanner(s.percent >= 0 ? `Downloading… ${s.percent}%` : 'Downloading…', s.percent, true);
       } else if (s.state === 'installing') {
-        setUpdateBanner('Downloaded. Confirm the install on the next screen.', 100, false);
+        setUpdateBanner('Preparing installer…', 100, true);
+      } else if (s.state === 'confirming') {
+        setUpdateBanner("Tap Update in Android's prompt, or tap Update here to try again.", -1, false);
       } else if (s.state === 'permission') {
         setUpdateBanner('Allow "Install unknown apps" for Dailies, then come back and tap Update.', -1, false);
         showToast('One more step', 'Turn on "Allow from this source" for Dailies, then tap Update again.', 'indigo');
@@ -9133,16 +9267,12 @@
     const REDUCED_MOTION = (() => { try { if (localStorage.getItem('dailies_test_motion') === '1') return false; return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
     let tabAnimating = false;
     let tabSlidePending = false;
+    const tabScrollPositions = { dashboard: 0, stats: 0, settings: 0 };
 
     /**
      * Pager for the three tabs: the real neighbouring page sits beside the current one and both move
      * together (no snapshot copies, no cross-fade), like Android's ViewPager.
      */
-    /** How far down the page is scrolled, 0 (top) to 1 (bottom). */
-    function scrollFraction() {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    }
     /** Scrolls straight to `y` (no smooth scrolling). */
     function jumpScroll(y) {
       try { window.scrollTo({ top: Math.max(0, Math.round(y)), left: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, Math.max(0, Math.round(y))); }
@@ -9154,14 +9284,9 @@
      */
     const NavIndicator = {
       el() { return this._el || (this._el = document.getElementById('navIndicator')); },
-      // The tabs' boxes are measured once (and again when the screen size or text size changes), and only
-      // what changed is written (1.8.9): while a finger drags a page this runs every frame, and measuring
-      // and rewriting the highlight's size and place each time was about half of that frame's work.
       rects: null,
       measure() {
         this.rects = {};
-        // Exact (fractional) boxes, relative to the bar: offsetLeft and friends are whole pixels, which put
-        // the highlight up to a third of a pixel off its tab (1.8.9).
         const ind = this.el();
         const host = ind && ind.offsetParent;
         const hr = host ? host.getBoundingClientRect() : { left: 0, top: 0 };
@@ -9177,23 +9302,49 @@
         return this.rects[tab] || null;
       },
       last: {},
+      _glideAnim: null,
       put(el, prop, value) {
         if (this.last[prop] === value) return;
         this.last[prop] = value;
         el.style[prop] = value;
       },
+      cancelGlide() {
+        if (this._glideAnim) {
+          try { this._glideAnim.cancel(); } catch (e) {}
+          this._glideAnim = null;
+        }
+      },
       /** Between tab `a` (t = 0) and tab `b` (t = 1); `ms`/`ease` animate, otherwise it moves at once. */
-      set(a, b, t, ms, ease) {
+      set(a, b, t, ms, ease, fromT) {
         const el = this.el();
         const ra = this.rect(a);
         const rb = this.rect(b || a) || ra;
         if (!el || !ra) return;
+        this.cancelGlide();
         const k = Math.max(0, Math.min(1, t || 0));
         const x = ra.x + (rb.x - ra.x) * k;
-        // Tabs within half a pixel of each other's width count as the same width: only the position moves
-        // (a width change can't run on the GPU).
         const same = Math.abs(ra.w - rb.w) < 0.5;
         const w = same ? ra.w : ra.w + (rb.w - ra.w) * k;
+        if (ms && typeof fromT === 'number' && typeof el.animate === 'function' && same) {
+          const k0 = Math.max(0, Math.min(1, fromT));
+          const x0 = ra.x + (rb.x - ra.x) * k0;
+          this.put(el, 'transition', 'none');
+          this.put(el, 'width', `${w}px`);
+          this.put(el, 'height', `${ra.h}px`);
+          this.put(el, 'top', `${ra.y}px`);
+          this.put(el, 'transform', `translate3d(${x}px,0,0)`);
+          this.put(el, 'opacity', '1');
+          if (Math.abs(x - x0) > 0.25) {
+            const anim = el.animate(
+              [{ transform: `translate3d(${x0}px,0,0)` }, { transform: `translate3d(${x}px,0,0)` }],
+              { duration: ms, easing: ease || 'cubic-bezier(0.2, 0, 0, 1)' }
+            );
+            this._glideAnim = anim;
+            const clear = () => { if (this._glideAnim === anim) this._glideAnim = null; };
+            if (anim && anim.finished) anim.finished.then(clear, clear);
+          }
+          return;
+        }
         this.put(el, 'transition', ms ? (same ? `transform ${ms}ms ${ease}` : `transform ${ms}ms ${ease}, width ${ms}ms ${ease}`) : 'none');
         this.put(el, 'width', `${w}px`);
         this.put(el, 'height', `${ra.h}px`);
@@ -9201,25 +9352,26 @@
         this.put(el, 'transform', `translate3d(${x}px,0,0)`);
         this.put(el, 'opacity', '1');
       },
-      // The tabs' boxes are kept (measured on first use, after a resize and a text size change): measuring
-      // here, as a slide lands, made the browser lay the whole page out on the spot (1.8.10).
       place(tab) { this.set(tab, tab, 0); }
     };
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        NavIndicator.measure();
+        if (!tabAnimating && !Pager.neighbour) NavIndicator.place(activeTab);
+      }).catch(() => {});
+    }
     let resizeTimer = 0;
     window.addEventListener('resize', () => {
       Pager._w = 0;
       NavIndicator.measure();
       NavIndicator.place(activeTab);
-      // Parked pages sit at the old width: park them again at the new one (once resize settles).
       document.querySelectorAll('.tab-page.parked').forEach((el) => { el.dataset.redraw = '1'; });
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => { resizeTimer = 0; if (typeof parkSoon === 'function') parkSoon(); }, 120);
     });
 
     const Pager = {
-      neighbour: null, // { tab, el, dir }
-      // Measured once (and again after a resize, 1.8.9): read while a finger drags a page, the width made the
-      // browser work out the page's styles again on the spot, twice a frame (most of the drag's own work).
+      neighbour: null, // { tab, el, dir, scroll, dy }
       _w: 0,
       width() { return this._w || (this._w = (document.documentElement.clientWidth || window.innerWidth || 400) + 24); },
       /** Puts `tab`'s page beside the current one, rendered and ready to slide in from `dir`. */
@@ -9228,7 +9380,6 @@
         const el = document.getElementById(TAB_VIEW_IDS[tab]);
         if (!cur || !el || el === cur) return null;
         if (this.neighbour && this.neighbour.tab === tab) { this.neighbour.dir = dir; return this.neighbour; }
-        // Set up when the finger touched down (prime): nothing to do here but say which way.
         if (this.primed) {
           const pn = dir > 0 ? this.primed.next : this.primed.prev;
           if (pn && pn.tab === tab) { this.neighbour = pn; return pn; }
@@ -9236,22 +9387,12 @@
         }
         this.detach();
         prepareTab(tab);
-        // (#m3Scaffold is position: relative with overflow-x: clip in app.css, so pages slid off to the
-        // side never widen the page. It used to be switched on here and off after each slide, and each
-        // switch laid all three pages out again: a long frame as the finger started moving.)
-        // The new page keeps the same relative scroll position (e.g. 80% of the way down), so it
-        // comes in already at the spot it will stay at once it's the current page.
-        // Every measurement of the current page is read before the new one is shown, so the browser
-        // lays the page out once here instead of after each style change.
-        const { box, top, scroll } = this.slideGeometry(cur, el);
+        const { box, top, scroll } = this.slideGeometry(cur, el, tab);
         const w = this.width();
         const pk = el.__parked;
         let dy = 0;
         if (el.classList.contains('parked') && pk && pk.dir === dir && pk.w === w
           && Math.abs(pk.left - box.left) < 0.01 && Math.abs(pk.width - box.width) < 0.01) {
-          // 1.8.10+: already waiting beside the screen and drawn on its GPU layer: carry any vertical scroll
-          // delta `dy = top - pk.top` inside `translate3d` instead of rewriting `style.top`, so swiping right
-          // after a vertical scroll needs zero layout or paint work on the first drag frame.
           dy = top - pk.top;
           if (Math.abs(dy) > 0.01) {
             el.style.transform = `translate3d(${dir * w}px,${dy}px,0)`;
@@ -9265,86 +9406,53 @@
         return this.neighbour;
       },
       detach() {
-        // While primed the neighbours wait where they are (their animations hold them there).
         if (this.primed) { this.neighbour = null; return; }
         this.stopDrag();
         const n = this.neighbour;
         this.neighbour = null;
         if (!n || n.tab === activeTab) return;
-        // A cancelled swipe: a parked page goes back beside the screen (keeping what's drawn).
         if (n.el.classList.contains('parked')) { this.park(n.tab, false); return; }
         n.el.classList.add('hidden'); n.el.style.cssText = '';
       },
       /**
-       * Parking (1.8.4): the pages next to the current one wait beside the screen, laid out and already
-       * drawn, so a swipe to them has nothing left to draw (the first swipe to a page used to stutter
-       * while it was drawn for the first time). #m3Scaffold clips them, so they never lengthen or widen
-       * the page. With `draw`, the page is first shown for a moment at 0.4% opacity, so the browser
-       * draws it (it doesn't draw what's off screen), then moved aside.
-       */
-      /**
-       * Where `el` goes beside the current page `cur` to slide in: the same relative scroll position (e.g.
-       * 80% of the way down), so it comes in at the spot it will stay at once it's the current page.
+       * Where `el` goes beside the current page `cur` to slide in at its remembered per-tab scroll offset.
        * Every measurement is read before anything is changed, so the page is laid out once.
        */
-      slideGeometry(cur, el) {
-        const frac = scrollFraction();
+      slideGeometry(cur, el, targetTab) {
         const docH = document.documentElement.scrollHeight;
-        // The hub's sticky header pulls itself up over the scaffold's top padding with a negative margin,
-        // which collapses through the hub section: its offsetTop reads 0 although its content starts
-        // below the padding. Undo that collapse so the new page comes in exactly where it will stay
-        // (it used to arrive one status bar + 18px too high and drop into place when the slide ended).
         const firstChild = cur.firstElementChild;
         const collapsed = firstChild ? parseFloat(getComputedStyle(firstChild).marginTop) || 0 : 0;
-        // Exact (fractional) positions: offsetTop / offsetLeft are rounded to whole pixels, so a page could
-        // land a quarter of a pixel from where it slid in (a tiny jump as the slide ended, 1.8.9).
         const scrollY = Math.max(0, window.scrollY);
         const cr = cur.getBoundingClientRect();
         const sr = (cur.offsetParent || document.body).getBoundingClientRect();
         const box = { left: cr.left - sr.left, top: cr.top - sr.top - collapsed, width: cr.width, height: cr.height };
-        // Pages off screen stay laid out (clipped to no height, see .tab-page in app.css), so the new
-        // page's height is known without showing it first.
         const newMax = Math.max(0, docH - box.height + el.scrollHeight - window.innerHeight);
-        const scroll = Math.round(frac * newMax);
+        const savedScroll = targetTab && typeof tabScrollPositions[targetTab] === 'number' ? tabScrollPositions[targetTab] : 0;
+        const scroll = Math.min(newMax, Math.max(0, Math.round(savedScroll)));
         return { box, top: box.top + scrollY - scroll, scroll };
       },
-      park(tab, draw) {
+      park(tab) {
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
         const el = document.getElementById(TAB_VIEW_IDS[tab]);
         if (!cur || !el || el === cur || REDUCED_MOTION) return;
-        // 1.8.8: parked (and drawn ahead) where it will slide in from, at this scroll position. It used to
-        // wait as if the page were scrolled to the top, so after scrolling down, the part that slid in
-        // hadn't been drawn yet and was drawn during the slide.
-        const { box, top } = this.slideGeometry(cur, el);
+        const { box, top } = this.slideGeometry(cur, el, tab);
         const base = `position:absolute;left:${box.left}px;width:${box.width}px;margin:0;will-change:transform;pointer-events:none;transition:none;`;
         const dir = TAB_ORDER.indexOf(tab) > TAB_ORDER.indexOf(activeTab) ? 1 : -1;
         const aside = `${base}top:${top}px;transform:translate3d(${dir * this.width()}px,0,0)`;
         el.classList.add('parked');
-        // Where it waits, so a swipe can tell that it needn't be touched (see attach).
+        el.classList.remove('hidden');
         el.__parked = { left: box.left, top, width: box.width, dir, w: this.width() };
         el.__parkedAt = window.scrollY;
-        if (!draw) { el.style.cssText = aside; return; }
         el.__drawnAt = window.scrollY;
-        // On screen exactly where it will slide in, nearly invisible, for a few frames.
-        el.style.cssText = `${base}top:${top}px;opacity:0.004;transform:translate3d(0,0,0)`;
-        const token = (el.__parkToken = (el.__parkToken || 0) + 1);
-        const done = () => {
-          if (this.drawing && this.drawing.el === el) this.drawing = null;
-          if (el.__parkToken !== token || !el.classList.contains('parked') || (this.neighbour && this.neighbour.el === el)) return;
-          el.style.cssText = aside;
-        };
-        this.drawing = { el, done, tab };
-        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 250)));
+        // Always park cleanly off-screen (never overlay a full-viewport 0.4% opacity layer over the active page).
+        el.style.cssText = aside;
       },
-      drawing: null, // { el, done, tab }: the page being drawn ahead right now
-      /** A finger landed: the page being drawn ahead goes aside now, to be drawn again when idle. */
+      drawing: null,
       stopDrawing() {
         const d = this.drawing;
         if (!d) return;
         this.drawing = null;
-        d.el.dataset.redraw = '1';
-        d.done();
-        parkSoon();
+        if (typeof d.done === 'function') d.done();
       },
       unpark(el) {
         if (this.drawing && this.drawing.el === el) this.drawing = null;
@@ -9355,92 +9463,28 @@
       },
       /** Places both pages for a finger offset of `dx` px (no animation). */
       follow(dx) {
-        if ((activeTab === 'dashboard' && dx > 0) || (activeTab === 'settings' && dx < 0)) dx = 0;
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
         const n = this.neighbour;
         const w = this.width();
         if (this.primed) {
-          // 1.8.10: everything was set up when the finger touched down, so a frame only moves the
-          // animations to the finger's position, whichever way it goes.
           const t = Math.max(0, Math.min(2000, 1000 - dx / w * 1000));
           for (const a of this.primed.anims) a.currentTime = t;
           return;
         }
         if (n && cur && this.dragWith(cur, n, w)) {
-          // 1.8.9: the pages and the bar's highlight are paused animations set to the finger's position.
-          // Moving them by rewriting their style every frame made the browser rebuild its layers each
-          // time: that, not drawing, was most of each frame's work while a finger dragged a page.
           const t = Math.max(0, Math.min(1, -dx * n.dir / w)) * 1000;
           for (const a of this.drag.anims) a.currentTime = t;
-          // Tabs of different widths (larger text, longer labels): the highlight follows the usual way.
           if (!this.drag.ind) NavIndicator.set(activeTab, n.tab, Math.abs(dx) / w);
           return;
         }
         this.stopDrag();
         if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${dx}px,0,0)`; }
         if (n) n.el.style.transform = `translate3d(${dx + n.dir * w}px,${n.dy || 0}px,0)`;
-        // The bar's highlight slides the same fraction of the way to the neighbouring tab.
         if (n) NavIndicator.set(activeTab, n.tab, Math.abs(dx) / w);
         else NavIndicator.set(activeTab, activeTab, 0);
       },
-      /**
-       * Swipes, 1.8.10: when a finger touches down, the current page, both neighbours (already waiting
-       * beside the screen, drawn) and the bar's highlight get paused animations covering a swipe either
-       * way, set to where they are now (nothing on screen changes). A swipe then only moves them. Setting
-       * them up (and the page beside the screen) in the swipe's first frame made that frame late, which a
-       * quick swipe, having moved far by then, showed as a jump. A tap or a scroll throws them away.
-       * Time 0..2000 ms is the current page at +width .. -width; 1000 is where it rests.
-       */
-      primed: null, // { anims, prev, next }
-      prime() {
-        if (this.primed || this.drag || this.neighbour || tabAnimating || REDUCED_MOTION) return;
-        const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
-        if (!cur || typeof cur.animate !== 'function') return;
-        const w = this.width();
-        const at = TAB_ORDER.indexOf(activeTab);
-        const ready = (tab, dir) => {
-          const el = tab && document.getElementById(TAB_VIEW_IDS[tab]);
-          const pk = el && el.__parked;
-          if (!el || !pk || !el.classList.contains('parked') || pk.dir !== dir || pk.w !== w) return null;
-          const g = this.slideGeometry(cur, el);
-          if (Math.abs(pk.left - g.box.left) > 0.01 || Math.abs(pk.width - g.box.width) > 0.01) return null;
-          return { tab, el, dir, scroll: g.scroll, dy: g.top - pk.top };
-        };
-        const prev = ready(TAB_ORDER[at - 1], -1);
-        const next = ready(TAB_ORDER[at + 1], 1);
-        // Both neighbours that exist must be ready (otherwise the swipe sets itself up as before).
-        if ((TAB_ORDER[at - 1] && !prev) || (TAB_ORDER[at + 1] && !next)) return;
-        const move = (el, from, to, dy = 0) => {
-          const a = el.animate([{ transform: `translate3d(${from}px,${dy}px,0)` }, { transform: `translate3d(${to}px,${dy}px,0)` }], { duration: 2000, fill: 'both', easing: 'linear' });
-          a.pause();
-          a.currentTime = 1000;
-          return a;
-        };
-        const anims = [move(cur, w, -w, 0)];
-        if (prev) anims.push(move(prev.el, 0, -2 * w, prev.dy));
-        if (next) anims.push(move(next.el, 2 * w, 0, next.dy));
-        const ind = NavIndicator.el();
-        const rc = NavIndicator.rect(activeTab);
-        const rp = prev && NavIndicator.rect(prev.tab);
-        const rn = next && NavIndicator.rect(next.tab);
-        const sameW = (r) => !r || Math.abs(r.w - rc.w) < 0.5;
-        let indAnim = false;
-        if (ind && rc && sameW(rp) && sameW(rn)) {
-          NavIndicator.set(activeTab, activeTab, 0);
-          const a = ind.animate([
-            { transform: `translate3d(${rp ? rp.x : rc.x}px,0,0)`, offset: 0 },
-            { transform: `translate3d(${rc.x}px,0,0)`, offset: 0.5 },
-            { transform: `translate3d(${rn ? rn.x : rc.x}px,0,0)`, offset: 1 }
-          ], { duration: 2000, fill: 'both', easing: 'linear' });
-          a.pause();
-          a.currentTime = 1000;
-          anims.push(a);
-          indAnim = true;
-        }
-        if (!indAnim) { anims.forEach((a) => a.cancel()); return; }
-        this.primed = { anims, prev, next };
-      },
-      /** Ends the primed animations; with `dx`, leaves everything where the finger had put it. */
+      primed: null,
+      prime() {},
       unprime(dx) {
         const pr = this.primed;
         if (!pr) return;
@@ -9455,14 +9499,13 @@
         }
         pr.anims.forEach((a) => a.cancel());
         if (typeof dx === 'number') {
-          // Settle those positions now, so a transition set next starts from them.
           if (cur) getComputedStyle(cur).transform;
           if (n) getComputedStyle(n.el).transform;
-          getComputedStyle(NavIndicator.el()).transform;
+          const indEl = NavIndicator.el();
+          if (indEl) getComputedStyle(indEl).transform;
         }
       },
-      drag: null, // { n, anims }: the paused animations a finger is moving
-      /** Sets up the drag's animations for neighbour `n` (once per neighbour). False where they can't run. */
+      drag: null, // { n, anims, ind }
       dragWith(cur, n, w) {
         if (this.drag && this.drag.n === n) return true;
         this.stopDrag();
@@ -9476,7 +9519,6 @@
           return a;
         };
         const anims = [move(cur, 0, -n.dir * w, 0), move(n.el, n.dir * w, 0, n.dy || 0)];
-        // The highlight too, when the two tabs are the same width (they are: three equal columns).
         if (ind && ra && rb && Math.abs(ra.w - rb.w) < 0.5) {
           NavIndicator.set(activeTab, activeTab, 0);
           anims.push(move(ind, ra.x, rb.x, 0));
@@ -9484,7 +9526,6 @@
         this.drag = { n, anims, ind: anims.length > 2 };
         return true;
       },
-      /** Ends the drag's animations, leaving everything exactly where the finger had put it (`dx`). */
       stopDrag(dx) {
         if (this.primed) { this.unprime(dx); return; }
         const d = this.drag;
@@ -9499,42 +9540,39 @@
           if (d.ind) NavIndicator.set(activeTab, d.n.tab, Math.max(0, Math.min(1, -dx * d.n.dir / w)));
         }
         d.anims.forEach((a) => a.cancel());
-        // Settle those positions now: a transition set next would otherwise start from where each one was
-        // before the drag (the animations' positions don't count as a starting point), a jump.
-        const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
-        if (cur) getComputedStyle(cur).transform;
-        getComputedStyle(d.n.el).transform;
-        if (d.ind) getComputedStyle(NavIndicator.el()).transform;
+        if (typeof dx === 'number') {
+          const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
+          if (cur) getComputedStyle(cur).transform;
+          getComputedStyle(d.n.el).transform;
+          if (d.ind) {
+            const indEl = NavIndicator.el();
+            if (indEl) getComputedStyle(indEl).transform;
+          }
+        }
       },
       /**
-       * The glide after the finger lifts (1.8.9): from `dx` to `target` with the page moving at `v` px/ms.
-       * The curve's starting speed is the finger's, then it eases out, so there's no change of pace at the
-       * moment of release. It starts a frame's travel ahead, where the finger would have taken the page by
-       * the time the glide's first frame is shown. From (nearly) rest, or moving away from the target (a
-       * cancelled swipe), it starts from rest.
+       * Continuous velocity-matched settle curve from exact release `dx` -> `target` (no artificial jump ahead).
        */
       settleCurve(dx, target, v, w) {
         const d = target - dx;
         const dist = Math.abs(d);
-        if (dist < 1) return { ms: 120, ease: 'linear', start: dx };
+        const span = Math.max(1, w || 360);
+        if (dist < 1) return { ms: 90, ease: 'linear', start: dx };
+        const frac = Math.min(1, dist / span);
         const toward = v * Math.sign(d); // px/ms towards the target
         if (toward <= 0.05) {
-          return { ms: Math.round(Math.max(220, Math.min(360, 180 + dist / w * 200))), ease: 'cubic-bezier(0.2, 0, 0, 1)', start: dx };
+          return { ms: Math.round(Math.max(145, Math.min(340, 145 + frac * 195))), ease: 'cubic-bezier(0.2, 0, 0, 1)', start: dx };
         }
-        const ahead = Math.min(dist * 0.2, toward * 12);
-        const left = dist - ahead;
-        const ms = Math.round(Math.max(200, Math.min(420, 2.2 * left / toward)));
-        // A cubic with evenly spaced time handles (1/3, 2/3) is exact in time: it starts at `slope` (the
-        // finger's speed, in progress per progress) and slows steadily to a stop. Above 3 it would overshoot.
-        const slope = Math.min(3, toward * ms / left);
-        return { ms, ease: `cubic-bezier(0.333, ${(slope / 3).toFixed(3)}, 0.667, 1)`, start: dx + Math.sign(d) * ahead };
+        const minMs = Math.round(135 + frac * 75);
+        const ms = Math.round(Math.max(minMs, Math.min(390, 2.15 * dist / toward)));
+        const slope = Math.min(3, (toward * ms) / dist);
+        return { ms, ease: `cubic-bezier(0.333, ${(slope / 3).toFixed(3)}, 0.667, 1)`, start: dx };
       },
       _activeFinish: null,
       _settlingEl: null,
       _deferFinish: false,
       _deferredPending: false,
       _lastSettledAt: 0,
-      _skipPrimeOnce: false,
       finishNow() {
         this._deferFinish = false;
         this._deferredPending = false;
@@ -9558,9 +9596,9 @@
         const ny = (n && n.dy) || 0;
         const w = this.width();
         const target = go && n ? -n.dir * w : 0;
+        const fromProgress = n ? Math.max(0, Math.min(1, (-dx * n.dir) / w)) : 0;
         const { ms, ease, start } = this.settleCurve(dx, target, n ? (v || 0) : (v || 0) * 0.2, w);
         const useWaapi = Boolean(cur && typeof cur.animate === 'function' && (!n || typeof n.el.animate === 'function'));
-        // With WAAPI we start the glide directly from `start` -> `target` with zero forced style flushes.
         if (useWaapi) {
           this.stopDrag();
         } else {
@@ -9590,18 +9628,12 @@
             if (watchEl === n.el) watchAnim = a;
           }
         } else {
-          if (start !== dx) {
-            if (cur) { cur.style.transition = 'none'; cur.style.transform = `translate3d(${start}px,0,0)`; }
-            if (n) { n.el.style.transition = 'none'; n.el.style.transform = `translate3d(${start + n.dir * w}px,${ny}px,0)`; }
-            if (cur) getComputedStyle(cur).transform;
-            if (n) getComputedStyle(n.el).transform;
-          }
           const tr = `transform ${ms}ms ${ease}`;
           if (cur) { cur.style.transition = tr; cur.style.transform = `translate3d(${target}px,0,0)`; }
           if (n) { n.el.style.transition = tr; n.el.style.transform = `translate3d(${target + n.dir * w}px,${ny}px,0)`; }
         }
-        // The highlight glides to the tab the page lands on, with the same timing.
-        if (n) NavIndicator.set(activeTab, n.tab, go ? 1 : 0, ms, ease); else NavIndicator.set(activeTab, activeTab, 0, ms, ease);
+        if (n) NavIndicator.set(activeTab, n.tab, go ? 1 : 0, ms, ease, fromProgress);
+        else NavIndicator.set(activeTab, activeTab, 0, ms, ease, 0);
 
         let finished = false;
         let timerId = 0;
@@ -9647,6 +9679,9 @@
     let pendingTabSlideFlush = null;
     const INTERACTIVE_TAP_SELECTOR = '.fold-head, button, a, label, input, select, [role="button"], [data-action]';
     let postSwipeTapGuard = null;
+    let lastSyntheticTapTarget = null;
+    let lastSyntheticTapAt = 0;
+    let dispatchingSyntheticTap = false;
 
     const clearPostSwipeTapGuard = () => {
       if (!postSwipeTapGuard) return;
@@ -9660,14 +9695,18 @@
       return { x: Number(e && e.clientX) || 0, y: Number(e && e.clientY) || 0 };
     };
 
+    const cancelTapGuardHold = () => {
+      clearPostSwipeTapGuard();
+      if (Pager._deferFinish) {
+        Pager._deferFinish = false;
+        if (Pager._deferredPending) Pager.finishNow();
+      }
+    };
+
     const onTapGuardStart = (e) => {
       if (e.type === 'pointerdown' && e.pointerType === 'touch') return;
       if (e && e.touches && e.touches.length > 1) {
-        clearPostSwipeTapGuard();
-        if (Pager._deferFinish) {
-          Pager._deferFinish = false;
-          if (Pager._deferredPending) Pager.finishNow();
-        }
+        cancelTapGuardHold();
         return;
       }
       const target = e && e.target && e.target.closest ? e.target.closest(INTERACTIVE_TAP_SELECTOR) : null;
@@ -9679,10 +9718,7 @@
       const recentlySettled = (Date.now() - Pager._lastSettledAt) < 420;
 
       if (inSettling) {
-        // Keep the settling page's layout & scroll offset locked while the finger is down so
-        // Android WebView doesn't shift the tapped control mid-touch and cancel the click.
         Pager._deferFinish = true;
-        Pager._skipPrimeOnce = true;
       } else if (Pager._activeFinish && !onNav) {
         Pager.finishNow();
       }
@@ -9725,11 +9761,7 @@
       const guard = postSwipeTapGuard;
       const tooLong = Boolean(guard && (Date.now() - guard.startedAt) >= 350);
       if (!guard || guard.moved || tooLong) {
-        clearPostSwipeTapGuard();
-        if (Pager._deferFinish) {
-          Pager._deferFinish = false;
-          if (Pager._deferredPending) Pager.finishNow();
-        }
+        cancelTapGuardHold();
         return;
       }
       guard.timer = setTimeout(() => {
@@ -9742,7 +9774,11 @@
           Pager.finishNow();
         }
         if (shouldSynthesize && guard.target && guard.target.isConnected) {
+          lastSyntheticTapTarget = guard.target;
+          lastSyntheticTapAt = Date.now();
+          dispatchingSyntheticTap = true;
           try { guard.target.click(); } catch (err) {}
+          dispatchingSyntheticTap = false;
         }
       }, 55);
     };
@@ -9753,14 +9789,18 @@
     window.addEventListener('pointermove', onTapGuardMove, { passive: true, capture: true });
     window.addEventListener('touchend', onTapGuardEnd, { passive: true, capture: true });
     window.addEventListener('pointerup', onTapGuardEnd, { passive: true, capture: true });
-    window.addEventListener('touchcancel', () => {
-      clearPostSwipeTapGuard();
-      if (Pager._deferFinish) {
-        Pager._deferFinish = false;
-        if (Pager._deferredPending) Pager.finishNow();
+    window.addEventListener('touchcancel', cancelTapGuardHold, { passive: true, capture: true });
+    window.addEventListener('pointercancel', cancelTapGuardHold, { passive: true, capture: true });
+    window.addEventListener('click', (e) => {
+      if (!dispatchingSyntheticTap && lastSyntheticTapTarget && (Date.now() - lastSyntheticTapAt) < 320) {
+        const hit = e && e.target && e.target.closest ? e.target.closest(INTERACTIVE_TAP_SELECTOR) : null;
+        if (hit === lastSyntheticTapTarget || (lastSyntheticTapTarget.contains && lastSyntheticTapTarget.contains(e.target))) {
+          lastSyntheticTapTarget = null;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
       }
-    }, { passive: true, capture: true });
-    window.addEventListener('click', () => {
       if (postSwipeTapGuard) {
         postSwipeTapGuard.clickSeen = true;
         clearPostSwipeTapGuard();
@@ -9789,15 +9829,20 @@
       setVisual(pullPx, ready, spinning, animate) {
         const el = this.el();
         if (!el) return;
+        const active = Boolean(spinning || pullPx > 0);
+        el.classList.toggle('active', active);
         el.classList.toggle('animating', Boolean(animate));
         el.classList.toggle('ready', Boolean(ready));
         el.classList.toggle('spinning', Boolean(spinning));
+        const svg = el.querySelector('svg');
         if (spinning) {
+          if (svg) svg.style.transform = '';
           el.style.opacity = '1';
           el.style.transform = 'translate3d(0, 14px, 0) scale(1)';
           return;
         }
         if (pullPx <= 0) {
+          if (svg) svg.style.transform = '';
           el.style.opacity = '0';
           el.style.transform = 'translate3d(0, -56px, 0) scale(0.76)';
           return;
@@ -9807,7 +9852,6 @@
         const scale = 0.78 + progress * 0.22;
         el.style.opacity = String(Math.min(1, progress * 1.15));
         el.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-        const svg = el.querySelector('svg');
         if (svg) svg.style.transform = `rotate(${Math.round(progress * 260)}deg)`;
       },
       start() {
@@ -9879,29 +9923,22 @@
           calendarYear = parseInt(cycleParts[0], 10) || new Date().getFullYear();
           calendarMonth = (parseInt(cycleParts[1], 10) || (new Date().getMonth() + 1)) - 1;
         }
-        // Already drawn for this data and month: skip the (largest) render, so a swipe starts smoothly.
         if (statsRenderKey() !== statsRenderedKey) renderStatsAndCharts();
       } else if (tab === 'settings') {
-        // Redrawn only when something it shows changed (1.8.3): rebuilding it, every app-icon picture
-        // included, at the start of each swipe was most of the stutter going to Settings.
         if (settingsRenderKey() !== settingsRenderedKey) {
           renderSettingsControls();
           renderNotificationsView();
           settingsRenderedKey = settingsRenderKey();
-        } else {
-          renderNotificationButton(); // Android's notification permission can change outside the app
         }
         updateLiveTimers();
       } else {
         renderKPIs();
-        // The cards are redrawn only when something on them changed (their countdowns tick by themselves).
         if (dashboardRenderKey() !== dashboardRenderedKey) renderGamesGrid();
         updateLiveTimers();
       }
     }
     let dashboardRenderedKey = '';
     let settingsRenderedKey = '';
-    /** What Settings shows depends on the saved state and the page's look (theme, accents, cards). */
     function settingsRenderKey() {
       const r = document.documentElement;
       return [stateRev, state.games.length, r.getAttribute('data-theme'), r.getAttribute('data-gold'), r.getAttribute('data-ruby'),
@@ -9927,16 +9964,15 @@
         if (Pager._activeFinish) Pager.finishNow();
       }
       const previous = activeTab;
-      // A tap on another tab slides the pages too (a swipe has already slid them).
+      if (previous && previous !== normalized) {
+        tabScrollPositions[previous] = Math.max(0, Math.round(window.scrollY || 0));
+      }
       if (previous !== normalized && !(anim && anim.settled) && !REDUCED_MOTION && !tabAnimating) {
         const dir = TAB_ORDER.indexOf(normalized) > TAB_ORDER.indexOf(previous) ? 1 : -1;
         if (Pager.attach(normalized, dir)) {
           const curEl = document.getElementById(TAB_VIEW_IDS[previous]);
           const attached = Pager.neighbour;
           Pager.activateIncomingHitTest(curEl, attached);
-          // Start the slide a frame later: the next frame lays out and paints the new page (still off
-          // to the side), which on a phone can take longer than a frame. Started together, that slow
-          // frame swallowed the start of the slide and the page jumped instead of gliding in.
           tabSlidePending = true;
           pendingTabSlideTarget = normalized;
           let cancelledPending = false;
@@ -9964,11 +10000,7 @@
           return;
         }
       }
-      // A tap without the slide keeps the same relative scroll position too. (After a slide the scroll
-      // position is known already: reading it here made the browser work out the styles twice as it landed.)
-      const frac = anim && typeof anim.scroll === 'number' ? 0 : scrollFraction();
       activeTab = normalized;
-      // Leaving Settings closes its open section (1.9.2), out of sight once the page has slid away.
       if (previous === 'settings' && normalized !== 'settings') closeSettingsSection({ instant: true });
       if (normalized !== 'dashboard') hideReturnPrompt();
       syncBackInterceptState();
@@ -9987,8 +10019,6 @@
             if (Pager.drawing && Pager.drawing.el === views[k]) Pager.drawing = null;
             views[k].classList.remove('parked'); views[k].__parkToken = (views[k].__parkToken || 0) + 1; views[k].__parked = null;
           }
-          // Pages off screen stay laid out for instant swipes, clipped out of sight with pointer-events:none
-          // and aria-hidden="true" (toggling `inert` restyled the entire 400+ node subtree on swipe settle).
           const el = views[k];
           if (!off) {
             if (el.inert) el.inert = false;
@@ -10015,14 +10045,21 @@
       NavIndicator.place(normalized);
       if (!(anim && anim.prepared)) prepareTab(normalized);
       if (previous !== normalized) {
-        if (anim && typeof anim.scroll === 'number') jumpScroll(anim.scroll);
-        else jumpScroll(frac * Math.max(0, document.documentElement.scrollHeight - window.innerHeight));
+        const targetScroll = (anim && typeof anim.scroll === 'number')
+          ? anim.scroll
+          : Math.min(Math.max(0, document.documentElement.scrollHeight - window.innerHeight), Math.max(0, tabScrollPositions[normalized] || 0));
+        jumpScroll(targetScroll);
         syncAppScrolled();
       }
-      // The page just left is drawn already: park it at the new scrollY so an immediate swipe back is primed.
-      if (previous !== normalized && views[previous] && Math.abs(TAB_ORDER.indexOf(previous) - TAB_ORDER.indexOf(normalized)) === 1) Pager.park(previous, false);
+      if (normalized === 'settings') {
+        whenIdle(() => renderNotificationButton(), 1200);
+      }
+      if (previous !== normalized && views[previous] && Math.abs(TAB_ORDER.indexOf(previous) - TAB_ORDER.indexOf(normalized)) === 1) {
+        requestAnimationFrame(() => {
+          if (activeTab === normalized && !tabAnimating && !Pager.neighbour) Pager.park(previous, false);
+        });
+      }
       parkSoon();
-      // Bring the page just left up to date while idle (e.g. the hub's cards after an hour ticks over).
       if (previous !== normalized) queueTabPrerender();
     }
 
@@ -10147,6 +10184,8 @@
       if (themedSelectOpen) themedSelectOpen.close();
       const el = document.getElementById(id);
       if (!el) return;
+      if (id === 'modalTheme' && themeChoicesDirty) renderThemeChoices();
+      if (id === 'modalAchievements' && typeof achievementsGridDirty !== 'undefined' && achievementsGridDirty) renderAchievements(true);
       const wasOpen = isModalOpen(id);
       cancelPendingModalClose(id, el);
       const triggerFocus = !wasOpen ? document.activeElement : null;
@@ -10218,6 +10257,11 @@
             clearTimeout(urlInputDebounceTimer);
             urlInputDebounceTimer = null;
           }
+          try {
+            if (window.AndroidBridge && typeof window.AndroidBridge.cancelWebsiteScrape === 'function') {
+              window.AndroidBridge.cancelWebsiteScrape();
+            }
+          } catch (e) {}
         }
       } else if (id === 'modalDeleteGame') {
         document.getElementById('deleteGameId').value = '';
@@ -10468,7 +10512,13 @@
       closeModal('modalDuplicateGame');
       if (!dup || !target || dup.id === target.id) return;
 
-      if (target.archived) delete target.archived;
+      if (target.archived) restoreUnarchivedGame(target);
+
+      const dupZone = HubCore.normalizeZone(dup.resetZone);
+      const targetZone = HubCore.normalizeZone(target.resetZone);
+      if (dup.resetTime !== target.resetTime || dupZone !== targetZone) {
+        applyScheduleChange(dup, { resetTime: dup.resetTime, resetZone: dupZone }, { resetTime: target.resetTime, resetZone: targetZone }, state.historyLogs);
+      }
 
       const extraUrls = [dup.url, ...(Array.isArray(dup.altUrls) ? dup.altUrls : [])]
         .filter((u) => u && normalizeUrlKey(u) !== normalizeUrlKey(target.url));
@@ -10583,7 +10633,14 @@
       if (m.game.archived) {
         btn.textContent = `Unarchive ${m.game.name}`;
         btn.onclick = () => {
-          delete m.game.archived;
+          const prevAdded = m.game.addedCycleKey || '';
+          restoreUnarchivedGame(m.game);
+          recordChange({
+            kind: 'archive',
+            archived: false,
+            name: m.game.name,
+            before: [{ id: m.game.id, archived: true, added: prevAdded }]
+          });
           closeAddModal();
           saveState({ syncNow: true });
           renderVisibleTab();
@@ -11448,7 +11505,22 @@
           try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
         }
       }
-      saveLaunchPrefs();
+      setTimeout(() => whenIdle(saveLaunchPrefs, 2500), 1800);
+
+      if (IS_WEB && window.visualViewport) {
+        let baseVh = window.visualViewport.height || window.innerHeight || 0;
+        const syncWebKeyboard = () => {
+          const vv = window.visualViewport;
+          if (!vv) return;
+          if (vv.height > baseVh) baseVh = vv.height;
+          const focusedInput = Boolean(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName));
+          const kbOpen = focusedInput && (baseVh - vv.height) > 120;
+          document.documentElement.classList.toggle('web-kb-open', kbOpen);
+        };
+        window.visualViewport.addEventListener('resize', syncWebKeyboard);
+        document.addEventListener('focusin', syncWebKeyboard);
+        document.addEventListener('focusout', () => setTimeout(syncWebKeyboard, 80));
+      }
 
       try {
         const params = new URLSearchParams(window.location.search);
@@ -11629,6 +11701,7 @@
       };
       historyBlock.addEventListener('touchstart', (e) => {
         if (histRaf) { cancelAnimationFrame(histRaf); histRaf = 0; }
+        if (e.target && e.target.closest && e.target.closest('.hist-score, input, select')) { hs = null; return; }
         const w = historyBlock.offsetWidth || 320;
         hs = e.touches && e.touches.length === 1
           ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false, moved: false, w, span: w + 16, el: histList(), preview: null, previewDir: 0, samples: [] }
@@ -11835,9 +11908,16 @@
       });
 
       // Horizontal swipe left/right to switch tabs (Daily Hub <-> Streaks & Log <-> Settings).
-      // The current page and its real neighbour follow the finger, then glide or spring back.
+      // The current page and its real neighbour attach only once a horizontal swipe locks (zero WAAPI churn on vertical scrolls).
       let swipe = null;
       let swipeRaf = 0;
+      let hubPull = null;
+      let hubPullMoveAttached = false;
+      const detachHubPullMove = () => {
+        if (!hubPullMoveAttached) return;
+        hubPullMoveAttached = false;
+        document.removeEventListener('touchmove', onHubPullMove);
+      };
       const flushPageSwipe = () => {
         swipeRaf = 0;
         if (!swipe || !swipe.locked || REDUCED_MOTION) return;
@@ -11848,25 +11928,31 @@
       document.addEventListener('touchstart', (e) => {
         if (swipeRaf) { cancelAnimationFrame(swipeRaf); swipeRaf = 0; }
         swipe = null;
-        if (Pager._skipPrimeOnce) {
-          Pager._skipPrimeOnce = false;
-          return;
-        }
-        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
+        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen) return;
+        if (tabAnimating && !Pager._activeFinish) return;
         const el = e.target;
-        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .overflow-x-auto, #historyBlock, #calendarSwipeArea, .recap-swipe, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer')) return;
+        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .overflow-x-auto, #historyBlock, #calendarSwipeArea, #recapCard, .recap-swipe, .gc-result-score, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer')) return;
         swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, raw: 0, nextIdx: -1, blocked: false, locked: false, samples: [] };
-        Pager.prime();
       }, { passive: true });
 
       document.addEventListener('touchmove', (e) => {
         if (!swipe || !e.touches || e.touches.length !== 1) return;
+        if (hubPull && hubPull.active) { swipe = null; return; }
         const dx = e.touches[0].clientX - swipe.x;
         const dy = e.touches[0].clientY - swipe.y;
         if (!swipe.locked) {
-          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; Pager.unprime(); return; } // a scroll
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; } // a scroll
           if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-          if (document.querySelector('#gamesGrid.drag-active')) { swipe = null; Pager.unprime(); return; }
+          if (document.querySelector('#gamesGrid.drag-active')) { swipe = null; return; }
+          // Chained swipe while a previous settle was still gliding: finish it cleanly so the next swipe takes over immediately.
+          if (Pager._activeFinish || Pager._deferFinish) {
+            clearPostSwipeTapGuard();
+            Pager.finishNow();
+          }
+          if (hubPull) {
+            hubPull = null;
+            detachHubPullMove();
+          }
           swipe.locked = true;
           setGestureDragging(true);
           swipe.x += dx > 0 ? 12 : -12; // start from where the swipe was recognised, no jump
@@ -11878,7 +11964,7 @@
         swipe.raw = raw;
         swipe.nextIdx = nextIdx;
         swipe.blocked = blocked;
-        swipe.dx = blocked ? 0 : raw; // stop cleanly at the first and last tab (no stretch)
+        swipe.dx = blocked ? (18 * Math.tanh((raw * 0.16) / 18)) : raw;
         const now = performance.now();
         swipe.samples.push({ t: now, x: raw });
         while (swipe.samples.length > 2 && now - swipe.samples[0].t > 100) swipe.samples.shift();
@@ -11897,23 +11983,22 @@
         }
         const sw = swipe;
         swipe = null;
-        if (!sw || !sw.locked) { Pager.unprime(); return; }
+        if (!sw || !sw.locked) return;
         setGestureDragging(false);
         if (Date.now() - cardDragEndedAt < 400) cancelled = true; // that touch reordered a card
         const w = Pager.width() || window.innerWidth || 400;
         const velocity = recentVelocity(sw.samples); // px per ms (0 if held still before release)
         const idx = TAB_ORDER.indexOf(activeTab);
-        const next = sw.dx < 0 ? idx + 1 : idx - 1;
+        const next = sw.raw < 0 ? idx + 1 : idx - 1;
         // A flick back against the drag direction cancels it.
-        const flickBack = Math.abs(velocity) > 0.3 && Math.sign(velocity) !== Math.sign(sw.dx);
-        const go = !cancelled && !flickBack && next >= 0 && next < TAB_ORDER.length &&
-          (Math.abs(sw.dx) > w * 0.32 || (Math.abs(velocity) > 0.32 && Math.abs(sw.dx) > 22));
+        const flickBack = Math.abs(velocity) > 0.3 && Math.sign(velocity) !== Math.sign(sw.raw);
+        const go = !cancelled && !sw.blocked && !flickBack && next >= 0 && next < TAB_ORDER.length &&
+          (Math.abs(sw.raw) > w * 0.32 || (Math.abs(velocity) > 0.32 && Math.abs(sw.raw) > 22));
         if (REDUCED_MOTION) {
           if (go) switchNavigation(TAB_ORDER[next], { settled: true });
           return;
         }
-        if (sw.dx === 0 && !go && !Pager.neighbour) {
-          Pager.unprime(0);
+        if (Math.abs(sw.dx) < 0.5 && !go && !Pager.neighbour) {
           Pager.detach();
           NavIndicator.place(activeTab);
           return;
@@ -11923,53 +12008,28 @@
       document.addEventListener('touchend', (e) => endSwipe(e, false), { passive: true });
       document.addEventListener('touchcancel', (e) => endSwipe(e, true), { passive: true });
 
-      // Pull down from the top of the Daily Hub to check for app updates and sync NYT results.
-      // Attach the non-passive touchmove listener ONLY when a touch starts at scrollY <= 2 on
-      // the Daily Hub, and detach it as soon as the gesture aborts or ends, so normal scrolling
-      // stays 100% on Chromium's GPU compositor thread.
-      let hubPull = null;
-      let hubPullMoveAttached = false;
-      const detachHubPullMove = () => {
-        if (!hubPullMoveAttached) return;
-        hubPullMoveAttached = false;
-        document.removeEventListener('touchmove', onHubPullMove);
-      };
-      const onHubPullMove = (e) => {
-        if (!hubPull || !e.touches || e.touches.length !== 1) {
+      // Pull down from the top of the Daily Hub (Android app) to check for app updates and sync NYT results.
+      // Passive-first: we observe touchmove passively until a real downward pull at scrollY <= 0 locks,
+      // and only THEN attach the non-passive listener so normal scrolls at the top of the Hub never block Chromium's compositor!
+      function onHubPullMove(e) {
+        if (!hubPull || !e.touches || e.touches.length !== 1 || !hubPull.active) {
           detachHubPullMove();
           return;
         }
-        if (activeTab !== 'dashboard' || HubPullRefresh.busy || document.querySelector('#gamesGrid.drag-active')) {
-          if (hubPull.active) {
-            setGestureDragging(false);
-            HubPullRefresh.setVisual(0, false, false, true);
-          }
+        if (activeTab !== 'dashboard' || HubPullRefresh.busy || (swipe && swipe.locked) || document.querySelector('#gamesGrid.drag-active')) {
+          setGestureDragging(false);
+          HubPullRefresh.setVisual(0, false, false, true);
           hubPull = null;
           detachHubPullMove();
           return;
         }
-        const dx = e.touches[0].clientX - hubPull.x;
         const dy = e.touches[0].clientY - hubPull.y;
-        if (!hubPull.active) {
-          if (dy < 8) {
-            if (dy < -8 || Math.abs(dx) > 12) {
-              hubPull = null;
-              detachHubPullMove();
-            }
-            return;
-          }
-          if (Math.abs(dx) > dy * 0.8) { hubPull = null; detachHubPullMove(); return; }
-          if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) { hubPull = null; detachHubPullMove(); return; }
-          hubPull.active = true;
-          setGestureDragging(true);
-        }
         if (dy <= 0) {
           hubPull.pulled = 0;
           hubPull.ready = false;
           HubPullRefresh.setVisual(0, false, false, false);
           return;
         }
-        // Damped rubber-band pull distance
         const pulled = Math.min(110, Math.pow(dy, 0.85) * 2.1);
         const wasReady = hubPull.ready;
         hubPull.pulled = pulled;
@@ -11977,34 +12037,60 @@
         if (hubPull.ready && !wasReady) haptic('tick');
         HubPullRefresh.setVisual(pulled, hubPull.ready, false, false);
         if (e.cancelable) e.preventDefault();
-      };
-      document.addEventListener('touchstart', (e) => {
-        hubPull = null;
-        detachHubPullMove();
-        if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
-        if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
-        if ((window.scrollY || document.documentElement.scrollTop || 0) > 2) return;
-        const el = e.target;
-        if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer, .gc-result-score')) return;
-        hubPull = { x: e.touches[0].clientX, y: e.touches[0].clientY, active: false, pulled: 0, ready: false };
-        hubPullMoveAttached = true;
-        document.addEventListener('touchmove', onHubPullMove, { passive: false });
-      }, { passive: true });
+      }
+      if (!IS_WEB) {
+        document.addEventListener('touchstart', (e) => {
+          hubPull = null;
+          detachHubPullMove();
+          if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
+          if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen || tabAnimating) return;
+          if ((window.scrollY || document.documentElement.scrollTop || 0) > 1) return;
+          const el = e.target;
+          if (el && typeof el.closest === 'function' && el.closest('input, textarea, select, #appHeader, .m4-floating-dock, #bottomNavWrapper, .return-sheet, .tsel-menu, #toastContainer, .gc-result-score')) return;
+          hubPull = { x: e.touches[0].clientX, y: e.touches[0].clientY, active: false, pulled: 0, ready: false };
+        }, { passive: true });
 
-      const endHubPull = (cancelled) => {
-        detachHubPullMove();
-        const p = hubPull;
-        hubPull = null;
-        if (!p || !p.active) return;
-        setGestureDragging(false);
-        if (!cancelled && p.ready && activeTab === 'dashboard' && !HubPullRefresh.busy) {
-          HubPullRefresh.start();
-        } else {
-          HubPullRefresh.setVisual(0, false, false, true);
-        }
-      };
-      document.addEventListener('touchend', () => endHubPull(false), { passive: true });
-      document.addEventListener('touchcancel', () => endHubPull(true), { passive: true });
+        document.addEventListener('touchmove', (e) => {
+          if (!hubPull || hubPull.active || !e.touches || e.touches.length !== 1) return;
+          if (activeTab !== 'dashboard' || HubPullRefresh.busy || (swipe && swipe.locked) || document.querySelector('#gamesGrid.drag-active')) {
+            hubPull = null;
+            return;
+          }
+          const dx = e.touches[0].clientX - hubPull.x;
+          const dy = e.touches[0].clientY - hubPull.y;
+          if (dy < 10) {
+            if (dy < -8 || Math.abs(dx) > 10) hubPull = null;
+            return;
+          }
+          if (Math.abs(dx) > dy * 0.75 || (window.scrollY || document.documentElement.scrollTop || 0) > 0) {
+            hubPull = null;
+            return;
+          }
+          hubPull.active = true;
+          hubPull.y = e.touches[0].clientY;
+          swipe = null;
+          setGestureDragging(true);
+          if (!hubPullMoveAttached) {
+            hubPullMoveAttached = true;
+            document.addEventListener('touchmove', onHubPullMove, { passive: false });
+          }
+        }, { passive: true });
+
+        const endHubPull = (cancelled) => {
+          detachHubPullMove();
+          const p = hubPull;
+          hubPull = null;
+          if (!p || !p.active) return;
+          setGestureDragging(false);
+          if (!cancelled && p.ready && activeTab === 'dashboard' && !HubPullRefresh.busy) {
+            HubPullRefresh.start();
+          } else {
+            HubPullRefresh.setVisual(0, false, false, true);
+          }
+        };
+        document.addEventListener('touchend', () => endHubPull(false), { passive: true });
+        document.addEventListener('touchcancel', () => endHubPull(true), { passive: true });
+      }
 
       document.getElementById('btnOpenAddModal').addEventListener('click', () => {
         openAddOrEditModal(null, null);
@@ -12046,33 +12132,43 @@
           }
         });
       };
-      bindSetting('settingDynamicWallpaper', 'dynamicWallpaper', true);
-      document.getElementById('settingDynamicWallpaper').addEventListener('change', (e) => {
-        if (e.target.checked && state.settings) {
-          state.settings.dailyRandomTheme = false;
-          state.settings.goldAccents = false;
-          state.settings.rubyAccents = false;
-          const rb = document.getElementById('settingDailyRandomTheme');
-          if (rb) rb.checked = false;
+      const dynWallEl = document.getElementById('settingDynamicWallpaper');
+      if (dynWallEl) {
+        dynWallEl.addEventListener('change', () => {
+          if (!state.settings) state.settings = getDefaultSettings();
+          state.settings.dynamicWallpaper = dynWallEl.checked;
+          state.settings.autoMarkMissed = true;
+          if (dynWallEl.checked) {
+            state.settings.dailyRandomTheme = false;
+            state.settings.goldAccents = false;
+            state.settings.rubyAccents = false;
+            const rb = document.getElementById('settingDailyRandomTheme');
+            if (rb) rb.checked = false;
+          }
           saveState({ sync: false });
           applyThemeAndSettings();
+          renderDisplaySummaries();
+          if (dynWallEl.checked) renderIconChoices();
+          saveLaunchPrefs();
+        });
+      }
+      const dailyRandEl = document.getElementById('settingDailyRandomTheme');
+      if (dailyRandEl) {
+        dailyRandEl.addEventListener('change', () => {
+          if (!state.settings) state.settings = getDefaultSettings();
+          state.settings.dailyRandomTheme = dailyRandEl.checked;
+          state.settings.autoMarkMissed = true;
+          if (dailyRandEl.checked && state.settings.dynamicWallpaper !== false) {
+            state.settings.dynamicWallpaper = false;
+            if (dynWallEl) dynWallEl.checked = false;
+          }
+          saveState({ sync: false });
+          applyThemeAndSettings();
+          renderDisplaySummaries();
           renderIconChoices();
           saveLaunchPrefs();
-        }
-      });
-      bindSetting('settingDailyRandomTheme', 'dailyRandomTheme', true);
-      document.getElementById('settingDailyRandomTheme').addEventListener('change', (e) => {
-        if (!state.settings) state.settings = getDefaultSettings();
-        if (e.target.checked && state.settings.dynamicWallpaper !== false) {
-          state.settings.dynamicWallpaper = false;
-          const dw = document.getElementById('settingDynamicWallpaper');
-          if (dw) dw.checked = false;
-        }
-        saveState({ sync: false });
-        applyThemeAndSettings();
-        renderIconChoices();
-        saveLaunchPrefs();
-      });
+        });
+      }
       bindSetting('settingAmoledDark', 'amoledDark', true);
       document.getElementById('btnOpenTheme').addEventListener('click', () => { renderThemeChoices(); openModal('modalTheme'); });
       document.getElementById('btnOpenAppIcon').addEventListener('click', () => { renderIconChoices(); openModal('modalAppIcon'); });
@@ -12402,11 +12498,13 @@
         });
       }
 
-      window.onBackupFileSaved = function (success) {
+      window.onBackupFileSaved = function (success, reason) {
         if (success) {
           showToast('Backup File Saved', `Saved ${plural(state.games.length, 'daily game')}, settings & score logs to your device.`, 'emerald');
+        } else if (reason === 'io_error') {
+          showToast('Could Not Save Backup', 'Check available storage space or try another folder.', 'indigo');
         } else {
-          showToast('Save Cancelled', 'Backup file export was cancelled or could not be written.', 'indigo');
+          showToast('Save Cancelled', 'No backup file was written.', 'indigo');
         }
       };
 
@@ -12478,9 +12576,11 @@
           }
         } catch (err) {
           if (err && err.name === 'AbortError') {
-            window.onBackupFileSaved(false);
+            window.onBackupFileSaved(false, 'cancelled');
             return;
           }
+          window.onBackupFileSaved(false, 'io_error');
+          return;
         }
 
         try {
@@ -12495,7 +12595,7 @@
           setTimeout(() => URL.revokeObjectURL(url), 1500);
           window.onBackupFileSaved(true);
         } catch (e) {
-          window.onBackupFileSaved(false);
+          window.onBackupFileSaved(false, 'io_error');
         }
       };
 
@@ -13117,6 +13217,12 @@
           return;
         }
         const id = target.getAttribute('data-id');
+        if (action === 'cal-day') {
+          // Calendar tile: a snapshot of that day's result (works for removed games too).
+          const date = target.getAttribute('data-date') || '';
+          if (id && HubCore.DATE_KEY_RE.test(date)) openDayEntry(id, date);
+          return;
+        }
         const game = state.games.find((g) => g.id === id);
         if (!game) return;
 
@@ -13132,12 +13238,8 @@
           toggleCardResult(game.id);
         } else if (action === 'copy-card-result') {
           const row = findLogRow(game, getCycleDateKey(game.resetTime, game.resetZone));
-          const score = row ? String(row.score || '').trim() : '';
+          const score = row ? String(row.score || '').replace(/^\r?\n+|\s+$/g, '') : '';
           if (score) copyText(score, `${game.name} result copied.`);
-        } else if (action === 'cal-day') {
-          // Calendar tile: a snapshot of that day's result; its Edit button opens the editor.
-          const date = target.getAttribute('data-date') || '';
-          if (HubCore.DATE_KEY_RE.test(date)) openDayEntry(game.id, date);
         } else if (action === 'edit') {
           openAddOrEditModal(null, game);
         } else if (action === 'delete') {
@@ -13421,7 +13523,7 @@
           const gname = b.getAttribute('data-copy-name');
           const date = b.getAttribute('data-copy-date');
           const row = state.historyLogs.find((l) => l && l.date === date && (gid ? l.gameId === gid : (!l.gameId && l.gameName === gname)));
-          if (row) copyText(String(row.score || '').trim());
+          if (row) copyText(String(row.score || '').replace(/^\r?\n+|\s+$/g, ''));
           return;
         }
         const sum = e.target && e.target.closest ? e.target.closest('details.hist-row > summary.hist-sum') : null;
@@ -13512,11 +13614,35 @@
 
       const urlInputEl = document.getElementById('inputGameUrl');
       // A friend's whole list pasted here (dailies://add?… link or the message holding it).
-      urlInputEl.addEventListener('input', () => {
+      const decodeSharedGameListWeb = async (rawText) => {
+        try {
+          const m = String(rawText || '').match(/dailies:\/\/add\?(?:[^#\s]*&)?(?:d|g)=([A-Za-z0-9_-]+)/i);
+          if (!m || typeof DecompressionStream !== 'function') return '';
+          const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+          const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+          const bin = atob(pad);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const ds = new DecompressionStream('deflate-raw');
+          const stream = new Blob([bytes]).stream().pipeThrough(ds);
+          const text = await new Response(stream).text();
+          const parsed = JSON.parse(text);
+          const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.g) ? parsed.g : null);
+          if (!list) return '';
+          const mapped = list.map((it) => Array.isArray(it)
+            ? { name: String(it[0] || ''), url: String(it[1] || ''), resetTime: String(it[2] || '00:00'), resetZone: String(it[3] || 'local') }
+            : it);
+          return JSON.stringify(mapped);
+        } catch (e) {
+          return '';
+        }
+      };
+      urlInputEl.addEventListener('input', async () => {
         const v = urlInputEl.value || '';
         if (!v.includes('dailies://add?')) return;
         let json = '';
         try { json = window.AndroidBridge && window.AndroidBridge.decodeGameList ? window.AndroidBridge.decodeGameList(v) : ''; } catch (e) {}
+        if (!json && IS_WEB) json = await decodeSharedGameListWeb(v);
         if (!json) return;
         urlInputEl.value = '';
         closeAddModal();
@@ -13661,7 +13787,14 @@
               showToast(`${dupGame.name} is archived in your hub`, 'Unarchive it instead of adding a duplicate.', 'indigo', null, {
                 actionLabel: 'Unarchive',
                 onAction: () => {
-                  delete dupGame.archived;
+                  const prevAdded = dupGame.addedCycleKey || '';
+                  restoreUnarchivedGame(dupGame);
+                  recordChange({
+                    kind: 'archive',
+                    archived: false,
+                    name: dupGame.name,
+                    before: [{ id: dupGame.id, archived: true, added: prevAdded }]
+                  });
                   saveState({ syncNow: true });
                   renderVisibleTab();
                 }

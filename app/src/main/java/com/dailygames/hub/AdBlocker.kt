@@ -53,7 +53,7 @@ object AdBlocker {
             } finally {
                 cosmeticReady.countDown()
             }
-        }, "adblock-loader").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
+        }, "adblock-loader").apply { priority = Thread.NORM_PRIORITY }.start()
     }
 
     private fun lineSet(am: android.content.res.AssetManager, path: String): Set<String> = runCatching {

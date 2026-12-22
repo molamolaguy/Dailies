@@ -75,6 +75,7 @@ object CatalogLinkChecker {
     /** Schedules an occasional background WorkManager job on unmetered Wi-Fi + battery not low. */
     fun schedule(ctx: Context) {
         val req = PeriodicWorkRequestBuilder<CatalogLinkCheckWorker>(7, TimeUnit.DAYS)
+            .setInitialDelay(6, TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.UNMETERED)
@@ -88,7 +89,7 @@ object CatalogLinkChecker {
     fun isDue(lastAt: Long, nowMs: Long): Boolean =
         lastAt <= 0L || nowMs < lastAt || nowMs - lastAt >= INTERVAL_MS - 60 * 60_000L
 
-    /** Extracts the `CATALOG` entries from `assets/known-games.js`. */
+    /** Extracts the `CATALOG` entries from `assets/known-games.js` (supporting single- and double-quoted strings). */
     fun parseCatalogJs(js: String): List<CatalogEntry> {
         val marker = "const CATALOG = ["
         val start = js.indexOf(marker)
@@ -99,22 +100,36 @@ object CatalogLinkChecker {
         var bracketDepth = 1
         var braceDepth = 0
         var objStart = -1
-        var inSingle = false
+        var quoteChar = '\u0000'
         var escaped = false
-        for (i in arrayStart until js.length) {
+        var i = arrayStart
+        while (i < js.length) {
             val ch = js[i]
-            if (inSingle) {
+            if (quoteChar != '\u0000') {
                 if (escaped) {
                     escaped = false
                 } else if (ch == '\\') {
                     escaped = true
-                } else if (ch == '\'') {
-                    inSingle = false
+                } else if (ch == quoteChar) {
+                    quoteChar = '\u0000'
                 }
+                i += 1
                 continue
             }
+            if (ch == '/' && i + 1 < js.length) {
+                val next = js[i + 1]
+                if (next == '/') {
+                    val nl = js.indexOf('\n', i + 2)
+                    i = if (nl < 0) js.length else nl + 1
+                    continue
+                } else if (next == '*') {
+                    val endComment = js.indexOf("*/", i + 2)
+                    i = if (endComment < 0) js.length else endComment + 2
+                    continue
+                }
+            }
             when (ch) {
-                '\'' -> inSingle = true
+                '\'', '"' -> quoteChar = ch
                 '[' -> bracketDepth += 1
                 ']' -> {
                     bracketDepth -= 1
@@ -135,24 +150,35 @@ object CatalogLinkChecker {
                     }
                 }
             }
+            i += 1
         }
         return out
     }
 
-    private val HOST_FIELD_RE = Regex("""\bhost\s*:\s*'([^']+)'""")
-    private val PATH_FIELD_RE = Regex("""\bpath\s*:\s*'([^']+)'""")
-    private val URL_FIELD_RE = Regex("""\burl\s*:\s*'([^']+)'""")
-    private val NAME_FIELD_RE = Regex("""\bname\s*:\s*'((?:\\'|[^'])+)'""")
-    private val ALSO_ARRAY_RE = Regex("""\balso\s*:\s*\[[^\]]*]""")
+    private val HOST_FIELD_RE = Regex("""\bhost\s*:\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")""")
+    private val PATH_FIELD_RE = Regex("""\bpath\s*:\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")""")
+    private val URL_FIELD_RE = Regex("""\burl\s*:\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")""")
+    private val NAME_FIELD_RE = Regex("""\bname\s*:\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")""")
+    private val ALSO_ARRAY_RE = Regex("""\balso\s*:\s*\[(?:[^\]'"]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*]""")
+
+    private fun extractJsStringField(re: Regex, block: String): String {
+        val m = re.find(block) ?: return ""
+        val raw = if (m.groups[1] != null) m.groupValues[1] else m.groupValues[2]
+        return raw
+            .replace("\\'", "'")
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\")
+            .trim()
+    }
 
     private fun parseEntryBlock(rawBlock: String): CatalogEntry? {
         // Strip nested `also: [{ host: '...', path: '...' }]` so top-level host/path match the entry itself.
         val block = ALSO_ARRAY_RE.replace(rawBlock, "")
-        val host = HOST_FIELD_RE.find(block)?.groupValues?.get(1)?.trim().orEmpty()
+        val host = extractJsStringField(HOST_FIELD_RE, block)
         if (host.isEmpty()) return null
-        val path = PATH_FIELD_RE.find(block)?.groupValues?.get(1)?.trim().orEmpty()
-        val explicitUrl = URL_FIELD_RE.find(block)?.groupValues?.get(1)?.trim().orEmpty()
-        val name = NAME_FIELD_RE.find(block)?.groupValues?.get(1)?.replace("\\'", "'")?.replace("\\\\", "\\")?.trim().orEmpty()
+        val path = extractJsStringField(PATH_FIELD_RE, block)
+        val explicitUrl = extractJsStringField(URL_FIELD_RE, block)
+        val name = extractJsStringField(NAME_FIELD_RE, block)
         val url = explicitUrl.ifEmpty { "https://$host${path.ifEmpty { "/" }}" }
         val key = "$host$path"
         return CatalogEntry(key = key, name = name, host = host, path = path, url = url)
@@ -334,7 +360,7 @@ object CatalogLinkChecker {
         sp.edit {
             putLong(KEY_LAST_AT, nowMs)
             if (entriesOverride == null) {
-                putInt(KEY_CURSOR, (startCursor + checked) % allEntries.size)
+                putInt(KEY_CURSOR, (startCursor + batchSize) % allEntries.size)
             }
         }
         HubActivity.notifyCatalogLinksUpdated(payload.toString())

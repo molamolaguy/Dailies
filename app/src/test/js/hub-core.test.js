@@ -1891,3 +1891,63 @@ test('1.14.3: Connections mistakes (0-3 completed, 4 failed) and Strands lightbu
   assert.deepEqual(core.parseResultValue(strandsNestedQuotes), { kind: 'count', n: 1, unit: 'hints', group: 'c:hints', rank: 1, label: '1 hints' });
   assert.equal(core.isFailedShareResult(strandsNestedQuotes), false);
 });
+
+test('1.16.9: scoreStats preserves dominant non-guesses avgText and mergeNytSyncedRecords keeps historical loggedAt + early weekend Crosswords', () => {
+  // Time-dominant game with 2 stray fraction notes must keep time avgText and not set guesses avg/max
+  const mixedTimeRows = [
+    { date: '2026-12-01', outcome: 'Completed', score: 'Solved in 1:00' },
+    { date: '2026-12-02', outcome: 'Completed', score: 'Solved in 2:00' },
+    { date: '2026-12-03', outcome: 'Completed', score: 'Solved in 1:30' },
+    { date: '2026-12-04', outcome: 'Completed', score: '1/2' },
+    { date: '2026-12-05', outcome: 'Completed', score: '2/2' }
+  ];
+  const st = core.scoreStats(mixedTimeRows);
+  assert.equal(st.scoreKind, 'time');
+  assert.equal(st.avgText, '1:30');
+  assert.equal(st.avg, null);
+  assert.equal(st.max, null);
+
+  // Saturday 7:30 PM ET (00:30Z Sunday Dec 20, 2026): Sunday's Mini (printDate 2026-12-20 -> cycleKey 2026-12-19)
+  // publishes 4 hours before the 10:00 PM ET cycle rollover (liveCycleKey is still 2026-12-18).
+  const satEveningEt = new Date('2026-12-20T00:30:00Z');
+  const games = [
+    {
+      id: 'mini1',
+      name: 'The Mini Crossword',
+      url: 'https://www.nytimes.com/crosswords/game/mini',
+      resetTime: '22:00',
+      resetZone: 'America/New_York',
+      status: 'completed',
+      lastCycleKey: '2026-12-18',
+      dayHistory: { '2026-12-18': 'completed' }
+    },
+    {
+      id: 'w1',
+      name: 'Wordle',
+      url: 'https://www.nytimes.com/games/wordle/index.html',
+      resetTime: '00:00',
+      resetZone: 'local',
+      status: 'ready',
+      lastCycleKey: '2026-12-19',
+      dayHistory: {}
+    }
+  ];
+  const logs = [];
+  const histEpochSec = Math.floor(Date.parse('2026-12-18T14:20:00Z') / 1000);
+  const satEpochSec = Math.floor(satEveningEt.getTime() / 1000);
+  const res = core.mergeNytSyncedRecords(
+    games,
+    logs,
+    [
+      { nytKey: 'mini', printDate: '2026-12-20', outcome: 'Completed', score: '0:42', timeMs: 42000, timestampSec: satEpochSec },
+      { nytKey: 'wordle', printDate: '2026-12-18', outcome: 'Completed', score: 'Wordle 3/6', timestampSec: histEpochSec }
+    ],
+    { refDate: satEveningEt }
+  );
+  assert.equal(res.addedCount, 2);
+  assert.equal(games[0].dayHistory['2026-12-19'], 'completed');
+  const wordleHistLog = logs.find((l) => l.gameId === 'w1' && l.date === '2026-12-18');
+  assert.ok(wordleHistLog, 'historical Wordle row created');
+  assert.equal(wordleHistLog.loggedAt, histEpochSec * 1000, 'historical loggedAt preserved');
+});
+

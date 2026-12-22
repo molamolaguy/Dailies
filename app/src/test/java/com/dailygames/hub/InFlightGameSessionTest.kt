@@ -72,4 +72,32 @@ class InFlightGameSessionTest {
         )
         assertFalse(file.exists())
     }
+
+    @Test
+    fun savedAt_roundTripsAndDetectsStaleSessionsBeyondTwelveHours() {
+        val file = tempFile()
+        val now = 1_790_000_000_000L
+        val fresh = InFlightGameSession.Snapshot(
+            gameId = "connections",
+            openLog = false,
+            elapsedMs = 12_000L,
+            openedAt = now - 60_000L,
+            shareText = "",
+            shareConfirmed = false,
+            earlierJson = "",
+            savedAt = now - 3_600_000L
+        )
+        assertTrue(InFlightGameSession.saveToFile(file, fresh))
+        val loadedFresh = InFlightGameSession.consumeFromFile(file)
+        assertNotNull(loadedFresh)
+        assertEquals(fresh.savedAt, loadedFresh!!.savedAt)
+        assertFalse(loadedFresh.isStale(now))
+
+        val stale = fresh.copy(savedAt = now - InFlightGameSession.MAX_SESSION_AGE_MS - 1L)
+        assertTrue(stale.isStale(now))
+
+        // Legacy snapshots with savedAt == 0L are not treated as stale by timestamp alone.
+        val legacy = fresh.copy(savedAt = 0L)
+        assertFalse(legacy.isStale(now))
+    }
 }

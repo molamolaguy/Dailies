@@ -96,17 +96,25 @@ class GeminiSparkleDrawable(private val sizePx: Int) : Drawable(), Animatable {
         canvas.drawPath(starPath, paint)
     }
 
+    private var desiredRunning = false
+
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
         val changed = super.setVisible(visible, restart)
-        if (visible) start() else stop()
+        if (visible) {
+            if (desiredRunning && !animator.isStarted) animator.start()
+        } else {
+            if (animator.isStarted) animator.cancel()
+        }
         return changed
     }
 
     override fun start() {
-        if (!animator.isStarted) animator.start()
+        desiredRunning = true
+        if (isVisible && !animator.isStarted) animator.start()
     }
 
     override fun stop() {
+        desiredRunning = false
         if (animator.isStarted) animator.cancel()
     }
 
@@ -248,17 +256,25 @@ class GeminiAuroraDrawable(
         }
     }
 
+    private var desiredRunning = false
+
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
         val changed = super.setVisible(visible, restart)
-        if (visible) start() else stop()
+        if (visible) {
+            if (desiredRunning && !animator.isStarted) animator.start()
+        } else {
+            if (animator.isStarted) animator.cancel()
+        }
         return changed
     }
 
     override fun start() {
-        if (!animator.isStarted) animator.start()
+        desiredRunning = true
+        if (isVisible && !animator.isStarted) animator.start()
     }
 
     override fun stop() {
+        desiredRunning = false
         if (animator.isStarted) animator.cancel()
     }
 
