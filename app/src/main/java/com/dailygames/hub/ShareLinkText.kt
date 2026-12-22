@@ -50,24 +50,31 @@ object ShareLinkText {
         var host: String? = null
         var path = ""
         var q: String? = null
+        var frag: String? = null
         val uri = runCatching { URI(link) }.getOrNull()
         if (uri != null && !uri.host.isNullOrBlank()) {
             host = uri.host.lowercase(Locale.US).removePrefix("www.")
             path = uri.rawPath ?: ""
-            q = uri.rawQuery?.let { rq ->
-                if (uri.rawFragment != null) "$rq#${uri.rawFragment}" else rq
-            }
+            q = uri.rawQuery
+            frag = uri.rawFragment
         } else {
             val m = WEB_URL_PARTS.find(link) ?: return null
             host = m.groupValues[1].lowercase(Locale.US).removePrefix("www.")
             path = m.groupValues[2]
             q = m.groupValues[3].ifEmpty { null }
         }
-        if (host.isNullOrBlank() || q.isNullOrEmpty()) return null
+        if (host.isNullOrBlank() || (q.isNullOrEmpty() && frag.isNullOrEmpty())) return null
         val where = host + path
         val keys = WEB_SHARES.firstOrNull { (re, _) -> re.containsMatchIn(where) }?.second ?: return null
         // X shares often put the link in its own parameter: text first, then the link.
-        val parts = keys.mapNotNull { param(q, it) }.distinct()
+        val queryParts = if (!q.isNullOrEmpty()) keys.mapNotNull { param(q, it) }.distinct() else emptyList()
+        val parts = if (queryParts.isNotEmpty()) {
+            queryParts
+        } else if (!frag.isNullOrEmpty()) {
+            keys.mapNotNull { param(frag, it) }.distinct()
+        } else {
+            emptyList()
+        }
         return parts.joinToString("\n").ifEmpty { null }
     }
 

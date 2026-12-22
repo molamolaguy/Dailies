@@ -30,7 +30,11 @@ class FaviconCache(
     private val locks = Array(64) { Any() }
     private val trimLock = Any()
     private val failures = ConcurrentHashMap<String, Long>()
+    private val lastUsedAt = ConcurrentHashMap<String, Long>()
+    private val lastDiskTouchAt = ConcurrentHashMap<String, Long>()
     private val refresher = Executors.newSingleThreadExecutor { r -> Thread(r, "favicon-refresh").apply { isDaemon = true } }
+
+    private fun lockForKey(key: String): Any = locks[(key.hashCode() and 0x7fffffff) % locks.size]
 
     /** Stops the background refresh executor (e.g. from HubActivity.onDestroy). */
     fun shutdown() {
@@ -41,25 +45,35 @@ class FaviconCache(
     fun load(sourceUrl: String): Icon? {
         if (!isFetchable(sourceUrl)) return null
         val key = keyFor(sourceUrl)
-        synchronized(locks[(key.hashCode() and 0x7fffffff) % locks.size]) {
+        var savedNew = false
+        val icon = synchronized(lockForKey(key)) {
             readCached(key)?.let { cached ->
                 if (clock() - dataFile(key).lastModified() > MAX_AGE_MS) refreshLater(sourceUrl, key)
-                return cached
+                return@synchronized cached
             }
             val failedAt = failures[key]
-            if (failedAt != null && clock() - failedAt < FAILURE_BACKOFF_MS) return null
-            val icon = fetchAndStore(sourceUrl, key)
-            if (icon == null) failures[key] = clock() else failures.remove(key)
-            return icon
+            if (failedAt != null && clock() - failedAt < FAILURE_BACKOFF_MS) return@synchronized null
+            val fetched = fetchAndStore(sourceUrl, key)
+            if (fetched == null) {
+                failures[key] = clock()
+            } else {
+                failures.remove(key)
+                savedNew = true
+            }
+            fetched
         }
+        if (savedNew) trim()
+        return icon
     }
 
     /** Drops the saved copy so the next request downloads it again (Refresh icons, 1.8.0). */
     fun forget(sourceUrl: String) {
         if (!isFetchable(sourceUrl)) return
         val key = keyFor(sourceUrl)
-        synchronized(locks[(key.hashCode() and 0x7fffffff) % locks.size]) {
+        synchronized(lockForKey(key)) {
             failures.remove(key)
+            lastUsedAt.remove(key)
+            lastDiskTouchAt.remove(key)
             dir.listFiles()?.filter { it.name.startsWith(key) }?.forEach { it.delete() }
         }
     }
@@ -74,10 +88,11 @@ class FaviconCache(
         if (!mime.startsWith("image/")) return false
         if (mime.contains("svg") && !isSafeSvg(bytes)) return false
         val key = keyFor(sourceUrl)
-        synchronized(locks[(key.hashCode() and 0x7fffffff) % locks.size]) {
+        synchronized(lockForKey(key)) {
             failures.remove(key)
             save(key, bytes, mime)
         }
+        trim()
         return true
     }
 
@@ -96,13 +111,40 @@ class FaviconCache(
         if (failedAt != null && clock() - failedAt < FAILURE_BACKOFF_MS) return
         runCatching {
             refresher.execute {
-                synchronized(locks[(key.hashCode() and 0x7fffffff) % locks.size]) {
+                var savedNew = false
+                synchronized(lockForKey(key)) {
                     val prevFail = failures[key]
                     if (prevFail != null && clock() - prevFail < FAILURE_BACKOFF_MS) return@synchronized
                     val icon = fetchAndStore(sourceUrl, key)
-                    if (icon == null) failures[key] = clock() else failures.remove(key)
+                    if (icon == null) {
+                        failures[key] = clock()
+                    } else {
+                        failures.remove(key)
+                        savedNew = true
+                    }
                 }
+                if (savedNew) trim()
             }
+        }
+    }
+
+    private fun touchUsedIfStale(key: String, force: Boolean = false) {
+        val now = clock()
+        lastUsedAt[key] = now
+        val memTouch = lastDiskTouchAt[key]
+        if (!force && memTouch != null && now - memTouch in 0 until USED_TOUCH_INTERVAL_MS) return
+        val usedFile = File(dir, "$key.used")
+        val diskMtime = if (!force && memTouch == null && usedFile.exists()) usedFile.lastModified() else 0L
+        if (!force && diskMtime > 0L && now - diskMtime in 0 until USED_TOUCH_INTERVAL_MS) {
+            lastDiskTouchAt[key] = diskMtime
+            return
+        }
+        runCatching {
+            if (!usedFile.exists() || !usedFile.setLastModified(now)) {
+                usedFile.writeText("")
+                usedFile.setLastModified(now)
+            }
+            lastDiskTouchAt[key] = now
         }
     }
 
@@ -112,8 +154,8 @@ class FaviconCache(
         return try {
             val mime = File(dir, "$key.type").takeIf { it.exists() }?.readText()?.trim().orEmpty().ifEmpty { "image/png" }
             Icon(data.readBytes(), mime).also {
-                // Touch for LRU (keeps the original download time in the .type file's mtime).
-                File(dir, "$key.used").writeText("")
+                // Only touch .used on disk when older than 24h to avoid disk writes on every cache hit.
+                touchUsedIfStale(key, force = false)
             }
         } catch (e: Exception) {
             null
@@ -134,8 +176,7 @@ class FaviconCache(
                 }
             }
             File(dir, "$key.type").writeText(mime)
-            File(dir, "$key.used").writeText("")
-            trim()
+            touchUsedIfStale(key, force = true)
         } catch (e: Exception) {
             // Not fatal: the icon is still shown this time and fetched again next time.
         }
@@ -146,14 +187,23 @@ class FaviconCache(
         val images = dir.listFiles { f -> f.name.endsWith(".img") } ?: return
         var total = images.sumOf { it.length() }
         if (total <= MAX_CACHE_BYTES) return
-        val byUse = images.sortedBy { File(dir, it.name.removeSuffix(".img") + ".used").lastModified() }
+        val byUse = images.sortedBy { img ->
+            val k = img.name.removeSuffix(".img")
+            lastUsedAt[k] ?: File(dir, "$k.used").lastModified()
+        }
         for (f in byUse) {
             if (total <= MAX_CACHE_BYTES * 3 / 4) break
             val k = f.name.removeSuffix(".img")
-            total -= f.length()
-            f.delete()
-            File(dir, "$k.type").delete()
-            File(dir, "$k.used").delete()
+            synchronized(lockForKey(k)) {
+                if (f.exists()) {
+                    total -= f.length()
+                    f.delete()
+                }
+                File(dir, "$k.type").delete()
+                File(dir, "$k.used").delete()
+                lastUsedAt.remove(k)
+                lastDiskTouchAt.remove(k)
+            }
         }
     }
 
@@ -167,6 +217,7 @@ class FaviconCache(
         private const val MAX_CACHE_BYTES = 20L * 1024 * 1024
         private const val MAX_AGE_MS = 30L * 24 * 3600 * 1000
         private const val FAILURE_BACKOFF_MS = 10L * 60 * 1000
+        private const val USED_TOUCH_INTERVAL_MS = 86_400_000L
         private val UNSAFE_SVG_REGEX = Regex("""<\s*script\b|on[a-z]+\s*=|javascript\s*:|<\s*foreignObject\b""", RegexOption.IGNORE_CASE)
 
         fun isFetchable(url: String): Boolean {

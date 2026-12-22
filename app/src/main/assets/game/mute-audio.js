@@ -79,28 +79,11 @@
         for (var i = 0; i < els.length; i++) forceMuteEl(els[i]);
       };
 
-      if (typeof MutationObserver === 'function') {
-        var obs = new MutationObserver(function (mutations) {
-          for (var i = 0; i < mutations.length; i++) {
-            var nodes = mutations[i].addedNodes;
-            for (var j = 0; j < nodes.length; j++) {
-              var n = nodes[j];
-              if (!n || n.nodeType !== 1) continue;
-              var tag = n.tagName;
-              if (tag === 'AUDIO' || tag === 'VIDEO') forceMuteEl(n);
-              else if (n.querySelectorAll) muteExisting(n);
-            }
-          }
-        });
-        var startObs = function () {
-          if (document.documentElement) {
-            muteExisting(document);
-            obs.observe(document.documentElement, { childList: true, subtree: true });
-          } else {
-            document.addEventListener('DOMContentLoaded', startObs, { once: true });
-          }
-        };
-        startObs();
+      muteExisting(document);
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () {
+          muteExisting(document);
+        }, { once: true });
       }
     }
   } catch (_) {}

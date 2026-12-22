@@ -58,5 +58,22 @@ class ShareLinkTextTest {
         assertEquals("Accuracy 100%+2", ShareLinkText.extract("sms:?body=Accuracy%20100%+2"))
         assertEquals("Accuracy 100% +2", ShareLinkText.extract("sms:?body=Accuracy%20100%%20+2"))
     }
+
+    @Test
+    fun webShareLinksIgnoreTrailingFragmentOnQueryAndFallbackToFragmentParams() {
+        assertEquals(
+            grid,
+            ShareLinkText.extract("https://x.com/intent/post?text=$enc#top")
+        )
+        assertEquals(
+            grid,
+            ShareLinkText.extract("https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fg.example&quote=$enc#_=_")
+        )
+        // Fragment-only parameters are still checked separately when query has no share text.
+        assertEquals(
+            grid,
+            ShareLinkText.extract("https://x.com/intent/tweet#text=$enc")
+        )
+    }
 }
 

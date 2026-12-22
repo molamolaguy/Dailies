@@ -53,10 +53,14 @@ object PageCache {
     private const val PREFS = "dailes_game_prefs"
     private const val KEY_ENABLED = "preload_games"
     private const val KEY_PENDING_IDS = "preload_pending_ids"
+    private const val KEY_CACHED_UA = "cached_user_agent"
+    private const val FALLBACK_CHROME_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
     private val pendingLock = Any()
     private val recentAttempts = ConcurrentHashMap<String, Long>()
     private val gameLocks = ConcurrentHashMap<String, Any>()
+    @Volatile private var cachedUserAgent: String? = null
 
     class Entry(
         val file: File,
@@ -77,20 +81,58 @@ object PageCache {
     fun enabled(ctx: Context): Boolean =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
 
-    fun setEnabled(ctx: Context, on: Boolean) {
+    /** Caches the cleaned WebView User-Agent when a foreground WebView already exists so background workers never load Chromium native libraries. */
+    fun cacheUserAgent(ctx: Context, rawUa: String?) {
+        val cleaned = NytGamesSync.cleanWebViewUserAgent(rawUa).takeIf { it.isNotBlank() } ?: return
+        if (cleaned == cachedUserAgent) return
+        cachedUserAgent = cleaned
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
-            putBoolean(KEY_ENABLED, on)
-            if (!on) remove(KEY_PENDING_IDS)
+            putString(KEY_CACHED_UA, cleaned)
+        }
+    }
+
+    private fun resolveUserAgent(ctx: Context): String {
+        cachedUserAgent?.let { return it }
+        val saved = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CACHED_UA, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (saved != null) {
+            cachedUserAgent = saved
+            return saved
+        }
+        return FALLBACK_CHROME_UA
+    }
+
+    /** Fast non-blocking preference update for `@JavascriptInterface` bridge calls; caller runs [cancelAndClear] off-thread when `!on`. */
+    fun updateEnabledFlag(ctx: Context, on: Boolean) {
+        synchronized(pendingLock) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_ENABLED, on)
+                if (!on) remove(KEY_PENDING_IDS)
+            }
         }
         recentAttempts.clear()
+        if (!on) GamePrewarmer.clearWarmedState()
+    }
+
+    fun cancelAndClear(ctx: Context) {
+        runCatching { WorkManager.getInstance(ctx).cancelUniqueWork(WORK_NAME) }
+        clearAll(ctx)
+    }
+
+    fun setEnabled(ctx: Context, on: Boolean) {
+        updateEnabledFlag(ctx, on)
         if (!on) {
-            runCatching { WorkManager.getInstance(ctx).cancelUniqueWork(WORK_NAME) }
-            clearAll(ctx)
+            cancelAndClear(ctx)
         }
     }
 
     private fun root(ctx: Context) = File(ctx.cacheDir, DIR)
-    private fun gameDir(ctx: Context, gameId: String) = File(root(ctx), sha(gameId).take(24))
+    private fun dirNameFor(gameId: String): String = sha(gameId).take(24)
+    private fun gameDir(ctx: Context, gameId: String) = File(root(ctx), dirNameFor(gameId))
+    private fun lockForDir(dirName: String): Any = gameLocks.computeIfAbsent(dirName) { Any() }
+    private fun lockFor(gameId: String): Any = lockForDir(dirNameFor(gameId))
     private fun sha(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -98,7 +140,9 @@ object PageCache {
     fun clear(ctx: Context, gameId: String) {
         recentAttempts.remove(gameId)
         GamePrewarmer.forgetGame(gameId)
-        runCatching { gameDir(ctx, gameId).deleteRecursively() }
+        synchronized(lockFor(gameId)) {
+            runCatching { gameDir(ctx, gameId).deleteRecursively() }
+        }
     }
 
     fun clearAll(ctx: Context) {
@@ -107,22 +151,32 @@ object PageCache {
         synchronized(pendingLock) {
             runCatching { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove(KEY_PENDING_IDS) } }
         }
+        val entries = root(ctx).listFiles().orEmpty()
+        for (d in entries) {
+            val dirKey = d.name.substringBefore('.')
+            synchronized(lockForDir(dirKey)) {
+                runCatching { d.deleteRecursively() }
+            }
+        }
         runCatching { root(ctx).deleteRecursively() }
     }
 
-    fun hasValidCache(ctx: Context, gameId: String, nowMs: Long = System.currentTimeMillis()): Boolean = runCatching {
-        val dir = gameDir(ctx, gameId)
-        val f = File(dir, "index.json")
-        if (!f.exists()) return false
-        val o = JSONObject(f.readText())
-        val expires = o.optLong("expires")
-        if (o.optString("game") != gameId || nowMs >= expires || expires - nowMs > 48L * 3_600_000L) {
-            dir.deleteRecursively()
-            GamePrewarmer.forgetGame(gameId)
-            return false
+    fun hasValidCache(ctx: Context, gameId: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        synchronized(lockFor(gameId)) {
+            runCatching {
+                val dir = gameDir(ctx, gameId)
+                val f = File(dir, "index.json")
+                if (!f.exists()) return@runCatching false
+                val o = JSONObject(f.readText())
+                val expires = o.optLong("expires")
+                if (o.optString("game") != gameId || nowMs >= expires || expires - nowMs > 48L * 3_600_000L) {
+                    dir.deleteRecursively()
+                    GamePrewarmer.forgetGame(gameId)
+                    return@runCatching false
+                }
+                (o.optJSONObject("files")?.length() ?: 0) > 0
+            }.getOrDefault(false)
         }
-        (o.optJSONObject("files")?.length() ?: 0) > 0
-    }.getOrDefault(false)
 
     private fun addPendingIds(ctx: Context, ids: Collection<String>) {
         if (ids.isEmpty()) return
@@ -144,27 +198,31 @@ object PageCache {
     // ---- Downloading -----------------------------------------------------------------------
 
     /** Queues preloading for games whose puzzle just reset (runs on an unmetered network). */
-    fun enqueue(ctx: Context, gameIds: Collection<String>) {
+    fun enqueue(ctx: Context, gameIds: Collection<String>, initialDelayMs: Long = 0L) {
         val clean = gameIds.filter { it.isNotBlank() }
         if (clean.isEmpty() || !enabled(ctx)) return
         // The old puzzle's files go now, whether or not the new ones can be fetched.
         clean.forEach { clear(ctx, it) }
         addPendingIds(ctx, clean)
-        scheduleWorker(ctx, clean)
+        scheduleWorker(ctx, clean, initialDelayMs = initialDelayMs)
     }
 
     /** Queues preloading for Ready games that don't have a valid cache yet without wiping cached ones. */
-    fun enqueueMissing(ctx: Context, gameIds: Collection<String>) {
+    fun enqueueMissing(ctx: Context, gameIds: Collection<String>, initialDelayMs: Long = 0L) {
         val clean = gameIds.filter { it.isNotBlank() }
         if (clean.isEmpty() || !enabled(ctx)) return
         val now = System.currentTimeMillis()
         clean.forEach { recentAttempts[it] = now }
         addPendingIds(ctx, clean)
-        scheduleWorker(ctx, clean)
+        scheduleWorker(ctx, clean, initialDelayMs = initialDelayMs)
     }
 
     /** Checks tracked Ready games and queues any that aren't cached for their current cycle yet. */
-    fun ensureReadyGamesCached(ctx: Context, nowMs: Long = System.currentTimeMillis()) {
+    fun ensureReadyGamesCached(
+        ctx: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        initialDelayMs: Long = 0L
+    ) {
         if (!enabled(ctx)) return
         val games = GameStore.load(ctx)
         if (games.length() == 0) return
@@ -177,11 +235,11 @@ object PageCache {
             },
             nowMs = nowMs
         )
-        if (missing.isNotEmpty()) enqueueMissing(ctx, missing)
+        if (missing.isNotEmpty()) enqueueMissing(ctx, missing, initialDelayMs = initialDelayMs)
     }
 
-    private fun scheduleWorker(ctx: Context, ids: Collection<String>) {
-        val req = OneTimeWorkRequestBuilder<PreloadWorker>()
+    private fun scheduleWorker(ctx: Context, ids: Collection<String>, initialDelayMs: Long = 0L) {
+        val builder = OneTimeWorkRequestBuilder<PreloadWorker>()
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.UNMETERED)
@@ -189,8 +247,10 @@ object PageCache {
                     .build()
             )
             .setInputData(workDataOf("ids" to ids.toTypedArray()))
-            .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+        if (initialDelayMs > 0L) {
+            builder.setInitialDelay(initialDelayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, builder.build())
     }
 
     class PreloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -260,9 +320,9 @@ object PageCache {
             if (!pageUrl.startsWith("https://", true) && !pageUrl.startsWith("http://", true)) return@withContext null
             load(ctx, gameId)?.let { return@withContext it }
 
-            val ua = runCatching { android.webkit.WebSettings.getDefaultUserAgent(ctx)?.replace("; wv", "") }.getOrNull()
+            val ua = resolveUserAgent(ctx)
             val baseHeaders = buildMap {
-                ua?.let { put("User-Agent", it) }
+                put("User-Agent", ua)
                 put("Accept-Language", Locale.getDefault().toLanguageTag())
             }
             val page = SafeHttp.get(
@@ -390,7 +450,7 @@ object PageCache {
                     .put("files", filesJson)
                     .toString()
 
-                val lock = gameLocks.computeIfAbsent(gameId) { Any() }
+                val lock = lockFor(gameId)
                 synchronized(lock) {
                     val indexTmp = File(stage, "index.json.tmp")
                     val indexFile = File(stage, "index.json")
@@ -432,49 +492,60 @@ object PageCache {
         val entries = root(ctx).listFiles() ?: return
         val staleCutoff = nowMs - 3_600_000L
         entries.filter { it.isDirectory && (it.name.endsWith(".tmp") || it.name.endsWith(".old")) && it.lastModified() < staleCutoff }
-            .forEach { it.deleteRecursively() }
+            .forEach { d ->
+                synchronized(lockForDir(d.name.substringBefore('.'))) {
+                    if (d.exists() && d.lastModified() < staleCutoff) d.deleteRecursively()
+                }
+            }
         val dirs = entries.filter { it.isDirectory && !it.name.endsWith(".tmp") && !it.name.endsWith(".old") }.sortedBy { it.lastModified() }
         var total = dirs.sumOf { d -> d.listFiles()?.sumOf { it.length() } ?: 0L }
         for (d in dirs) {
             if (total <= MAX_TOTAL_BYTES) break
-            total -= d.listFiles()?.sumOf { it.length() } ?: 0L
-            d.deleteRecursively()
+            synchronized(lockForDir(d.name)) {
+                if (d.exists()) {
+                    total -= d.listFiles()?.sumOf { it.length() } ?: 0L
+                    d.deleteRecursively()
+                }
+            }
         }
     }
 
     // ---- Serving -----------------------------------------------------------------------------
 
     /** A game's preloaded files, or null when there are none (or they've expired). */
-    fun load(ctx: Context, gameId: String, now: Long = System.currentTimeMillis()): Index? = runCatching {
-        val dir = gameDir(ctx, gameId)
-        val f = File(dir, "index.json")
-        if (!f.exists()) return null
-        val o = JSONObject(f.readText())
-        val expires = o.optLong("expires")
-        if (o.optString("game") != gameId || now >= expires || expires - now > 48L * 3_600_000L) {
-            dir.deleteRecursively()
-            GamePrewarmer.forgetGame(gameId)
-            return null
+    fun load(ctx: Context, gameId: String, now: Long = System.currentTimeMillis()): Index? =
+        synchronized(lockFor(gameId)) {
+            runCatching {
+                val dir = gameDir(ctx, gameId)
+                val f = File(dir, "index.json")
+                if (!f.exists()) return@runCatching null
+                val o = JSONObject(f.readText())
+                val expires = o.optLong("expires")
+                if (o.optString("game") != gameId || now >= expires || expires - now > 48L * 3_600_000L) {
+                    dir.deleteRecursively()
+                    GamePrewarmer.forgetGame(gameId)
+                    return@runCatching null
+                }
+                val files = o.optJSONObject("files") ?: return@runCatching null
+                val map = LinkedHashMap<String, Entry>()
+                files.keys().forEach { url ->
+                    val e = files.getJSONObject(url)
+                    val h = e.optJSONObject("h")
+                    val headers = HashMap<String, String>()
+                    h?.keys()?.forEach { k -> headers[k] = h.getString(k) }
+                    val isModule = e.optString("k") == "module"
+                    map[url] = Entry(File(dir, e.getString("f")), e.getString("m"), e.optString("e").ifEmpty { null }, headers, isModule)
+                }
+                val origins = ArrayList<String>()
+                o.optJSONArray("origins")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i)?.takeIf { it.isNotBlank() }?.let { origins += it }
+                    }
+                }
+                val finalUrl = o.optString("finalUrl").ifEmpty { null }
+                Index(gameId, expires, map, finalUrl, origins)
+            }.getOrNull()
         }
-        val files = o.optJSONObject("files") ?: return null
-        val map = LinkedHashMap<String, Entry>()
-        files.keys().forEach { url ->
-            val e = files.getJSONObject(url)
-            val h = e.optJSONObject("h")
-            val headers = HashMap<String, String>()
-            h?.keys()?.forEach { k -> headers[k] = h.getString(k) }
-            val isModule = e.optString("k") == "module"
-            map[url] = Entry(File(dir, e.getString("f")), e.getString("m"), e.optString("e").ifEmpty { null }, headers, isModule)
-        }
-        val origins = ArrayList<String>()
-        o.optJSONArray("origins")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                arr.optString(i)?.takeIf { it.isNotBlank() }?.let { origins += it }
-            }
-        }
-        val finalUrl = o.optString("finalUrl").ifEmpty { null }
-        Index(gameId, expires, map, finalUrl, origins)
-    }.getOrNull()
 
     /** Checks whether a cached entry's CORS header permits [requestHeaders] (and same-origin [resourceUrl]). */
     fun corsAllows(entry: Entry, requestHeaders: Map<String, String>?, resourceUrl: String? = null): Boolean {
@@ -547,13 +618,13 @@ object PageCache {
     )
     private val MAX_AGE_RE = Regex("""\bmax-age\s*=\s*(\d+)""")
     private val SCRIPT_TAG_RE = Regex("""<script\b[^>]*>""", RegexOption.IGNORE_CASE)
-    private val SRC_RE = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-    private val TYPE_RE = Regex("""\btype\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val LINK_RE = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
-    private val HREF_RE = Regex("""\bhref\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-    private val REL_RE = Regex("""\brel\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-    private val AS_RE = Regex("""\bas\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-    private val BASE_RE = Regex("""<base\b[^>]*\bhref\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val BASE_TAG_RE = Regex("""<base\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val SRC_RE = Regex("""\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", RegexOption.IGNORE_CASE)
+    private val TYPE_RE = Regex("""\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", RegexOption.IGNORE_CASE)
+    private val HREF_RE = Regex("""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", RegexOption.IGNORE_CASE)
+    private val REL_RE = Regex("""\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", RegexOption.IGNORE_CASE)
+    private val AS_RE = Regex("""\bas\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""", RegexOption.IGNORE_CASE)
     private val CSS_URL_RE = Regex("""url\(\s*["']?([^"')]+\.(?:woff2?|ttf|otf)(?:\?[^"')]*)?)["']?\s*\)""", RegexOption.IGNORE_CASE)
     private val ES_STATIC_IMPORT_RE = Regex(
         """(?:^|[;\n\r{}])\s*\b(?:import|export)\b(?!\s*\()(?:[^"';\n\r]{0,240}?\bfrom\s*)?\s*["']((?:\.\.?/|/)[^"'\s<>]+\.m?js(?:\?[^"'\s<>]*)?)["']"""
@@ -563,42 +634,63 @@ object PageCache {
     )
     private val NEXT_MANIFEST_CHUNK_RE = Regex("""["'](static/chunks/[^"'\s<>]+\.js)["']""")
 
+    private fun extractAttr(re: Regex, tag: String): String? {
+        val m = re.find(tag) ?: return null
+        val raw = when {
+            m.groups[1] != null -> m.groupValues[1]
+            m.groups[2] != null -> m.groupValues[2]
+            m.groups[3] != null -> {
+                val u = m.groupValues[3]
+                if (tag.endsWith("/>") && m.range.last == tag.length - 2 && u.endsWith("/") && !u.endsWith("://")) {
+                    u.dropLast(1)
+                } else {
+                    u
+                }
+            }
+            else -> null
+        }
+        return raw?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun resolveBaseUrl(html: String, pageUrl: String): String =
+        BASE_TAG_RE.find(html)?.value?.let { extractAttr(HREF_RE, it) }?.let { resolve(pageUrl, it) } ?: pageUrl
+
     /** Scripts, stylesheets and preloaded files a page asks for, as absolute http(s) URLs, in page order. */
     fun subresources(html: String, pageUrl: String): List<String> {
-        val base = BASE_RE.find(html)?.groupValues?.get(1)?.let { resolve(pageUrl, it) } ?: pageUrl
+        val base = resolveBaseUrl(html, pageUrl)
         val found = ArrayList<Pair<Int, String>>()
         SCRIPT_TAG_RE.findAll(html).forEach { m ->
-            val src = SRC_RE.find(m.value)?.groupValues?.get(1) ?: return@forEach
+            val src = extractAttr(SRC_RE, m.value) ?: return@forEach
             resolve(base, src)?.let { found += m.range.first to it }
         }
         LINK_RE.findAll(html).forEach { m ->
             val tag = m.value
-            val rel = REL_RE.find(tag)?.groupValues?.get(1)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
-            val asType = AS_RE.find(tag)?.groupValues?.get(1)?.lowercase(Locale.US)
+            val rel = extractAttr(REL_RE, tag)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
+            val asType = extractAttr(AS_RE, tag)?.lowercase(Locale.US)
             val wanted = "stylesheet" in rel || "modulepreload" in rel ||
                 (("preload" in rel || "prefetch" in rel) && asType in setOf("script", "style", "font", "fetch"))
             if (!wanted) return@forEach
-            HREF_RE.find(tag)?.groupValues?.get(1)?.let { href -> resolve(base, href)?.let { found += m.range.first to it } }
+            extractAttr(HREF_RE, tag)?.let { href -> resolve(base, href)?.let { found += m.range.first to it } }
         }
         return found.sortedBy { it.first }.map { it.second }.distinct()
     }
 
     /** Subset of [subresources] declared as ES modules (`<script type="module">` or `<link rel="modulepreload">`). */
     fun moduleResources(html: String, pageUrl: String): Set<String> {
-        val base = BASE_RE.find(html)?.groupValues?.get(1)?.let { resolve(pageUrl, it) } ?: pageUrl
+        val base = resolveBaseUrl(html, pageUrl)
         val out = LinkedHashSet<String>()
         SCRIPT_TAG_RE.findAll(html).forEach { m ->
             val tag = m.value
-            val type = TYPE_RE.find(tag)?.groupValues?.get(1)?.trim()?.lowercase(Locale.US)
+            val type = extractAttr(TYPE_RE, tag)?.lowercase(Locale.US)
             if (type != "module") return@forEach
-            val src = SRC_RE.find(tag)?.groupValues?.get(1) ?: return@forEach
+            val src = extractAttr(SRC_RE, tag) ?: return@forEach
             resolve(base, src)?.let { out += it }
         }
         LINK_RE.findAll(html).forEach { m ->
             val tag = m.value
-            val rel = REL_RE.find(tag)?.groupValues?.get(1)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
+            val rel = extractAttr(REL_RE, tag)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
             if ("modulepreload" !in rel) return@forEach
-            HREF_RE.find(tag)?.groupValues?.get(1)?.let { href -> resolve(base, href)?.let { out += it } }
+            extractAttr(HREF_RE, tag)?.let { href -> resolve(base, href)?.let { out += it } }
         }
         return out
     }
@@ -624,15 +716,15 @@ object PageCache {
 
     /** Up to 6 http(s) origins (page + preconnect hints + CDN subresource hosts) worth preconnecting to. */
     fun preconnectOrigins(html: String, pageUrl: String, finalUrl: String = pageUrl): List<String> {
-        val base = BASE_RE.find(html)?.groupValues?.get(1)?.let { resolve(finalUrl, it) } ?: finalUrl
+        val base = resolveBaseUrl(html, finalUrl)
         val out = LinkedHashSet<String>()
         originOf(finalUrl)?.let { out += it }
         originOf(pageUrl)?.let { out += it }
         LINK_RE.findAll(html).forEach { m ->
             val tag = m.value
-            val rel = REL_RE.find(tag)?.groupValues?.get(1)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
+            val rel = extractAttr(REL_RE, tag)?.lowercase(Locale.US)?.split(Regex("\\s+")).orEmpty()
             if ("preconnect" !in rel && "dns-prefetch" !in rel) return@forEach
-            val href = HREF_RE.find(tag)?.groupValues?.get(1) ?: return@forEach
+            val href = extractAttr(HREF_RE, tag) ?: return@forEach
             resolve(base, href)?.let { originOf(it) }?.let { out += it }
         }
         subresources(html, finalUrl).forEach { u ->

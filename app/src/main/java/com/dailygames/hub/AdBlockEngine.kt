@@ -1,6 +1,5 @@
 package com.dailygames.hub
 
-import java.io.DataInputStream
 import java.io.InputStream
 import java.util.Locale
 
@@ -75,6 +74,15 @@ class AdBlockEngine(
         }
     }
 
+    @Volatile private var cachedPageDom: Pair<String, String>? = null
+
+    private fun pageRegistrableDomain(ph: String): String {
+        cachedPageDom?.let { if (it.first == ph) return it.second }
+        val dom = siteOf(ph)
+        cachedPageDom = ph to dom
+        return dom
+    }
+
     /**
      * @param url full request URL
      * @param pageHost host of the document that made the request (frame or page; null if unknown)
@@ -83,11 +91,10 @@ class AdBlockEngine(
         if (type == RequestType.DOCUMENT) return false // never blank the game page itself
         val lowerUrl = url.lowercase(Locale.US)
         val host = hostOf(lowerUrl) ?: return false
-        val ph = pageHost?.lowercase(Locale.US)?.trimEnd('.')
+        val ph = pageHost?.lowercase(Locale.US)?.trimEnd('.')?.takeIf { it.isNotEmpty() }
         if (ph != null && isDocumentAllowed(ph)) return false
-        val thirdParty = ph != null && !sameSite(host, ph)
-        val tokens = tokenize(lowerUrl)
-        val ctx = Ctx(url, lowerUrl, host, ph, thirdParty, type, tokens)
+        val thirdParty = ph != null && host != ph && siteOf(host) != pageRegistrableDomain(ph)
+        val ctx = Ctx(url, lowerUrl, host, ph, thirdParty, type)
 
         // 1) $important blocks: only an @@…$important exception can lift them.
         val importantHit = hostHashHit(host, importantHosts) || findMatch(ctx, importantBlocks) != null
@@ -108,10 +115,17 @@ class AdBlockEngine(
         return ph.isNotEmpty() && anySuffix(ph) { it in documentAllowedSites }
     }
 
-    private class Ctx(
-        val url: String, val lowerUrl: String, val host: String, val pageHost: String?,
-        val thirdParty: Boolean, val type: RequestType, val tokens: Set<String>
-    )
+    private inner class Ctx(
+        val url: String,
+        val lowerUrl: String,
+        val host: String,
+        val pageHost: String?,
+        val thirdParty: Boolean,
+        val type: RequestType
+    ) {
+        private var lazyTokens: Set<String>? = null
+        fun tokens(): Set<String> = lazyTokens ?: tokenize(lowerUrl).also { lazyTokens = it }
+    }
 
     // ------------------------------------------------------------------ hosts
     private fun isAllowedHost(host: String): Boolean = anySuffix(host) { it in allowedHosts }
@@ -132,8 +146,9 @@ class AdBlockEngine(
 
     // ------------------------------------------------------------------ URL rules
     private fun findMatch(c: Ctx, set: RuleSet): UrlRule? {
+        if (set.index.isEmpty() && set.untokened.isEmpty()) return null
         if (set.index.isNotEmpty()) {
-            for (t in c.tokens) {
+            for (t in c.tokens()) {
                 val rules = set.index[t] ?: continue
                 for (r in rules) if (applies(r, c)) return r
             }
@@ -400,19 +415,42 @@ class AdBlockEngine(
         }
 
         /** Reads a hosts.bin file: uint32 count + 64-bit FNV-1a hashes (sorted as signed longs). */
-        fun readHashes(input: InputStream): LongArray = DataInputStream(input.buffered()).use { din ->
-            val n = din.readInt()
+        fun readHashes(input: InputStream): LongArray = input.use { raw ->
+            val header = ByteArray(4)
+            readFully(raw, header, 4)
+            val n = java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.BIG_ENDIAN).int
+            if (n < 0) throw java.io.IOException("Invalid hash count: $n")
+            if (n == 0) return LongArray(0)
             val arr = LongArray(n)
-            var sorted = true
-            var prev = Long.MIN_VALUE
-            for (i in 0 until n) {
-                val v = din.readLong()
-                arr[i] = v
-                if (i > 0 && v < prev) sorted = false
-                prev = v
+            val chunkLongs = minOf(n, 8192)
+            val byteBuf = ByteArray(chunkLongs * 8)
+            var pos = 0
+            while (pos < n) {
+                val take = minOf(chunkLongs, n - pos)
+                val byteLen = take * 8
+                readFully(raw, byteBuf, byteLen)
+                java.nio.ByteBuffer.wrap(byteBuf, 0, byteLen)
+                    .order(java.nio.ByteOrder.BIG_ENDIAN)
+                    .asLongBuffer()
+                    .get(arr, pos, take)
+                pos += take
             }
-            if (!sorted) arr.sort() // fallback for legacy unsigned-sorted assets
+            for (i in 1 until n) {
+                if (arr[i] < arr[i - 1]) {
+                    arr.sort() // fallback for legacy unsigned-sorted assets
+                    break
+                }
+            }
             arr
+        }
+
+        private fun readFully(stream: InputStream, buf: ByteArray, len: Int) {
+            var off = 0
+            while (off < len) {
+                val r = stream.read(buf, off, len - off)
+                if (r < 0) throw java.io.EOFException("Unexpected EOF reading host hashes")
+                off += r
+            }
         }
 
         /** Index just after "scheme://" and any "user:pass@" in [url]. */

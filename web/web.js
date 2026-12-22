@@ -27,6 +27,15 @@
   }
   function writePending(p) { store.set(PENDING_KEY, p ? JSON.stringify(p) : null); }
 
+  function whenAppReady(fn, settleMs = 80) {
+    const run = () => setTimeout(fn, settleMs);
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', run, { once: true });
+    } else {
+      run();
+    }
+  }
+
   // ---- Playing a game in another tab, then coming back ----
   function returned(p) {
     const away = Date.now() - Number(p.openedAt || 0);
@@ -38,11 +47,17 @@
       // pass { fromWebTab: true } so the hub still asks "Finished?" without inflating play time.
       if (typeof window.onReturnFromGame === 'function') {
         window.onReturnFromGame(p.id, false, 0, '', p.openedAt, { fromWebTab: true });
+      } else if (document.readyState !== 'complete') {
+        window.addEventListener('load', () => {
+          if (typeof window.onReturnFromGame === 'function') {
+            window.onReturnFromGame(p.id, false, 0, '', p.openedAt, { fromWebTab: true });
+          }
+        }, { once: true });
       }
     };
     // The hub may still be starting (the page was reloaded while away).
     if (typeof window.onReturnFromGame === 'function') setTimeout(report, 50);
-    else window.addEventListener('load', () => setTimeout(report, 300), { once: true });
+    else whenAppReady(report, 80);
   }
 
   function handleReturnCheck() {
@@ -71,7 +86,7 @@
   });
   window.addEventListener('pageshow', () => {
     const p = readPending();
-    if (p && p.left) returned(p);
+    if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= MIN_AWAY_MS)) returned(p);
   });
   window.addEventListener('pagehide', () => {
     const p = readPending();
@@ -79,7 +94,7 @@
   });
   // Opened again after the browser closed the page while the game was on screen (common on iPhone).
   const atStart = readPending();
-  if (atStart && atStart.left) returned(atStart);
+  if (atStart && (atStart.left || Date.now() - Number(atStart.openedAt || 0) >= MIN_AWAY_MS)) returned(atStart);
   else if (atStart) writePending(null);
 
   // Keep PWA browser chrome theme-color aligned with the selected theme & light/dark/AMOLED mode.
@@ -100,13 +115,12 @@
       attributes: true,
       attributeFilter: ['class', 'style', 'data-theme', 'data-amoled', 'data-m4-seed', 'data-gold', 'data-ruby']
     });
-    window.addEventListener('DOMContentLoaded', scheduleSync, { once: true });
-    window.addEventListener('load', scheduleSync, { once: true });
+    whenAppReady(scheduleSync, 0);
   } catch (e) {}
 
   // ---- Offline + keeping the data ----
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); });
+    whenAppReady(() => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); }, 80);
   }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 
@@ -144,6 +158,6 @@
       deferredPrompt = null;
     });
   }
-  window.addEventListener('load', () => setTimeout(showHint, 1500));
+  whenAppReady(showHint, 1500);
   window.addEventListener('appinstalled', () => { const b = document.getElementById('webInstallHint'); if (b) b.remove(); });
 })();

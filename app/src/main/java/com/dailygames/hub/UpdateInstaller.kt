@@ -72,9 +72,15 @@ object UpdateInstaller {
         }
     }
 
+    private const val MAX_DOWNLOAD_MS = 5 * 60_000L
+
     private fun fetch(start: String, out: File, expected: Long, progress: (Int) -> Unit): String? {
+        val deadline = android.os.SystemClock.elapsedRealtime() + MAX_DOWNLOAD_MS
         var current = start
         repeat(6) {
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                return "Download timed out. Check your connection and try again."
+            }
             val u = runCatching { URL(current) }.getOrNull() ?: return "Bad download link."
             if (u.protocol != "https" || !isAllowedHost(u.host) || !SafeHttp.isAllowedForScrape(u.toString())) {
                 return "The download was redirected somewhere unexpected."
@@ -102,6 +108,9 @@ object UpdateInstaller {
                     out.outputStream().use { o ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                                return "Download timed out. Check your connection and try again."
+                            }
                             val n = input.read(buf)
                             if (n < 0) break
                             read += n
@@ -131,6 +140,12 @@ object UpdateInstaller {
         else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(apk.path, flags) ?: return "The downloaded file isn't a valid app."
         if (archive.packageName != ctx.packageName) return "The downloaded file is a different app."
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val minSdk = archive.applicationInfo?.minSdkVersion ?: 0
+            if (minSdk > Build.VERSION.SDK_INT) {
+                return "This update requires Android API $minSdk or newer."
+            }
+        }
         val installed = runCatching { pm.getPackageInfo(ctx.packageName, flags) }.getOrNull() ?: return "Couldn't read this app's details."
         if (versionCode(archive) <= versionCode(installed)) return "You're already on the latest version."
         if (!isCompatibleSignature(installed, archive)) {
@@ -233,7 +248,7 @@ object UpdateInstaller {
         Notifier.ensureChannel(ctx)
         val launch = Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending = PendingIntent.getActivity(ctx, NOTIFICATION_ID, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = androidx.core.app.NotificationCompat.Builder(ctx, Notifier.channelId(ctx))
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, Notifier.updateChannelId(ctx))
             .setSmallIcon(R.drawable.ic_stat_dailes)
             .setContentTitle("Dailies update ready")
             .setContentText("Tap to finish installing the update.")

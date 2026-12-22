@@ -401,9 +401,11 @@ object StreakReminders {
         if (at == null) { runCatching { am.cancel(pendingIntent(ctx)) }; return }
         val targetAt = if (minAtMs > 0L) maxOf(at, minAtMs) else at
         // A reminder minutes late is fine, so an inexact alarm is enough when exact ones aren't allowed.
-        runCatching {
+        try {
             if (ResetAlarms.canScheduleExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
+        } catch (_: Exception) {
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx)) }
         }
     }
 

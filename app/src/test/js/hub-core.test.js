@@ -1891,3 +1891,136 @@ test('1.14.3: Connections mistakes (0-3 completed, 4 failed) and Strands lightbu
   assert.deepEqual(core.parseResultValue(strandsNestedQuotes), { kind: 'count', n: 1, unit: 'hints', group: 'c:hints', rank: 1, label: '1 hints' });
   assert.equal(core.isFailedShareResult(strandsNestedQuotes), false);
 });
+
+test('1.16.9: scoreStats preserves dominant non-guesses avgText and mergeNytSyncedRecords keeps historical loggedAt + early weekend Crosswords', () => {
+  // Time-dominant game with 2 stray fraction notes must keep time avgText and not set guesses avg/max
+  const mixedTimeRows = [
+    { date: '2026-12-01', outcome: 'Completed', score: 'Solved in 1:00' },
+    { date: '2026-12-02', outcome: 'Completed', score: 'Solved in 2:00' },
+    { date: '2026-12-03', outcome: 'Completed', score: 'Solved in 1:30' },
+    { date: '2026-12-04', outcome: 'Completed', score: '1/2' },
+    { date: '2026-12-05', outcome: 'Completed', score: '2/2' }
+  ];
+  const st = core.scoreStats(mixedTimeRows);
+  assert.equal(st.scoreKind, 'time');
+  assert.equal(st.avgText, '1:30');
+  assert.equal(st.avg, null);
+  assert.equal(st.max, null);
+
+  // Saturday 7:30 PM ET (00:30Z Sunday Dec 20, 2026): Sunday's Mini (printDate 2026-12-20 -> cycleKey 2026-12-19)
+  // publishes 4 hours before the 10:00 PM ET cycle rollover (liveCycleKey is still 2026-12-18).
+  const satEveningEt = new Date('2026-12-20T00:30:00Z');
+  const games = [
+    {
+      id: 'mini1',
+      name: 'The Mini Crossword',
+      url: 'https://www.nytimes.com/crosswords/game/mini',
+      resetTime: '22:00',
+      resetZone: 'America/New_York',
+      status: 'completed',
+      lastCycleKey: '2026-12-18',
+      dayHistory: { '2026-12-18': 'completed' }
+    },
+    {
+      id: 'w1',
+      name: 'Wordle',
+      url: 'https://www.nytimes.com/games/wordle/index.html',
+      resetTime: '00:00',
+      resetZone: 'local',
+      status: 'ready',
+      lastCycleKey: '2026-12-19',
+      dayHistory: {}
+    }
+  ];
+  const logs = [];
+  const histEpochSec = Math.floor(Date.parse('2026-12-18T14:20:00Z') / 1000);
+  const satEpochSec = Math.floor(satEveningEt.getTime() / 1000);
+  const res = core.mergeNytSyncedRecords(
+    games,
+    logs,
+    [
+      { nytKey: 'mini', printDate: '2026-12-20', outcome: 'Completed', score: '0:42', timeMs: 42000, timestampSec: satEpochSec },
+      { nytKey: 'wordle', printDate: '2026-12-18', outcome: 'Completed', score: 'Wordle 3/6', timestampSec: histEpochSec }
+    ],
+    { refDate: satEveningEt }
+  );
+  assert.equal(res.addedCount, 2);
+  assert.equal(games[0].dayHistory['2026-12-19'], 'completed');
+  const wordleHistLog = logs.find((l) => l.gameId === 'w1' && l.date === '2026-12-18');
+  assert.ok(wordleHistLog, 'historical Wordle row created');
+  assert.equal(wordleHistLog.loggedAt, histEpochSec * 1000, 'historical loggedAt preserved');
+});
+
+test("Today's results anchor to the user's current local calendar day when a game resets early to tomorrow", () => {
+  // Monday 2026-12-21 at 9:00 PM PST (2026-12-22T05:00:00Z): UTC games already rolled over to 2026-12-22,
+  // and NYT Crosswords (22:00 America/New_York = 7:00 PM PST) already rolled over to Tuesday's puzzle (cycle 2026-12-21).
+  const mon9pmPst = new Date('2026-12-22T05:00:00Z');
+  const laZone = 'America/Los_Angeles';
+
+  assert.equal(core.getCycleDateKey('00:00', 'utc', mon9pmPst), '2026-12-22');
+  assert.equal(core.getTodayResultCycleKey('00:00', 'utc', mon9pmPst, laZone), '2026-12-21');
+
+  assert.equal(core.getCycleDateKey('22:00', 'America/New_York', mon9pmPst), '2026-12-21');
+  assert.equal(core.getTodayResultCycleKey('22:00', 'America/New_York', mon9pmPst, laZone), '2026-12-20');
+
+  // Morning reset (Spelling Bee 03:00 America/New_York): at 9:00 PM PST (midnight Tue ET, before 03:00 ET), still 2026-12-21.
+  assert.equal(core.getTodayResultCycleKey('03:00', 'America/New_York', mon9pmPst, laZone), '2026-12-21');
+
+  const logs = [
+    { gameId: 'utc-both', date: '2026-12-21', outcome: 'Completed', score: 'Farflung #51 — 120 km' },
+    { gameId: 'utc-both', date: '2026-12-22', outcome: 'Completed', score: 'Farflung #52 — 45 km' },
+    { gameId: 'utc-morning-only', date: '2026-12-21', outcome: 'Completed', score: 'Globle 2026-12-21 — 4 guesses' },
+    { gameId: 'utc-tomorrow-only', date: '2026-12-22', outcome: 'Completed', score: 'Worldle #999 2/6' },
+    { gameId: 'nyt-mini', date: '2026-12-20', outcome: 'Completed', score: 'Mini Crossword (Mon) · 0:38' },
+    { gameId: 'nyt-mini', date: '2026-12-21', outcome: 'Completed', score: 'Mini Crossword (Tue) · 0:51' }
+  ];
+  const findRow = (g, date) => logs.find((l) => l.gameId === g.id && l.date === date) || null;
+
+  // 1. User solved today's UTC game AND already solved tomorrow's UTC game after the 4 PM PST reset:
+  //    Today's copy must use today's (#51) result, not tomorrow's (#52).
+  const bothPlayed = core.resolveTodayResultEntry({
+    id: 'utc-both', name: 'Farflung', url: 'https://farflung.gg',
+    resetTime: '00:00', resetZone: 'utc', status: 'completed',
+    todayScore: 'Farflung #52 — 45 km',
+    dayHistory: { '2026-12-21': 'completed', '2026-12-22': 'completed' }
+  }, findRow, mon9pmPst, laZone);
+  assert.ok(bothPlayed);
+  assert.equal(bothPlayed.cycleKey, '2026-12-21');
+  assert.equal(bothPlayed.outcome, 'completed');
+  assert.equal(bothPlayed.text, 'Farflung #51 — 120 km');
+
+  // 2. User solved today's UTC game earlier today, and hasn't played tomorrow's puzzle yet (status rolled to 'ready'):
+  //    Today's result remains available until local midnight.
+  const morningOnly = core.resolveTodayResultEntry({
+    id: 'utc-morning-only', name: 'Globle', url: 'https://globle-game.com',
+    resetTime: '00:00', resetZone: 'utc', status: 'ready',
+    todayScore: '',
+    dayHistory: { '2026-12-21': 'completed' }
+  }, findRow, mon9pmPst, laZone);
+  assert.ok(morningOnly);
+  assert.equal(morningOnly.outcome, 'completed');
+  assert.equal(morningOnly.text, 'Globle 2026-12-21 — 4 guesses');
+
+  // 3. Game added tonight after UTC rollover and played for tomorrow only: not included in today's results.
+  const tomorrowOnly = core.resolveTodayResultEntry({
+    id: 'utc-tomorrow-only', name: 'Worldle', url: 'https://worldle.teuteuf.fr',
+    resetTime: '00:00', resetZone: 'utc', status: 'completed',
+    todayScore: 'Worldle #999 2/6',
+    dayHistory: { '2026-12-22': 'completed' }
+  }, findRow, mon9pmPst, laZone);
+  assert.equal(tomorrowOnly, null);
+
+  // 4. Evening-reset NYT Mini Crossword solved for Monday AND solved early for Tuesday at 9 PM PST Monday:
+  //    Uses Monday's result (cycle 2026-12-20), never Tuesday's (cycle 2026-12-21).
+  const miniEntry = core.resolveTodayResultEntry({
+    id: 'nyt-mini', name: 'Mini Crossword', url: 'https://www.nytimes.com/crosswords/game/mini',
+    resetTime: '22:00', resetZone: 'America/New_York', status: 'completed',
+    todayScore: 'Mini Crossword (Tue) · 0:51',
+    dayHistory: { '2026-12-20': 'completed', '2026-12-21': 'completed' }
+  }, findRow, mon9pmPst, laZone);
+  assert.ok(miniEntry);
+  assert.equal(miniEntry.cycleKey, '2026-12-20');
+  assert.equal(miniEntry.text, 'Mini Crossword (Mon) · 0:38');
+});
+
+

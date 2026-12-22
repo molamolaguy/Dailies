@@ -94,20 +94,17 @@
     path = String(location.pathname || '').toLowerCase();
   } catch (e) {}
 
+  var NYT_TAILORED_PATH_RE = /^\/(?:games\/(?:wordle|connections|strands)(?:\/|$)|crosswords(?:\/|$)|puzzles\/(?:spelling-bee|vertex)(?:\/|$)|athletic\/connections-sports-edition(?:\/|$))/;
   var isNytAuth = host === 'myaccount.nytimes.com' || host.indexOf('myaccount') === 0 || host === 'sso.nytimes.com';
-  var isNytGames = !isNytAuth && host === 'nytimes.com' && (
-    path.indexOf('/games') === 0 ||
-    path.indexOf('/crosswords') === 0 ||
-    path.indexOf('/puzzles') === 0 ||
-    path.indexOf('/athletic/connections-sports-edition') === 0
-  );
+  var isNytGames = !isNytAuth && (host === 'nytimes.com' || host.slice(-12) === '.nytimes.com') && NYT_TAILORED_PATH_RE.test(path);
 
   // 2. NYT Games tailored dark mode: opt out of Chromium's destructive ALGORITHMIC_DARKENING
-  //    and apply clean dark surfaces that preserve every puzzle's semantic colors.
+  //    on tailored NYT puzzles (Wordle, Connections, Strands, Crosswords, Spelling Bee, Vertex)
+  //    while letting Sudoku, Letter Boxed, Tiles, and Pips use safe algorithmic darkening.
   if (isNytGames) {
     var nytCss = [
       ':root, html { color-scheme: dark !important; background-color: ' + bgMain + ' !important; }',
-      'body, #pz-game-root, .pz-game-screen, .pz-content, .pz-page, [class*="App-module_gameContainer"], [class*="App-module_main"], [class*="Portal-module_portal"] {',
+      'body, #pz-game-root, .pz-game-screen, .pz-content, .pz-page, [class*="App-module_gameContainer"], [class*="App-module_main"], [class*="Portal-module_portal"], [class*="Vertex"] {',
       '  background-color: ' + bgMain + ' !important;',
       '  color: ' + textMain + ' !important;',
       '}',
@@ -117,14 +114,18 @@
       '  color: ' + textMain + ' !important;',
       '  border-color: ' + borderCol + ' !important;',
       '}',
-      'header a, header button, .pz-header a, .pz-header button, .pz-toolbar button, .pz-nav button, [role="dialog"] button, [role="dialog"] p, [role="dialog"] h1, [role="dialog"] h2, [role="dialog"] h3, [role="dialog"] span {',
+      /* Zero-specificity modal prose & chrome controls so primary light/white CTA buttons keep their own dark text */
+      ':where(header, .pz-header) :where(a, button), :where(.pz-toolbar, .pz-nav) :where(button), :where([role="dialog"], .pz-modal, .pz-dialog, [class*="Modal"], [class*="modal"]) :where(p, h1, h2, h3, h4, li, label) {',
       '  color: inherit;',
       '}',
-      /* Monochrome UI icons in chrome/toolbars (never game board SVGs) */
+      ':where([role="dialog"], .pz-modal, .pz-dialog, [class*="Modal"], [class*="modal"]) button:where(:not([class]), [aria-label*="close" i], [class*="close" i], [data-testid*="close" i]) {',
+      '  color: ' + textMain + ';',
+      '}',
+      /* Monochrome UI icons in chrome/toolbars (never game board SVGs or multi-color .pz-icon game logos) */
       'header svg:not([data-preserve-color]), .pz-header svg, .pz-toolbar svg, .xwd__toolbar svg {',
       '  color: ' + textMain + ';',
       '}',
-      '.pz-icon, .pz-nav__hamburger, .pz-toolbar-button-icon {',
+      '.pz-nav__hamburger, .pz-toolbar-button-icon {',
       '  filter: invert(1) brightness(1.15);',
       '}',
       /* Wordle: crisp dark background + dark empty tiles while keeping green/yellow/gray state tiles untouched */
@@ -295,28 +296,82 @@
     return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
   }
 
+  function isVisibleViewportSurface(el, vw, vh) {
+    if (!el || el.nodeType !== 1) return false;
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.1) return false;
+    var r = el.getBoundingClientRect();
+    if (vw > 0 && vh > 0) {
+      return r.width >= vw * 0.5 && r.height >= vh * 0.4;
+    }
+    return r.width > 0 && r.height > 0;
+  }
+
   function sampleEffectiveSurface() {
     var bodyCs = getComputedStyle(document.body);
     var htmlCs = getComputedStyle(document.documentElement);
     var fg = parseColorToRgba(bodyCs.color);
-    var candidates = [document.body, document.documentElement];
-    var spaRoot = document.querySelector('main, #__next, #root, #app');
-    if (spaRoot) candidates.unshift(spaRoot);
+    var vw = window.innerWidth || 0;
+    var vh = window.innerHeight || 0;
+    var candidates = [];
+    var seen = new Set();
+    function pushCandidate(el, requireLarge) {
+      if (!el || el.nodeType !== 1 || seen.has(el)) return;
+      if (requireLarge && !isVisibleViewportSurface(el, vw, vh)) return;
+      seen.add(el);
+      candidates.push(el);
+    }
+    var spaRoot = document.querySelector('main, #__next, #root, #app, #svelte');
+    if (spaRoot) {
+      pushCandidate(spaRoot, false);
+      var spaKids = spaRoot.children;
+      for (var s = 0; spaKids && s < spaKids.length && s < 4; s++) {
+        var sk = spaKids[s];
+        if (sk.tagName === 'DIV' || sk.tagName === 'MAIN' || sk.tagName === 'CANVAS') pushCandidate(sk, true);
+      }
+    }
+    var bodyKids = document.body.children;
+    for (var b = 0; bodyKids && b < bodyKids.length && b < 8; b++) {
+      var bk = bodyKids[b];
+      var tag = bk.tagName;
+      if (tag !== 'DIV' && tag !== 'MAIN' && tag !== 'CANVAS') continue;
+      if (getComputedStyle(bk).display === 'contents') {
+        var innerKids = bk.children;
+        for (var k = 0; innerKids && k < innerKids.length && k < 4; k++) {
+          var ik = innerKids[k];
+          if (ik.tagName === 'DIV' || ik.tagName === 'MAIN' || ik.tagName === 'CANVAS') pushCandidate(ik, true);
+        }
+      } else {
+        pushCandidate(bk, true);
+      }
+    }
+    var mainCanvas = document.querySelector('canvas');
+    if (mainCanvas) pushCandidate(mainCanvas, true);
+    pushCandidate(document.body, false);
+    pushCandidate(document.documentElement, false);
+
     var effBg = null;
+    var isCanvasSurface = false;
     for (var i = 0; i < candidates.length; i++) {
       var el = candidates[i];
-      if (!el) continue;
-      var c = parseColorToRgba(getComputedStyle(el).backgroundColor);
+      var elCs = getComputedStyle(el);
+      var c = parseColorToRgba(elCs.backgroundColor);
       if (c && c.a >= 0.5) {
         effBg = c;
-        if (el === spaRoot) {
-          var spaFg = parseColorToRgba(getComputedStyle(el).color);
-          if (spaFg && spaFg.a >= 0.5) fg = spaFg;
+        isCanvasSurface = el.tagName === 'CANVAS';
+        if (el !== document.body && el !== document.documentElement) {
+          var elFg = parseColorToRgba(elCs.color);
+          if (elFg && elFg.a >= 0.5) fg = elFg;
         }
         break;
       }
     }
-    return { bg: effBg, fg: fg, htmlScheme: String(htmlCs.colorScheme || '').toLowerCase() };
+    return {
+      bg: effBg,
+      fg: fg,
+      isCanvasSurface: isCanvasSurface,
+      htmlScheme: String(htmlCs.colorScheme || '').toLowerCase()
+    };
   }
 
   function stripFalseDarkColorScheme() {
@@ -333,13 +388,13 @@
     try {
       if (!document.body || !document.documentElement) return;
       var s = sampleEffectiveSurface();
-      if (!s.bg || !s.fg || s.fg.a < 0.5) return;
+      if (!s.bg) return;
       var bgLum = luminance(s.bg);
-      var fgLum = luminance(s.fg);
-      if (bgLum === null || fgLum === null) return;
-      // Case A: Page is genuinely dark (dark surface + light text) -> declare color-scheme: dark
-      //         so Chromium's ALGORITHMIC_DARKENING does not double-darken or mangle it.
-      if (bgLum < 0.22 && fgLum > 0.55) {
+      if (bgLum === null) return;
+      var fgLum = (s.fg && s.fg.a >= 0.5) ? luminance(s.fg) : null;
+      // Case A: Page is genuinely dark (dark surface + light text, or a full-viewport dark <canvas>)
+      //         -> declare color-scheme: dark so Chromium's ALGORITHMIC_DARKENING does not double-darken it.
+      if (bgLum < 0.22 && ((fgLum !== null && fgLum > 0.55) || s.isCanvasSurface)) {
         ensureColorSchemeDark();
         if (isAmoled) {
           injectStyle('dailies-smart-dark-amoled', 'html, body { background-color: #000000; }');
@@ -349,7 +404,7 @@
       // Case B: Page renders a bright white surface with dark text even though it declared
       //         color-scheme: dark / light dark (common in boilerplate templates) -> strip the
       //         false dark declaration so Chromium's ALGORITHMIC_DARKENING activates on it.
-      if (bgLum > 0.72 && fgLum < 0.38) {
+      if (bgLum > 0.72 && fgLum !== null && fgLum < 0.38) {
         var meta = document.querySelector('meta[name="color-scheme"]');
         var metaHasDark = Boolean(meta && String(meta.content || '').toLowerCase().indexOf('dark') >= 0);
         var cssHasDark = s.htmlScheme.indexOf('dark') >= 0;

@@ -114,7 +114,11 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "Dailies-$VERSION.apk" --clobber
           else
-            gh release create "$TAG" "Dailies-$VERSION.apk" --title "Dailies $VERSION" --notes-file "$NOTES" --target "$GITHUB_SHA" --latest
+            case "$VERSION" in
+              *-*) RELEASE_FLAG="--prerelease" ;;
+              *)   RELEASE_FLAG="--latest" ;;
+            esac
+            gh release create "$TAG" "Dailies-$VERSION.apk" --title "Dailies $VERSION" --notes-file "$NOTES" --target "$GITHUB_SHA" "$RELEASE_FLAG"
           fi
       - name: Clean up signing keystore
         if: always()

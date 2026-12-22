@@ -29,6 +29,11 @@ object SharedLinkParser {
                 val opens = sub.count { it == '(' }
                 val closes = sub.count { it == ')' }
                 if (opens >= closes) break
+            } else if (c == ']') {
+                val sub = url.substring(0, end)
+                val opens = sub.count { it == '[' }
+                val closes = sub.count { it == ']' }
+                if (opens >= closes) break
             }
             end--
         }
@@ -37,13 +42,12 @@ object SharedLinkParser {
 
     /**
      * The full shared text, handed to the hub so a game's share result can be logged.
-     * Capped at [MAX_SHARED_TEXT] (8000 characters) to guard bridge/intent memory while allowing
-     * multi-line share messages containing results plus extra commentary (the hub's strict result
-     * check itself enforces a 4000-character limit on the matched share result).
+     * Truncated to [MAX_SHARED_TEXT] (8000 characters) to guard bridge/intent memory while keeping
+     * the leading share result intact even if extra commentary follows.
      */
     fun sharedTextForLogging(rawText: String?): String {
         val text = rawText?.trim().orEmpty()
-        return if (text.length > MAX_SHARED_TEXT) "" else text
+        return if (text.length > MAX_SHARED_TEXT) text.take(MAX_SHARED_TEXT) else text
     }
 
     private const val MAX_SHARED_TEXT = 8000

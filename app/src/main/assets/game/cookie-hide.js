@@ -52,12 +52,34 @@
   if (!addStyle()) document.addEventListener('readystatechange', addStyle, { once: true });
   // Some tools set overflow:hidden or overflow-y:hidden straight on <html>/<body>: undo that once their banner is (hidden) on the page.
   var joined = SELECTORS.join(',');
+  function isVisiblyActiveBanner(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+    for (var p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.hasAttribute && (p.hasAttribute('hidden') || p.getAttribute('aria-hidden') === 'true')) return false;
+      var pcs = window.getComputedStyle(p);
+      if (pcs.display === 'none' || pcs.visibility === 'hidden') return false;
+    }
+    for (var n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 3 && (n.nodeValue || '').trim().length > 0) return true;
+    }
+    var kids = el.children;
+    for (var i = 0; kids && i < kids.length; i++) {
+      if (isVisiblyActiveBanner(kids[i])) return true;
+    }
+    return false;
+  }
   function hasRealBanner() {
     var hits = document.querySelectorAll(joined);
-    for (var i = 0; i < hits.length; i++) {
-      var h = hits[i];
-      if (!h || h.hasAttribute('hidden') || h.getAttribute('aria-hidden') === 'true') continue;
-      if (h.childElementCount > 0 || (h.textContent || '').trim().length > 0) return true;
+    if (!hits || !hits.length) return false;
+    var ourStyle = document.getElementById('dailies-cookie-hide');
+    if (ourStyle) ourStyle.disabled = true;
+    try {
+      for (var i = 0; i < hits.length; i++) {
+        if (isVisiblyActiveBanner(hits[i])) return true;
+      }
+    } finally {
+      if (ourStyle) ourStyle.disabled = false;
     }
     return false;
   }
