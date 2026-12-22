@@ -250,6 +250,13 @@ class HubSmokeTest {
             assertEquals("\"2\"", s.js("String(document.querySelectorAll('#gamesGrid [data-card-game-id]').length)"))
             s.tapElement(".done-section-head")
             assertEquals("\"false\"", s.js("String(document.querySelector('.done-section-head').getAttribute('aria-expanded'))"))
+            // Even when ALL games are completed on the All filter, they remain folded into "Done today" by default.
+            s.js("state.games=[mk('fold-all-1',true),mk('fold-all-2',true)]; doneSectionOpen=false; renderGamesGrid(); 'ok'")
+            s.waitForJs("String(!!document.querySelector('.done-section-head'))", "\"true\"")
+            assertEquals("\"false\"", s.js("document.querySelector('.done-section-head').getAttribute('aria-expanded')"))
+            assertEquals("\"0\"", s.js("String(document.querySelectorAll('#gamesGrid [data-card-game-id]').length)"))
+            // Score History entries do not display completion time (.hist-time) next to each entry.
+            assertEquals("\"false\"", s.js("String(historyRowHtml({gameId:'g1',gameName:'Wordle',outcome:'Completed',score:'Wordle 3/6',streak:4,timeMs:65000,date:'2026-12-21'}, []).includes('hist-time'))"))
             s.js("state.games=[]; saveState(); flushSyncNativeNow(); 'ok'")
         }
     }

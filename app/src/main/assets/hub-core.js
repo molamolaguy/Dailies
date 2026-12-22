@@ -248,6 +248,69 @@
     return dayKeyInZone(now, zone, now.getTime() < start.getTime() ? -1 : 0);
   }
 
+  /**
+   * Cycle key for the user's current local calendar day's puzzle for `(resetTime, resetZone)`.
+   * When a game resets to tomorrow's cycle before local midnight (e.g. `00:00 UTC` in the Americas or
+   * `22:00 America/New_York`), `getCycleDateKey(..., now)` has already advanced past today's cycle key;
+   * clamping to the cycle active at noon of the user's local calendar date in the game's reset zone
+   * keeps "Today's results" pinned to the current local day until local midnight.
+   */
+  function getTodayResultCycleKey(resetTime, resetZone, refDate, localDayOrZone) {
+    const now = refDate || new Date();
+    const liveKey = getCycleDateKey(resetTime, resetZone, now);
+    let localDayKey;
+    if (typeof localDayOrZone === 'string' && DATE_KEY_RE.test(localDayOrZone)) {
+      localDayKey = localDayOrZone;
+    } else if (typeof localDayOrZone === 'string' && isValidTimeZone(localDayOrZone)) {
+      localDayKey = zoneDateKey(now, localDayOrZone);
+    } else {
+      localDayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    }
+    const z = normalizeZone(resetZone);
+    let noonInGameZone;
+    if (isNamedZone(z)) {
+      noonInGameZone = resetInstantOnKey(localDayKey, '12:00', z);
+    } else {
+      const [y, m, d] = localDayKey.split('-').map(Number);
+      noonInGameZone = z === 'utc'
+        ? new Date(Date.UTC(y, m - 1, d, 12, 0, 0, 0))
+        : new Date(y, m - 1, d, 12, 0, 0, 0);
+    }
+    const calendarCycleKey = getCycleDateKey(resetTime, resetZone, noonInGameZone);
+    return liveKey > calendarCycleKey ? calendarCycleKey : liveKey;
+  }
+
+  /**
+   * Resolves a game's entry for "Today's results", anchored to the current local calendar day so playing
+   * an early-reset next-day puzzle before local midnight never substitutes tomorrow's result for today's.
+   */
+  function resolveTodayResultEntry(game, findRow, refDate, localDayOrZone) {
+    if (!game || typeof game !== 'object') return null;
+    const now = refDate || new Date();
+    const liveKey = getCycleDateKey(game.resetTime, game.resetZone, now);
+    const cycleKey = getTodayResultCycleKey(game.resetTime, game.resetZone, now, localDayOrZone);
+    const row = typeof findRow === 'function' ? findRow(game, cycleKey) : null;
+    const histOutcome = game.dayHistory && game.dayHistory[cycleKey];
+    let outcome = '';
+    if (cycleKey === liveKey) {
+      if (game.status === 'completed' || game.status === 'failed' || game.status === 'missed') {
+        outcome = game.status;
+      } else if (histOutcome === 'completed' || histOutcome === 'failed' || histOutcome === 'missed') {
+        outcome = histOutcome;
+      }
+    } else if (histOutcome === 'completed' || histOutcome === 'failed' || histOutcome === 'missed') {
+      outcome = histOutcome;
+    } else if (row) {
+      const ro = String(row.outcome || '').toLowerCase();
+      if (ro === 'completed' || ro === 'failed' || ro === 'missed') outcome = ro;
+    }
+    if (!outcome) return null;
+    const fallbackScore = (cycleKey === liveKey && (outcome === 'completed' || outcome === 'failed')) ? game.todayScore : '';
+    const text = String((row && row.score) || fallbackScore || '');
+    const isRolloverAutoMissed = cycleKey !== liveKey && outcome === 'missed' && /^auto-marked missed\b/i.test(text.trim());
+    return { name: game.name, url: game.url, outcome, text, cycleKey, isRolloverAutoMissed };
+  }
+
   /** The next reset instant strictly after `refDate`. */
   function getNextResetDate(resetTime, resetZone, refDate) {
     const now = refDate || new Date();
@@ -3174,6 +3237,8 @@
     parseHHMM,
     sanitizeResetTime,
     getCycleDateKey,
+    getTodayResultCycleKey,
+    resolveTodayResultEntry,
     getNextResetDate,
     getMsUntilNextReset,
     getLocalResetHourMinute,
