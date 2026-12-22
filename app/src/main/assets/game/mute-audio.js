@@ -9,11 +9,15 @@
   try {
     var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
     if (proto) {
-      var origMutedDesc = Object.getOwnPropertyDescriptor(proto, 'muted');
-      var origVolDesc = Object.getOwnPropertyDescriptor(proto, 'volume');
+      var origDefaultMutedDesc = Object.getOwnPropertyDescriptor(proto, 'defaultMuted');
       var origPlay = proto.play;
+      var virtualMutedMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+      var virtualVolMap = typeof WeakMap === 'function' ? new WeakMap() : null;
 
       var forceMuteEl = function (el) {
+        try {
+          if (origDefaultMutedDesc && origDefaultMutedDesc.set) origDefaultMutedDesc.set.call(el, true);
+        } catch (_) {}
         try {
           if (origMutedDesc && origMutedDesc.set) origMutedDesc.set.call(el, true);
           else el.muted = true;
@@ -28,8 +32,9 @@
         Object.defineProperty(proto, 'muted', {
           configurable: true,
           enumerable: true,
-          get: function () { return true; },
-          set: function () {
+          get: function () { return virtualMutedMap && virtualMutedMap.has(this) ? virtualMutedMap.get(this) : false; },
+          set: function (v) {
+            if (virtualMutedMap) virtualMutedMap.set(this, Boolean(v));
             try { if (origMutedDesc.set) origMutedDesc.set.call(this, true); } catch (_) {}
           }
         });
@@ -38,8 +43,10 @@
         Object.defineProperty(proto, 'volume', {
           configurable: true,
           enumerable: true,
-          get: function () { return 0; },
-          set: function () {
+          get: function () { return virtualVolMap && virtualVolMap.has(this) ? virtualVolMap.get(this) : 1; },
+          set: function (v) {
+            var num = Number(v);
+            if (virtualVolMap && isFinite(num)) virtualVolMap.set(this, Math.max(0, Math.min(1, num)));
             try { if (origVolDesc.set) origVolDesc.set.call(this, 0); } catch (_) {}
           }
         });
@@ -48,6 +55,18 @@
         proto.play = function () {
           forceMuteEl(this);
           return origPlay.apply(this, arguments);
+        };
+      }
+
+      if (typeof Document !== 'undefined' && Document.prototype && typeof Document.prototype.createElement === 'function') {
+        var origCreateElement = Document.prototype.createElement;
+        Document.prototype.createElement = function (tagName) {
+          var el = origCreateElement.apply(this, arguments);
+          try {
+            var t = String(tagName || '').toLowerCase();
+            if (t === 'audio' || t === 'video') forceMuteEl(el);
+          } catch (_) {}
+          return el;
         };
       }
 
@@ -80,6 +99,20 @@
       };
 
       muteExisting(document);
+      if (typeof MutationObserver === 'function') {
+        var mediaObs = new MutationObserver(function (mutations) {
+          for (var i = 0; i < mutations.length; i++) {
+            var added = mutations[i].addedNodes;
+            for (var j = 0; added && j < added.length; j++) {
+              var n = added[j];
+              if (!n || n.nodeType !== 1) continue;
+              if (n.tagName === 'AUDIO' || n.tagName === 'VIDEO') forceMuteEl(n);
+              else if (n.querySelectorAll) muteExisting(n);
+            }
+          }
+        });
+        mediaObs.observe(document.documentElement || document, { childList: true, subtree: true });
+      }
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () {
           muteExisting(document);
@@ -145,20 +178,52 @@
   // 3. Silence Web Speech API without hanging games that await utterance start/end callbacks.
   try {
     if (window.speechSynthesis && typeof window.speechSynthesis.speak === 'function') {
+      var speechTimers = [];
+      var makeSpeechEvent = function (type, utterance, elapsed) {
+        var ev = null;
+        try {
+          if (typeof SpeechSynthesisEvent === 'function') {
+            ev = new SpeechSynthesisEvent(type, { utterance: utterance, charIndex: 0, elapsedTime: elapsed });
+          }
+        } catch (_) {}
+        if (!ev) {
+          ev = new Event(type);
+          try {
+            Object.defineProperties(ev, {
+              utterance: { value: utterance },
+              charIndex: { value: 0 },
+              elapsedTime: { value: elapsed }
+            });
+          } catch (_) {}
+        }
+        return ev;
+      };
+      var origCancel = typeof window.speechSynthesis.cancel === 'function'
+        ? window.speechSynthesis.cancel.bind(window.speechSynthesis)
+        : null;
+      window.speechSynthesis.cancel = function () {
+        while (speechTimers.length) clearTimeout(speechTimers.pop());
+        if (origCancel) { try { origCancel(); } catch (_) {} }
+      };
       window.speechSynthesis.speak = function (utterance) {
         if (!utterance) return;
         try { utterance.volume = 0; } catch (_) {}
-        setTimeout(function () {
+        var t = setTimeout(function () {
+          var idx = speechTimers.indexOf(t);
+          if (idx >= 0) speechTimers.splice(idx, 1);
           try {
+            var sEv = makeSpeechEvent('start', utterance, 0);
+            var eEv = makeSpeechEvent('end', utterance, 16);
             if (typeof utterance.dispatchEvent === 'function') {
-              utterance.dispatchEvent(new Event('start'));
-              utterance.dispatchEvent(new Event('end'));
+              utterance.dispatchEvent(sEv);
+              utterance.dispatchEvent(eEv);
             } else {
-              if (typeof utterance.onstart === 'function') utterance.onstart({ type: 'start', utterance: utterance });
-              if (typeof utterance.onend === 'function') utterance.onend({ type: 'end', utterance: utterance });
+              if (typeof utterance.onstart === 'function') utterance.onstart(sEv);
+              if (typeof utterance.onend === 'function') utterance.onend(eEv);
             }
           } catch (_) {}
         }, 16);
+        speechTimers.push(t);
       };
     }
   } catch (_) {}

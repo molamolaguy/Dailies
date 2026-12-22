@@ -31,6 +31,7 @@ class DailyRefreshProcessor(
 
     private fun processLocked(nowMs: Long): Int {
         val games = repository.load()
+        val anchorUpdates = LinkedHashMap<String, String>()
         var notifiedCount = 0
 
         for (i in 0 until games.length()) {
@@ -49,7 +50,7 @@ class DailyRefreshProcessor(
             val lastKey = repository.lastNotifiedKey(id)
 
             if (lastKey == null || !CYCLE_KEY_RE.matches(lastKey)) {
-                repository.setNotifiedKey(id, currentKey)
+                anchorUpdates[id] = currentKey
                 continue
             }
             // Only a cycle that is *newer* than the last notified one is a new puzzle. The key moves
@@ -58,7 +59,10 @@ class DailyRefreshProcessor(
             // (Schedule edits re-anchor in GameRepository.sync instead.) ISO dates compare as strings.
             if (currentKey > lastKey) {
                 dispatcher.onCycleStarted(id)
-                if (g.optBoolean("notifyEnabled", true) && !isNotificationSuppressed(g)) {
+                if (g.optBoolean("notifyEnabled", true) &&
+                    !GameStore.isAlreadyDoneInCycle(g, currentKey) &&
+                    !isNotificationSuppressed(g)
+                ) {
                     val (title, body) = Notifier.formatRefreshNotification(
                         g.optString("icon", ""),
                         g.optString("name", "Your daily game")
@@ -66,9 +70,10 @@ class DailyRefreshProcessor(
                     dispatcher.notifyGameRefresh(id, title, body)
                     notifiedCount++
                 }
-                repository.setNotifiedKey(id, currentKey)
+                anchorUpdates[id] = currentKey
             }
         }
+        if (anchorUpdates.isNotEmpty()) repository.setNotifiedKeys(anchorUpdates)
         if (notifiedCount > 0) dispatcher.onBatchComplete()
         return notifiedCount
     }
@@ -97,6 +102,14 @@ class DailyRefreshWorker(
         const val LEGACY_PERIODIC_WORK_NAME = "daily_game_refresh_check"
         private const val BACKUP_DELAY_MS = 5 * 60_000L
         private val REFRESH_LOCK = Any()
+        @Volatile private var lastScheduledTargetAtMs = 0L
+        @Volatile private var lastScheduledAllowExact = false
+
+        private fun isResetChannelBlocked(ctx: Context): Boolean {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return false
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return false
+            return nm.getNotificationChannel(Notifier.channelId(ctx))?.importance == android.app.NotificationManager.IMPORTANCE_NONE
+        }
 
         /** Posts notifications for every game whose cycle has rolled over, then arms the next reset. */
         fun runRefresh(ctx: Context) {
@@ -139,6 +152,7 @@ class DailyRefreshWorker(
             } finally {
                 // Always arm the next reset, even if posting this pass's alert failed: otherwise one
                 // error would silence every later alert until the app was opened again.
+                lastScheduledTargetAtMs = 0L
                 scheduleNextResetLocked(ctx, System.currentTimeMillis())
             }
         }
@@ -171,6 +185,7 @@ class DailyRefreshWorker(
         fun rescheduleAfterClockOrZoneChange(ctx: Context, nowMs: Long = System.currentTimeMillis(), onlyLocalZones: Boolean = false) {
             synchronized(REFRESH_LOCK) {
                 GameStore.reanchorForward(ctx, nowMs, onlyLocalZones = onlyLocalZones)
+                lastScheduledTargetAtMs = 0L
                 scheduleNextResetLocked(ctx, nowMs)
             }
         }
@@ -189,20 +204,28 @@ class DailyRefreshWorker(
 
             val games = GameStore.load(ctx)
             val preloadOn = PageCache.enabled(ctx)
+            val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() &&
+                (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) &&
+                !isResetChannelBlocked(ctx)
+            if (!notificationsAllowed && !preloadOn) {
+                lastScheduledTargetAtMs = 0L
+                wm.cancelUniqueWork(NEXT_RESET_WORK_NAME)
+                ResetAlarms.cancel(ctx)
+                return
+            }
             val minDelayMs = GameStore.nextScheduleDelayMs(
                 games,
                 includeMutedPreload = preloadOn,
                 nowMs = nowMs
             )
             if (minDelayMs == null) {
+                lastScheduledTargetAtMs = 0L
                 wm.cancelUniqueWork(NEXT_RESET_WORK_NAME)
                 ResetAlarms.cancel(ctx)
                 return
             }
 
-            val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() &&
-                (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
-                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
             val muteNyt = NytGamesSync.muteAlertsWithNytApp(ctx) && NytGamesSync.isNytAppInstalled(ctx)
             val notifyDelayMs = if (notificationsAllowed) {
                 GameStore.nextActiveAlertDelayMs(
@@ -215,12 +238,20 @@ class DailyRefreshWorker(
             }
             // Only burn an exact Doze wakeup when an active user-visible alert is due at (or within 30 min of) this wakeup.
             val allowExact = notifyDelayMs != null && notifyDelayMs <= minDelayMs + 30 * 60_000L
+            val targetAtMs = nowMs + minDelayMs + 1_500L
+            if (lastScheduledTargetAtMs > 0L &&
+                kotlin.math.abs(targetAtMs - lastScheduledTargetAtMs) <= 2_000L &&
+                allowExact == lastScheduledAllowExact
+            ) {
+                return
+            }
+            lastScheduledTargetAtMs = targetAtMs
+            lastScheduledAllowExact = allowExact
 
             // Primary, close-to-on-time trigger.
-            ResetAlarms.schedule(ctx, nowMs + minDelayMs + 1_500L, nowMs, allowExact = allowExact)
+            ResetAlarms.schedule(ctx, targetAtMs, nowMs, allowExact = allowExact)
 
             // Backup in case the alarm is dropped; a few minutes later so it normally finds nothing to do.
-
             val oneTimeReq = OneTimeWorkRequestBuilder<DailyRefreshWorker>()
                 .setInitialDelay(minDelayMs + BACKUP_DELAY_MS, TimeUnit.MILLISECONDS)
                 .addTag(NEXT_RESET_WORK_NAME)

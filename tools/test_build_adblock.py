@@ -171,6 +171,26 @@ class BuilderTest(unittest.TestCase):
             parse_psl(['// x', 'com', '', '*.ck', '!www.ck', 'aéroport.ci', '*.рф', '!а.рф'])
         )
 
+    def test_host_only_requires_caret_and_important_and_negated_exc_and_builtins(self):
+        from build_adblock import BUILTIN_COSMETIC_EXCEPTIONS, HOST_ONLY_RE
+        self.assertIsNotNone(HOST_ONLY_RE.match('||ads.example.com^'))
+        self.assertIsNone(HOST_ONLY_RE.match('||example.com/ads.js'))
+        self.assertIsNone(HOST_ONLY_RE.match('||example.com'))
+
+        b = build(
+            '||example.com/ads.js',
+            '||bad.example.com^$important',
+            '@@||bad.example.com^',
+            '~sub.example.com,example.com#@#.promo',
+            '~keep.example.org#@#.global-banner',
+        )
+        self.assertNotIn('example.com', b.block_hosts)
+        self.assertIn('||example.com/ads.js', b.url_rules)
+        self.assertIn('bad.example.com', b.important_hosts)
+        self.assertIn(('example.com,~sub.example.com', '.promo'), b.hide_except)
+        self.assertIn(('~keep.example.org', '.global-banner'), b.hide_except)
+        self.assertIn(('nytimes.com', '#top-wrapper'), BUILTIN_COSMETIC_EXCEPTIONS)
+
 
 if __name__ == '__main__':
     unittest.main()

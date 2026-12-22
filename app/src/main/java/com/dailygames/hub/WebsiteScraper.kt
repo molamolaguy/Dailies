@@ -37,6 +37,7 @@ data class ScrapedSiteMetadata(
         put("category", category)
         put("timeFound", timeFound)
         put("zoneFound", zoneFound)
+        put("scheduleDetected", timeFound || zoneFound)
     }
 }
 
@@ -60,7 +61,9 @@ data class PageExtras(
     /** Big frames on the rendered page (a game shown inside another site), as absolute links. */
     val frames: List<String> = emptyList(),
     /** Icon href discovered in the rendered DOM, if any. */
-    val renderedIcon: String = ""
+    val renderedIcon: String = "",
+    /** Final resolved URL of the web-app manifest, if fetched. */
+    val manifestUrl: String = ""
 ) {
     val isEmpty: Boolean get() = renderedTitle.isBlank() && renderedText.isBlank() && renderedMeta.isEmpty() && jsonLd.isEmpty() && manifest == null && scriptZone == null && renderedIcon.isBlank()
 
@@ -96,7 +99,7 @@ object WebsiteScraper {
         "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
 
     // Precompiled regular expressions (K11)
-    private val SCRIPT_STYLE_REGEX = Regex("""<(script|style|noscript)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE)
+    private val SCRIPT_STYLE_REGEX = Regex("""<(script|style|noscript)\b[^>]*>[\s\S]*?(?:</\1>|\z)""", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
     private val TITLE_SPLIT_REGEX = Regex("""(?:\s+[|\-\u2013\u2014]\s+|:\s+)""")
@@ -113,7 +116,7 @@ object WebsiteScraper {
         RegexOption.IGNORE_CASE
     )
     private val REAL_PAGE_META_REGEX = Regex(
-        """(?:<meta\b[^>]*\b(?:name\s*=\s*["']description["']|property\s*=\s*["']og:(?:title|description|site_name)["'])\b[^>]*\bcontent\s*=\s*["'][^"']{4,}|<script\b[^>]*\btype\s*=\s*["']application/ld\+json["'])""",
+        """(?:<meta\b[^>]*\b(?:name\s*=\s*["']description["']|property\s*=\s*["']og:(?:title|description|site_name)["'])[^>]*\bcontent\s*=\s*["'][^"']{4,}|<meta\b[^>]*\bcontent\s*=\s*["'][^"']{4,}["'][^>]*\b(?:name\s*=\s*["']description["']|property\s*=\s*["']og:(?:title|description|site_name)["'])|<script\b[^>]*\btype\s*=\s*["']application/ld\+json["'])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -130,11 +133,22 @@ object WebsiteScraper {
         "nbsp" to " ", "rsquo" to "\u2019", "lsquo" to "\u2018", "rdquo" to "\u201D",
         "ldquo" to "\u201C", "ndash" to "\u2013", "mdash" to "\u2014", "hellip" to "\u2026",
         "middot" to "\u00B7", "bull" to "\u2022", "copy" to "\u00A9", "reg" to "\u00AE",
-        "trade" to "\u2122", "eacute" to "\u00E9", "Eacute" to "\u00C9"
+        "trade" to "\u2122", "eacute" to "\u00E9", "Eacute" to "\u00C9",
+        "times" to "\u00D7", "divide" to "\u00F7", "plusmn" to "\u00B1", "deg" to "\u00B0",
+        "frac12" to "\u00BD", "frac14" to "\u00BC", "frac34" to "\u00BE",
+        "laquo" to "\u00AB", "raquo" to "\u00BB", "sbquo" to "\u201A", "bdquo" to "\u201E",
+        "lsaquo" to "\u2039", "rsaquo" to "\u203A", "sect" to "\u00A7", "para" to "\u00B6",
+        "dagger" to "\u2020", "Dagger" to "\u2021", "euro" to "\u20AC", "pound" to "\u00A3",
+        "yen" to "\u00A5", "cent" to "\u00A2", "prime" to "\u2032", "Prime" to "\u2033",
+        "permil" to "\u2030", "ensp" to "\u2002", "emsp" to "\u2003", "thinsp" to "\u2009",
+        "egrave" to "\u00E8", "agrave" to "\u00E0", "ccedil" to "\u00E7", "ntilde" to "\u00F1",
+        "ouml" to "\u00F6", "uuml" to "\u00FC", "auml" to "\u00E4", "szlig" to "\u00DF",
+        "oslash" to "\u00F8", "aring" to "\u00E5", "iacute" to "\u00ED", "oacute" to "\u00F3",
+        "uacute" to "\u00FA", "aacute" to "\u00E1"
     )
 
     private const val RESET_NOUN = """(?:puzzle|game|word\w*|daily|challenge|one|round|grid|board|hole|level|expedition|mystery|case|song|movie|film|photo|question|article|quiz|clue|map|episode|card|track)"""
-    private const val RESET_TRIGGER = """(?:reset\w*|refresh\w*|roll\w*\s+over|turn\w*\s+over|new\s+(?:[a-z0-9-]+\s+){0,2}?$RESET_NOUN|next\s+$RESET_NOUN|$RESET_NOUN\s+(?:opens?|unlocks?|appears?|drops?|starts?|begins?|goes\s+live|comes?\s+out)|every\s+(?:day|morning|night|evening)|each\s+(?:day|morning|night)|daily|releas\w*|available|updates?|publish\w*|opens?|unlocks?)"""
+    private const val RESET_TRIGGER = """\b(?:reset\w*|refresh\w*|roll\w*\s+over|turn\w*\s+over|new\s+(?:[a-z0-9-]+\s+){0,2}?$RESET_NOUN|next\s+$RESET_NOUN|$RESET_NOUN\s+(?:opens?|unlocks?|appears?|drops?|starts?|begins?|goes\s+live|comes?\s+out)|every\s+(?:day|morning|night|evening)|each\s+(?:day|morning|night)|daily|releas\w*|available|updates?|publish\w*|opens?|unlocks?)\b"""
 
     private val BLOCK_TAG_REGEX = Regex("""<(?:br|hr|/p|/div|/li|/tr|/td|/th|/h[1-6]|/section|/article|/header|/footer|/dt|/dd|/summary|/blockquote|/details|/dialog)\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val HORIZ_SPACE_REGEX = Regex("""[ \t\r\f\u00A0]+""")
@@ -309,33 +323,76 @@ object WebsiteScraper {
      * its scripts run ([PageRenderer]). A page whose plain HTML is blocked or empty (a bot check, a
      * single-page app) is still read from the rendered copy.
      */
-    fun fetchAndScrape(
+    private fun buildScrapeResult(
+        normalizedUrl: String,
+        hasResp: Boolean,
+        initialFinalUrl: String,
+        html: String,
+        error: String?,
+        manifest: JSONObject?,
+        manifestUrl: String,
+        scriptZone: String?,
+        renderedJson: JSONObject?
+    ): JSONObject {
+        val result = JSONObject()
+        result.put("url", normalizedUrl)
+        var finalUrl = initialFinalUrl
+        if (hasResp) result.put("finalUrl", finalUrl)
+        val rawExtras = PageExtras.fromRendered(renderedJson).copy(
+            manifest = manifest,
+            scriptZone = scriptZone,
+            manifestUrl = manifestUrl
+        )
+        val renderedIsChallenge = looksLikeBotChallenge(rawExtras.renderedTitle) || looksLikeBotChallenge(rawExtras.renderedText)
+        val extras = if (renderedIsChallenge) {
+            PageExtras(manifest = manifest, scriptZone = scriptZone, manifestUrl = manifestUrl)
+        } else {
+            rawExtras
+        }
+        val recoverableError = error == "bot_challenge" || error == "fetch_failed" ||
+            error == "http_401" || error == "http_403" || error == "http_429" || error == "http_503"
+        if (!renderedIsChallenge && (!hasResp || recoverableError)) {
+            renderedJson?.optString("url")?.takeIf { it.startsWith("http") }?.let { finalUrl = it; result.put("finalUrl", it) }
+        }
+        val renderedUseful = !renderedIsChallenge && (extras.renderedText.length >= 40 || extras.renderedTitle.isNotBlank())
+        result.put("parsed", parseHtmlMetadata(html, finalUrl, extras).toJson())
+        val embeds = embeddedGameLinks(html, finalUrl, extras.frames)
+        if (embeds.isNotEmpty()) result.put("embeds", JSONArray(embeds))
+        result.put("rendered", renderedUseful)
+        if (error != null && !(renderedUseful && recoverableError)) {
+            result.put("ok", false)
+            result.put("error", error)
+        } else {
+            result.put("ok", true)
+        }
+        return result
+    }
+
+    /**
+     * Fetches the normalized URL once, runs [shouldRender] against the plain result, and if true
+     * invokes [render] while preserving the fetched HTML, manifest, manifestUrl, and scriptZone.
+     */
+    fun fetchAndScrapeWithFallback(
         rawUrl: String,
         fetchExtras: Boolean = true,
         maxScriptUrls: Int = 3,
         maxScriptBytes: Int = 2 * 1024 * 1024,
-        rendered: (() -> JSONObject?)? = null
+        shouldRender: (JSONObject) -> Boolean,
+        render: () -> JSONObject?
     ): JSONObject {
         val started = System.currentTimeMillis()
         val normalizedUrl = normalizeUrl(rawUrl)
-        val result = JSONObject()
-        result.put("url", normalizedUrl)
-
-        val uri = try {
-            URI(normalizedUrl)
-        } catch (e: Exception) {
-            null
-        }
+        val uri = try { URI(normalizedUrl) } catch (e: Exception) { null }
         val scheme = uri?.scheme?.lowercase(Locale.US)
         if (uri == null || (scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
-            val fallback = parseHtmlMetadata("", normalizedUrl)
-            result.put("parsed", fallback.toJson())
+            val result = JSONObject()
+            result.put("url", normalizedUrl)
+            result.put("parsed", parseHtmlMetadata("", normalizedUrl).toJson())
             result.put("ok", false)
             result.put("error", "invalid_url")
             return result
         }
 
-        // SafeHttp: public hosts only, every redirect hop checked, 10 s overall deadline, size cap.
         val resp = SafeHttp.get(
             normalizedUrl,
             headers = mapOf(
@@ -357,28 +414,28 @@ object WebsiteScraper {
         when {
             resp == null -> error = "fetch_failed"
             resp.code !in 200..299 -> {
-                // Error pages (403/404/5xx) would otherwise be parsed as the game's own title.
                 finalUrl = resp.finalUrl
                 error = "http_${resp.code}"
             }
             else -> {
                 finalUrl = resp.finalUrl
                 val body = String(resp.body, charsetFromResponse(resp.contentType, resp.body)).take(MAX_HTML_CHARS)
-                // Cloudflare / bot-check interstitials carry no game metadata ("Just a moment...").
                 if (looksLikeBotChallenge(body)) error = "bot_challenge" else html = body
             }
         }
-        if (resp != null) result.put("finalUrl", finalUrl)
 
-        // The manifest and the site's own code, within what's left of the time budget.
         fun left() = EXTRAS_BUDGET_MS - (System.currentTimeMillis() - started)
         var manifest: JSONObject? = null
+        var fetchedManifestUrl = ""
         var scriptZone: String? = null
         if (fetchExtras) {
             manifestUrl(html, finalUrl)?.let { mu ->
                 if (left() > 1_000) {
                     val r = SafeHttp.get(mu, headers = mapOf("User-Agent" to USER_AGENT), maxBytes = 64 * 1024, deadlineMs = minOf(4_000L, left()))
-                    if (r != null && r.code in 200..299) manifest = runCatching { JSONObject(String(r.body, Charsets.UTF_8)) }.getOrNull()
+                    if (r != null && r.code in 200..299) {
+                        manifest = runCatching { JSONObject(String(r.body, Charsets.UTF_8)) }.getOrNull()
+                        if (manifest != null) fetchedManifestUrl = r.finalUrl.ifBlank { mu }
+                    }
                 }
             }
             if (maxScriptUrls > 0 && maxScriptBytes > 0) {
@@ -389,34 +446,58 @@ object WebsiteScraper {
                 }
             }
         }
-        val renderedJson = rendered?.invoke()
-        val rawExtras = PageExtras.fromRendered(renderedJson).copy(manifest = manifest, scriptZone = scriptZone)
-        val renderedIsChallenge = looksLikeBotChallenge(rawExtras.renderedTitle) || looksLikeBotChallenge(rawExtras.renderedText)
-        val extras = if (renderedIsChallenge) {
-            PageExtras(manifest = manifest, scriptZone = scriptZone)
-        } else {
-            rawExtras
-        }
-        val recoverableError = error == "bot_challenge" || error == "fetch_failed" ||
-            error == "http_401" || error == "http_403" || error == "http_429" || error == "http_503"
-        // Where the rendered page ended up (a redirect the plain fetch didn't get to follow).
-        if (!renderedIsChallenge && (resp == null || recoverableError)) {
-            renderedJson?.optString("url")?.takeIf { it.startsWith("http") }?.let { finalUrl = it; result.put("finalUrl", it) }
-        }
 
-        val renderedUseful = !renderedIsChallenge && (extras.renderedText.length >= 40 || extras.renderedTitle.isNotBlank())
-        result.put("parsed", parseHtmlMetadata(html, finalUrl, extras).toJson())
-        // Games shown inside this page (1.8.13): the hub asks before adding one it already has.
-        val embeds = embeddedGameLinks(html, finalUrl, extras.frames)
-        if (embeds.isNotEmpty()) result.put("embeds", JSONArray(embeds))
-        result.put("rendered", renderedUseful)
-        if (error != null && !(renderedUseful && recoverableError)) {
-            result.put("ok", false)
-            result.put("error", error)
-        } else {
-            result.put("ok", true)
+        val plain = buildScrapeResult(
+            normalizedUrl = normalizedUrl,
+            hasResp = resp != null,
+            initialFinalUrl = finalUrl,
+            html = html,
+            error = error,
+            manifest = manifest,
+            manifestUrl = fetchedManifestUrl,
+            scriptZone = scriptZone,
+            renderedJson = null
+        )
+        if (!shouldRender(plain)) return plain
+        val renderedJson = render() ?: return plain
+        return buildScrapeResult(
+            normalizedUrl = normalizedUrl,
+            hasResp = resp != null,
+            initialFinalUrl = finalUrl,
+            html = html,
+            error = error,
+            manifest = manifest,
+            manifestUrl = fetchedManifestUrl,
+            scriptZone = scriptZone,
+            renderedJson = renderedJson
+        )
+    }
+
+    fun fetchAndScrape(
+        rawUrl: String,
+        fetchExtras: Boolean = true,
+        maxScriptUrls: Int = 3,
+        maxScriptBytes: Int = 2 * 1024 * 1024,
+        rendered: (() -> JSONObject?)? = null
+    ): JSONObject {
+        if (rendered == null) {
+            return fetchAndScrapeWithFallback(
+                rawUrl = rawUrl,
+                fetchExtras = fetchExtras,
+                maxScriptUrls = maxScriptUrls,
+                maxScriptBytes = maxScriptBytes,
+                shouldRender = { false },
+                render = { null }
+            )
         }
-        return result
+        return fetchAndScrapeWithFallback(
+            rawUrl = rawUrl,
+            fetchExtras = fetchExtras,
+            maxScriptUrls = maxScriptUrls,
+            maxScriptBytes = maxScriptBytes,
+            shouldRender = { true },
+            render = rendered
+        )
     }
 
     private val IFRAME_SRC = Regex("""<iframe\b[^>]*?\bsrc\s*=\s*["']([^"'<>]+)["']""", RegexOption.IGNORE_CASE)
@@ -484,12 +565,36 @@ object WebsiteScraper {
         val ld = jsonLdInfo(extractJsonLdBlocks(html) + extras.jsonLd)
         val manifest = extras.manifest
 
-        val rawBestTitle = listOf(
-            ogSiteName, appName, appleTitle,
-            manifest?.optString("short_name").orEmpty(), manifest?.optString("name").orEmpty(),
-            ld.name, ogTitle, rawTitle
-        ).firstOrNull { it.isNotBlank() }.orEmpty()
         val pageHeadingTitle = cleanGameTitle(ogTitle.ifBlank { rawTitle })
+        val siteNameClean = cleanGameTitle(ogSiteName)
+        val isUmbrellaSite = ogSiteName.isNotBlank() && pageHeadingTitle.isNotBlank() &&
+            !ogSiteName.contains(pageHeadingTitle, ignoreCase = true) &&
+            !pageHeadingTitle.contains(ogSiteName, ignoreCase = true) &&
+            run {
+                val rawHeading = decodeHtmlEntities(ogTitle.ifBlank { rawTitle }).trim()
+                val escapedSite = Regex.escape(ogSiteName.trim())
+                val escapedClean = Regex.escape(siteNameClean.trim())
+                val endsWithSite = Regex("""(?:\s+[|\-\u2013\u2014]\s+|:\s+)(?:$escapedSite|$escapedClean)\s*$""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(rawHeading)
+                val pathSlug = runCatching { URI(safeUrl).path?.trim('/').orEmpty() }.getOrDefault("")
+                val headingNorm = pageHeadingTitle.lowercase(Locale.US).replace(Regex("""[^a-z0-9]"""), "")
+                val slugNorm = pathSlug.lowercase(Locale.US).replace(Regex("""[^a-z0-9]"""), "")
+                val slugMatches = pathSlug.isNotEmpty() && headingNorm.length >= 3 &&
+                    (slugNorm.contains(headingNorm) || pathSlug.split('/').any { seg ->
+                        val s = seg.lowercase(Locale.US).replace(Regex("""[^a-z0-9]"""), "")
+                        s.length >= 3 && headingNorm.contains(s)
+                    })
+                endsWithSite || slugMatches
+            }
+        val rawBestTitle = if (isUmbrellaSite) {
+            listOf(ogTitle, rawTitle, ogSiteName).firstOrNull { it.isNotBlank() }.orEmpty()
+        } else {
+            listOf(
+                ogSiteName, appName, appleTitle,
+                manifest?.optString("short_name").orEmpty(), manifest?.optString("name").orEmpty(),
+                ld.name, ogTitle, rawTitle
+            ).firstOrNull { it.isNotBlank() }.orEmpty()
+        }
         val cleanedName = cleanGameTitle(rawBestTitle, pageHeadingTitle).ifBlank { fallbackName }
 
         val visibleBodyText = stripScriptsStylesAndTags(html).take(30_000)
@@ -501,11 +606,14 @@ object WebsiteScraper {
         val descCandidates = metaDescriptions + rulesSentences
         val description = pickShortDescription(descCandidates, cleanedName)
 
-        val faviconHref = extractLinkHref(
+        val htmlOrRenderedIcon = extractLinkHref(
             html,
             listOf("apple-touch-icon", "shortcut icon", "icon", "fluid-icon")
-        ).ifBlank { extras.renderedIcon }.ifBlank { manifestIconHref(manifest) }
-        val faviconUrl = resolveFaviconUrl(faviconHref, safeUrl, host)
+        ).ifBlank { extras.renderedIcon }
+        val manifestIcon = if (htmlOrRenderedIcon.isBlank()) manifestIconHref(manifest) else ""
+        val faviconHref = htmlOrRenderedIcon.ifBlank { manifestIcon }
+        val faviconBase = if (manifestIcon.isNotBlank() && extras.manifestUrl.isNotBlank()) extras.manifestUrl else safeUrl
+        val faviconUrl = resolveFaviconUrl(faviconHref, faviconBase, host)
 
         val allDescriptions = descCandidates.joinToString("\n")
         val priorityText = "$allDescriptions\n${ld.description}\n${rulesSentences.joinToString("\n")}"

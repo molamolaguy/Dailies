@@ -37,6 +37,10 @@
                   if (prop === 'matches') return forced;
                   var v = target[prop];
                   return typeof v === 'function' ? v.bind(target) : v;
+                },
+                set: function (target, prop, value) {
+                  target[prop] = value;
+                  return true;
                 }
               });
             } catch (e) {
@@ -240,18 +244,44 @@
     ].join('\n');
 
     var applyNyt = function () {
-      ensureColorSchemeDark();
-      injectStyle('dailies-smart-dark-nyt', nytCss);
-      // Enable Wordle's own dark class when present on body.
-      try {
-        if (path.indexOf('/games/wordle') === 0 && document.body && !document.body.classList.contains('dark')) {
-          document.body.classList.add('dark');
-        }
-      } catch (e) {}
+      var curPath = '';
+      try { curPath = String(location.pathname || '').toLowerCase(); } catch (e) {}
+      var tailored = NYT_TAILORED_PATH_RE.test(curPath);
+      var existing = document.getElementById('dailies-smart-dark-nyt');
+      if (tailored) {
+        ensureColorSchemeDark();
+        injectStyle('dailies-smart-dark-nyt', nytCss);
+        var styleEl = document.getElementById('dailies-smart-dark-nyt');
+        if (styleEl) styleEl.disabled = false;
+        try {
+          if (curPath.indexOf('/games/wordle') === 0 && document.body && !document.body.classList.contains('dark')) {
+            document.body.classList.add('dark');
+          }
+        } catch (e) {}
+      } else if (existing) {
+        existing.disabled = true;
+      }
     };
     applyNyt();
     document.addEventListener('DOMContentLoaded', applyNyt, { once: true });
     window.addEventListener('load', applyNyt, { once: true });
+    try {
+      var hp = window.History && window.History.prototype;
+      if (hp && !hp.__dailiesDarkNytHooked) {
+        hp.__dailiesDarkNytHooked = true;
+        ['pushState', 'replaceState'].forEach(function (fnName) {
+          if (typeof hp[fnName] === 'function') {
+            var origFn = hp[fnName];
+            hp[fnName] = function () {
+              var res = origFn.apply(this, arguments);
+              applyNyt();
+              return res;
+            };
+          }
+        });
+      }
+      window.addEventListener('popstate', applyNyt);
+    } catch (e) {}
     return;
   }
 
@@ -410,6 +440,10 @@
         var cssHasDark = s.htmlScheme.indexOf('dark') >= 0;
         if (metaHasDark || cssHasDark) {
           stripFalseDarkColorScheme();
+          if (!window.__dailiesDarkHydrationRecheck) {
+            window.__dailiesDarkHydrationRecheck = true;
+            setTimeout(detectAndNormalizeDarkPage, 2800);
+          }
         }
       }
     } catch (e) {}

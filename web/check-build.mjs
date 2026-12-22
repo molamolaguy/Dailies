@@ -26,5 +26,7 @@ const sw = readFileSync(join(dir, 'sw.js'), 'utf8');
 if (sw.includes('__VERSION__') || sw.includes('__FILES__')) fail('sw.js placeholders not filled in');
 const files = JSON.parse(sw.match(/const FILES = (\[[\s\S]*?\]);/)[1]);
 for (const f of files) if (!has(f)) fail(`sw.js caches a missing file: ${f}`);
+const fileSet = new Set(files);
+for (const i of manifest.icons) if (!fileSet.has(i.src)) fail(`sw.js does not precache manifest icon: ${i.src}`);
 
 if (!process.exitCode) console.log(`✓ web build in ${dir} looks complete (${files.length} cached files)`);

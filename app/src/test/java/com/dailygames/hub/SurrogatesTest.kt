@@ -57,4 +57,16 @@ class SurrogatesTest {
         assertTrue(ima.contains("AdsLoader.prototype.destroy=function("))
         assertTrue(ima.contains("clearTimeout(this._t)"))
     }
+
+    @Test
+    fun gptDefinesOutOfPageFormatEnumsAndGtagHandlesGetCallback() {
+        val gpt = Surrogates.forUrl("https://securepubads.g.doubleclick.net/tag/js/gpt.js")!!
+        assertTrue(gpt.contains("OutOfPageFormat"))
+        assertTrue(gpt.contains("ANCHOR:1"))
+        assertTrue(gpt.contains("INTERSTITIAL:2"))
+        assertTrue(gpt.contains("REWARDED:3"))
+
+        val gtag = Surrogates.forUrl("https://www.googletagmanager.com/gtag/js?id=G-TEST")!!
+        assertTrue("gtag get invokes callback", gtag.contains("'get'") || gtag.contains("\"get\""))
+    }
 }

@@ -145,9 +145,13 @@ object GamePrefs {
     /** Game Enhancements: show the on-device Agentic Assistance button in the player. */
     fun geminiHelper(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GEMINI_HELPER, false)
 
-    /** Game Enhancements → Agentic Assistance: selected on-device model profile (auto / stable_full / stable_fast / preview_full / preview_fast). */
+    /** Game Enhancements → Agentic Assistance: selected model profile (auto / stable_* / preview_* / api:*). */
     fun agenticModel(ctx: Context): String =
         GeminiNanoHelper.normalizeProfileId(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_AGENTIC_MODEL, GeminiNanoHelper.PROFILE_AUTO))
+
+    /** Effective runtime model profile: routes `auto` directly to `api:gemini-helium` whenever an API key is saved. */
+    fun effectiveAgenticModel(ctx: Context): String =
+        GeminiApiClient.effectiveProfileId(agenticModel(ctx), hasAgenticApiKey(ctx))
 
     fun setAgenticModel(ctx: Context, profileId: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
@@ -157,12 +161,14 @@ object GamePrefs {
 
     /** Local-only Google AI Studio API key (BYOK) — stored only in app-private SharedPreferences. */
     fun agenticApiKey(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_AGENTIC_API_KEY, "")?.trim().orEmpty()
+        GeminiApiClient.sanitizeApiKey(
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_AGENTIC_API_KEY, "").orEmpty()
+        )
 
     fun hasAgenticApiKey(ctx: Context): Boolean = agenticApiKey(ctx).isNotEmpty()
 
     fun setAgenticApiKey(ctx: Context, key: String) {
-        val clean = key.trim()
+        val clean = GeminiApiClient.sanitizeApiKey(key)
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             if (clean.isEmpty()) remove(KEY_AGENTIC_API_KEY) else putString(KEY_AGENTIC_API_KEY, clean)
         }
