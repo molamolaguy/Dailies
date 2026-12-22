@@ -192,7 +192,7 @@ object UpdateCheck {
             launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(ctx, Notifier.channelId(ctx))
+        val builder = NotificationCompat.Builder(ctx, Notifier.updateChannelId(ctx))
             .setSmallIcon(R.drawable.ic_stat_dailes)
             .setContentTitle(title)
             .setContentText(body)

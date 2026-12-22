@@ -152,8 +152,20 @@ object AutoBackup {
         val state = HubStateStore.readSnapshot(File(ctx.filesDir, HubStateStore.FILE_NAME))
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
         val content = payload(state, version, now)
-        if (content == null) {
-            // Nothing saved yet (or unreadable): no backup, but not an error worth showing.
+        if (content.isNullOrBlank()) {
+            if (force) {
+                val errMsg = if (state == HubStateStore.READ_ERROR || state.isNotBlank()) {
+                    "Your saved Dailies data couldn't be read for backup."
+                } else {
+                    "Nothing to back up yet — add or play a game first."
+                }
+                p.edit(commit = true) { putString(KEY_LAST_ERROR, errMsg) }
+            }
+            return false
+        }
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) {
+            if (force) p.edit(commit = true) { putString(KEY_LAST_ERROR, "Nothing to back up yet — add or play a game first.") }
             return false
         }
         val name = fileName(now)
@@ -168,7 +180,7 @@ object AutoBackup {
                 ?: resolver.openOutputStream(doc, "w")
                 ?: throw IllegalStateException("Couldn't write the file")
             out.use {
-                it.write(content.toByteArray(Charsets.UTF_8))
+                it.write(bytes)
                 it.flush()
             }
             createdDoc = null
@@ -187,12 +199,14 @@ object AutoBackup {
     private fun prune(ctx: Context, tree: Uri) {
         val resolver = ctx.contentResolver
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val entries = ArrayList<Pair<String, String>>()
+        val validEntries = ArrayList<Pair<String, String>>()
+        val emptyOrphans = ArrayList<String>()
         runCatching {
             val proj = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
             )
             resolver.query(children, proj, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
@@ -200,11 +214,19 @@ object AutoBackup {
                     val displayName = c.getString(1) ?: continue
                     val mime = c.getString(2)
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
-                    entries += displayName to docId
+                    val hasZeroSize = !c.isNull(3) && c.getLong(3) <= 0L
+                    if (hasZeroSize) {
+                        if (BACKUP_NAME_RE.matches(displayName)) emptyOrphans += docId
+                        continue
+                    }
+                    validEntries += displayName to docId
                 }
             }
         }
-        entriesToPrune(entries).forEach { (_, docId) ->
+        emptyOrphans.forEach { docId ->
+            runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, docId)) }
+        }
+        entriesToPrune(validEntries).forEach { (_, docId) ->
             runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, docId)) }
         }
     }

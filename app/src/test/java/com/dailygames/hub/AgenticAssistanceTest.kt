@@ -79,9 +79,11 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun normalizeProfileId_migratesRemovedPaidModelsToFreeTier38Flash() {
-        assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-4-neon"))
-        assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-4-carbon"))
+    fun normalizeProfileId_migratesRemovedPaidModelsToFreeTierHelium() {
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-4-neon"))
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-4-carbon"))
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:unknown-paid-model"))
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-helium"))
         assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.8-flash"))
         assertEquals("api:gemini-4-hydrogen", GeminiNanoHelper.normalizeProfileId("api:gemini-4-hydrogen"))
         assertEquals("api:gemini-3.6-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.6-flash"))
@@ -90,11 +92,46 @@ class AgenticAssistanceTest {
     }
 
     @Test
+    fun modelsLineup_containsOnlyFreeTierModelsWithHeliumFirst() {
+        val ids = GeminiApiClient.MODELS.map { it.profileId }
+        assertEquals(
+            listOf(
+                "api:gemini-helium",
+                "api:gemini-3.8-flash",
+                "api:gemini-4-hydrogen",
+                "api:gemini-3.6-flash",
+                "api:gemini-3.5-flash-lite"
+            ),
+            ids
+        )
+        assertFalse(ids.any { it.contains("neon") || it.contains("carbon") })
+        assertEquals("api:gemini-helium", GeminiApiClient.FALLBACK_PROFILE_ID)
+        assertEquals("Helium", GeminiApiClient.shortNameForProfile("api:gemini-helium"))
+    }
+
+    @Test
     fun fallbackChainFor_cascadesThroughSmartFreeTierModels() {
         val hydrogen = GeminiApiClient.specForProfile("api:gemini-4-hydrogen")!!
         assertEquals(
-            listOf("api:gemini-4-hydrogen", "api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
+            listOf(
+                "api:gemini-4-hydrogen",
+                "api:gemini-helium",
+                "api:gemini-3.8-flash",
+                "api:gemini-3.6-flash",
+                "api:gemini-3.5-flash-lite"
+            ),
             GeminiApiClient.fallbackChainFor(hydrogen).map { it.profileId }
+        )
+
+        val helium = GeminiApiClient.specForProfile("api:gemini-helium")!!
+        assertEquals(
+            listOf(
+                "api:gemini-helium",
+                "api:gemini-3.8-flash",
+                "api:gemini-3.6-flash",
+                "api:gemini-3.5-flash-lite"
+            ),
+            GeminiApiClient.fallbackChainFor(helium).map { it.profileId }
         )
 
         val flash38 = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
@@ -117,9 +154,10 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun chooseThinkingLevel_usesMediumForMultiConstraintGridsAndLowForFastQueries() {
+    fun chooseThinkingLevel_usesHighForGridsAndFollowUpsMediumBaselineAndLowForHints() {
+        // Logic grids, word matrices, and multi-constraint games use HIGH
         assertEquals(
-            "MEDIUM",
+            "HIGH",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Connections",
                 gameMeta = "Group sixteen words into four hidden categories.",
@@ -127,30 +165,112 @@ class AgenticAssistanceTest {
             )
         )
         assertEquals(
-            "MEDIUM",
+            "HIGH",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Nintendoku",
                 gameMeta = "3x3 Nintendo grid",
                 userRequest = "What fits top-right?"
             )
         )
-        // Quick hint requests stay on LOW for ~1s speed even on logic grids
+        // Follow-up turns / corrections escalate to HIGH even on geography games
         assertEquals(
-            "LOW",
+            "HIGH",
             GeminiApiClient.chooseThinkingLevel(
-                gameName = "Connections",
-                gameMeta = "Group sixteen words into four hidden categories.",
-                userRequest = "Give me a small hint"
+                gameName = "Farflung",
+                gameMeta = "Geography game",
+                userRequest = "Not Slovenia — check the bollards again",
+                hasPriorTurns = true
             )
         )
-        // Geography / fast identification stays on LOW
+        // Visual trivia / geography uses MEDIUM baseline so clues are verified
         assertEquals(
-            "LOW",
+            "MEDIUM",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Farflung",
                 gameMeta = "Geography game",
                 userRequest = "Where is this?"
             )
         )
+        // Quick spoiler-free hint requests stay on LOW even on logic grids or follow-up turns
+        assertEquals(
+            "LOW",
+            GeminiApiClient.chooseThinkingLevel(
+                gameName = "Connections",
+                gameMeta = "Group sixteen words into four hidden categories.",
+                userRequest = "Give me a small hint",
+                hasPriorTurns = true
+            )
+        )
+    }
+
+    @Test
+    fun thoughtSignature_isExtractedFromSseAndPreservedInMultiTurnContents() {
+        val thoughtChunk = """
+            {
+              "candidates": [{
+                "content": {
+                  "role": "model",
+                  "parts": [{
+                    "thought": true,
+                    "text": "Checking yellow bollards and left-hand driving...",
+                    "thoughtSignature": "sig_abc_123"
+                  }]
+                }
+              }]
+            }
+        """.trimIndent()
+        val parsedThought = GeminiApiClient.parseSseChunk(thoughtChunk, "Gemini Helium (API)")
+        assertEquals("", parsedThought.visibleText)
+        assertTrue(parsedThought.hasActivity)
+        assertEquals("sig_abc_123", parsedThought.thoughtSignature)
+
+        val snakeCaseAnswerChunk = """
+            {
+              "candidates": [{
+                "content": {
+                  "role": "model",
+                  "parts": [{
+                    "text": "Christchurch, New Zealand.",
+                    "thought_signature": "sig_xyz_789"
+                  }]
+                }
+              }]
+            }
+        """.trimIndent()
+        val parsedAnswer = GeminiApiClient.parseSseChunk(snakeCaseAnswerChunk, "Gemini Helium (API)")
+        assertEquals("Christchurch, New Zealand.", parsedAnswer.visibleText)
+        assertEquals("sig_xyz_789", parsedAnswer.thoughtSignature)
+
+        val history = listOf(
+            GeminiNanoHelper.ChatTurn(
+                user = "Where is this?",
+                assistant = "Christchurch, New Zealand.",
+                thoughtSignature = "sig_xyz_789",
+                modelId = "gemini-helium"
+            )
+        )
+        val currentParts = org.json.JSONArray().put(org.json.JSONObject().put("text", "Are you sure?"))
+        val withSigs = GeminiApiClient.buildContentsJson(history, currentParts, includeThoughtSignatures = true)
+        assertEquals(3, withSigs.length())
+        val modelPartWithSig = withSigs.getJSONObject(1).getJSONArray("parts").getJSONObject(0)
+        assertEquals("Christchurch, New Zealand.", modelPartWithSig.getString("text"))
+        assertEquals("sig_xyz_789", modelPartWithSig.getString("thoughtSignature"))
+
+        val stripped = GeminiApiClient.buildContentsJson(history, currentParts, includeThoughtSignatures = false)
+        val modelPartStripped = stripped.getJSONObject(1).getJSONArray("parts").getJSONObject(0)
+        assertFalse(modelPartStripped.has("thoughtSignature"))
+    }
+
+    @Test
+    fun parseSseChunk_treats404ErrorAsRetriableForModelFailover() {
+        val err404 = """{"error":{"code":404,"message":"Model not found"}}"""
+        var threwRetriable = false
+        try {
+            GeminiApiClient.parseSseChunk(err404, "Gemini Helium (API)")
+        } catch (e: GeminiApiClient.RetriableApiException) {
+            threwRetriable = true
+            assertEquals(404, e.httpCode)
+        }
+        assertTrue(threwRetriable)
     }
 }

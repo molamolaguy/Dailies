@@ -530,7 +530,73 @@ class NytGamesSyncTest {
         val due = planner.due(games, nowMs, 60 * 60_000L) { null }
         assertEquals(listOf("globle"), due.map { it.id })
     }
+
+    @Test
+    fun spellingBeeActivePrintDate_anchorsTo3AmEasternSoWestCoastEveningGamesStayOpen() {
+        // 2026-12-11T06:30:00Z = 01:30 AM EST on Dec 11 (10:30 PM PST on Dec 10): active puzzle is still 2026-12-10.
+        val before3AmEt = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 11, 6, 30, 0)
+        }.timeInMillis
+        assertEquals("2026-12-10", NytGamesSync.spellingBeeActivePrintDate(before3AmEt))
+
+        // 2026-12-11T08:05:00Z = 03:05 AM EST on Dec 11: active puzzle rolls over to 2026-12-11.
+        val after3AmEt = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(2026, java.util.Calendar.DECEMBER, 11, 8, 5, 0)
+        }.timeInMillis
+        assertEquals("2026-12-11", NytGamesSync.spellingBeeActivePrintDate(after3AmEt))
+    }
+
+    @Test
+    fun fetchRecentRecords_unauthenticatedEmptyArchiveNeverMasksMoogle403AuthExpiry() {
+        // Game 1 (Wordle) gets 403 from Moogle; Game 2 (Connections) gets an empty archive array (never hits Moogle).
+        val fetcher = NytGamesSync.HttpFetcher { url, _, _ ->
+            when {
+                url.contains("/archive/wordle/") ->
+                    NytGamesSync.HttpReply(200, """[{"id":901,"solution":"crane","print_date":"2026-12-10","days_since_launch":1800}]""")
+                url.contains("/archive/connections/") ->
+                    NytGamesSync.HttpReply(200, "[]")
+                url.contains("/svc/games/state/wordleV2/latests") ->
+                    NytGamesSync.HttpReply(403, """{"error":"forbidden"}""")
+                else -> NytGamesSync.HttpReply(404, "{}")
+            }
+        }
+        val nowMs = 1796918400000L
+        val outcome = NytGamesSync.fetchRecentRecords(
+            token = "expired_token",
+            games = listOf(NytGamesSync.NytGame.WORDLE, NytGamesSync.NytGame.CONNECTIONS),
+            nowMs = nowMs,
+            perCallDeadlineMs = 2_000L,
+            totalDeadlineMs = 5_000L,
+            fetcher = fetcher
+        )
+        assertFalse(outcome.ok)
+        assertTrue(outcome.authExpired)
+    }
+
+    @Test
+    fun historicalSudokuDifficulties_andSelectivePendingResultConsumption_preserveData() {
+        val easySt = JSONObject("""{"puzzle_id":3001,"timestamp":100,"game_data":{"firstSolveTime":70,"completionFraction":1.0}}""")
+        val medSt = JSONObject("""{"puzzle_id":3002,"timestamp":150,"game_data":{"firstSolveTime":160,"completionFraction":1.0}}""")
+        val hardSt = JSONObject("""{"puzzle_id":3003,"timestamp":200,"game_data":{"firstSolveTime":420,"completionFraction":1.0}}""")
+        val resolved = NytGamesSync.resolveHistoricalSudokuDifficulties(
+            listOf("" to easySt, "" to medSt, "" to hardSt),
+            listOf("Easy", "Medium", "Hard")
+        )
+        val rec = NytGamesSync.parseSudokuStates("2026-11-20", resolved)
+        assertNotNull(rec)
+        assertEquals("NYT Sudoku (2026-11-20) · Hard · 7:00", rec!!.score)
+
+        // Selective pending consumption removes only consumed keys while keeping concurrently-added ones.
+        val r1 = NytGamesSync.SyncedRecord("wordle", "2026-12-10", "Completed", "Wordle 1 2/6").toJson()
+        val r2 = NytGamesSync.SyncedRecord("mini", "2026-12-11", "Completed", "Mini · 0:42").toJson()
+        val existing = org.json.JSONArray().put(r1).put(r2)
+        val remaining = NytGamesSync.filterOutConsumedPending(existing, """["wordle|2026-12-10"]""")
+        assertEquals(1, remaining.length())
+        assertEquals("mini", remaining.getJSONObject(0).getString("nytKey"))
+
+        val alreadyJson = JSONObject(NytGamesSync.SyncOutcome(ok = true, alreadyRunning = true, message = "Sync already running.").toJson())
+        assertTrue(alreadyJson.getBoolean("alreadyRunning"))
+    }
 }
-
-
-

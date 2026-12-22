@@ -15,6 +15,7 @@
  */
 (function () {
   'use strict';
+  if (window.top !== window) return;
   if (window.__dailesShareHook) return;
   try { Object.defineProperty(window, '__dailesShareHook', { value: true }); } catch (e) { window.__dailesShareHook = true; }
   var channel = window.DailesShare;
@@ -37,6 +38,8 @@
 
   var last = '';
   var sentAny = false;
+  var sentCount = 0;
+  var sentTexts = typeof Set === 'function' ? new Set() : null;
   // While Dailies quietly presses the game's own Share / Copy button to read a finished result,
   // the text is captured but nothing is copied, shared or opened.
   var probing = false;
@@ -50,7 +53,12 @@
     if (probing) probeTimer = realSetTimeout(function () { probing = false; probeTimer = null; }, 1500);
   }
   var storageMarkedFinished = false;
-  function resetProbeState() { sentAny = false; last = ''; storageMarkedFinished = false; }
+  function resetProbeState() {
+    sentAny = false;
+    last = '';
+    if (sentTexts) sentTexts.clear();
+    storageMarkedFinished = false;
+  }
   try {
     Object.defineProperty(window, '__dailiesResetShareProbe', {
       value: resetProbeState,
@@ -60,7 +68,8 @@
     window.__dailiesResetShareProbe = resetProbeState;
   }
 
-  // Wrapped functions report themselves as native code, so pages that check doesn't see a difference.
+  // Wrapped functions report themselves as native code, using a concise method so patchedToString
+  // has no .prototype property and matches native Function.prototype.toString descriptors.
   var nativeToString = Function.prototype.toString;
   var masked = typeof WeakMap === 'function' ? new WeakMap() : null;
   function mask(wrapper, original) {
@@ -69,12 +78,19 @@
   }
   try {
     if (masked) {
-      var patchedToString = function toString() {
-        var o = masked.get(this);
-        return nativeToString.call(o || this);
-      };
+      var patchedToString = ({
+        toString() {
+          var o = (typeof this === 'function' || (typeof this === 'object' && this !== null)) ? masked.get(this) : null;
+          return nativeToString.call(o || this);
+        }
+      }).toString;
       masked.set(patchedToString, nativeToString);
-      Function.prototype.toString = patchedToString;
+      Object.defineProperty(Function.prototype, 'toString', {
+        value: patchedToString,
+        writable: true,
+        enumerable: false,
+        configurable: true
+      });
     }
   } catch (e) {}
   var ALLOW_NON_DAILY = '__DAILIES_NON_DAILY__' === 'true';
@@ -82,6 +98,8 @@
   var GRID_PAIR_RE = /(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)\uFE0F?[ ]?(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)/u;
   var PLAUSIBLE_GLYPH_RE = /[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}\u2B50]|[0-9]\uFE0F?\u20E3/u;
   var PLAUSIBLE_SCORE_RE = /#[ \t\u00A0]*[0-9]|(^|[^0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*(?:[0-9]{1,2}|\u221E)([^0-9/]|$)|(^|[^0-9:/])[0-9]{1,2}:[0-5][0-9]|\b[0-9][0-9,.]*[ \t\u00A0]*(guesses?|tries|attempts?|mistakes?|pts|points?|km|m|meters?|metres?|ft|feet|moves?|swaps?|strokes?|shots?|steps?|words?|clues?|hints?|%|xp|depth)\b|\b(solved|completed|finished|beat|scored|score|combo|rank|i got to|i reached)\b|\(perfect\)/i;
+  var STRICT_METRIC_RE = /(^|[^0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*(?:[0-9]{1,2}|\u221E)([^0-9/]|$)|(^|[^0-9:/])[0-9]{1,2}:[0-5][0-9]|\b[0-9][0-9,.]*[ \t\u00A0]*(guesses?|tries|attempts?|mistakes?|pts|points?|km|m|meters?|metres?|ft|feet|moves?|swaps?|strokes?|shots?|steps?|words?|clues?|hints?|%|xp|depth)\b|\(perfect\)/i;
+  var STRICT_OUTCOME_RE = /\b(solved|completed|finished|beat|scored|i got to|i reached)\b/i;
   var NON_DAILY_TEXT_RE = /(^|[^a-z0-9_/.-])(unlimited|practice|replay|unranked|free[ \t\u00A0]+play|training[ \t\u00A0]+mode|custom[ \t\u00A0]+(puzzle|game|grid)|archive)([^a-z0-9_/.-]|$)/i;
   var INFINITY_TEXT_RE = /(?:^|[ \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\n|$)/;
   var INFINITY_FRACTION_RE = /(^|[^0-9/.])(?:[0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*\u221E(?![0-9/])/gi;
@@ -95,14 +113,34 @@
     if (PLAUSIBLE_GLYPH_RE.test(trimmed) || PLAUSIBLE_SCORE_RE.test(trimmed)) return true;
     return trimmed.indexOf('\n') >= 0 && /[0-9]/.test(trimmed);
   }
+  function looksStrictShare(t) {
+    var trimmed = t.trim();
+    if (!trimmed || BARE_URL_RE.test(trimmed) || hasDisallowedNonDailyMarker(trimmed)) return false;
+    if (GRID_PAIR_RE.test(trimmed)) return true;
+    var hasMetric = STRICT_METRIC_RE.test(trimmed);
+    var hasOutcome = STRICT_OUTCOME_RE.test(trimmed);
+    var hasGlyph = PLAUSIBLE_GLYPH_RE.test(trimmed);
+    var hasIssueId = /#[ \t\u00A0]*[0-9]+/.test(trimmed);
+    if (trimmed.indexOf('\n') >= 0) {
+      if (hasMetric && (hasIssueId || hasOutcome || hasGlyph || trimmed.split('\n').length >= 2)) return true;
+      if (hasGlyph && (hasIssueId || hasOutcome || /[0-9]/.test(trimmed))) return true;
+      return false;
+    }
+    return Boolean((hasMetric && (hasOutcome || hasIssueId || hasGlyph)) || (hasOutcome && hasIssueId));
+  }
   function send(via, text) {
     try {
       var t = text == null ? '' : str(text);
-      if (!t.trim() || t === last) return;
-      last = t;
+      var trimmed = t.trim();
+      if (!trimmed || t === last) return;
       var wasProbing = probing;
+      if (wasProbing && sentTexts && sentTexts.has(trimmed)) return;
+      last = t;
+      sentCount += 1;
+      if (sentTexts) sentTexts.add(trimmed);
       var plausible = looksPlausibleShare(t);
-      if (plausible) {
+      var strict = plausible && looksStrictShare(t);
+      if (strict) {
         sentAny = true;
         if (typeof clearScanTimers === 'function') clearScanTimers();
       }
@@ -346,20 +384,12 @@
   if (!FIND_RESULTS) return;
   // ---- Finding a finished game's result --------------------------------------------------------
 
-  // Only in the game's own page (or a frame of the same site), never in an ad frame.
-  try {
-    if (window.top !== window) {
-      if (!location.hostname || location.href === 'about:blank') return;
-      var topHost = window.top.location.hostname; // throws for another site's frame
-      if (!topHost) return;
-    }
-  } catch (e) { return; }
-
   var MAX_PRESSES = 3;
   var POST_INPUT_WATCH_MS = 90000;
   var presses = 0;
   var tried = typeof WeakSet === 'function' ? new WeakSet() : null;
   var lastInputAt = 0;
+  var lastScheduleAt = 0;
   var timers = [];
   var mutationTimers = [];
   var storageTimers = [];
@@ -413,17 +443,16 @@
     }
   } catch (e) {}
 
-  // Words a game's end screen shows (a result, the answer, when the next puzzle comes). Matched per
-  // short visible UI line (never across multi-sentence rules/FAQ prose), and never words that sit on
-  // a game's screen while playing ("Statistics", "Streak", "Score").
-  var FINISHED_RE = /(next (puzzle|game|word|challenge|dive|round|grid|board|level|expedition) (in|at|tomorrow|available|opens|is)|the next [a-z]+ is|next [a-z]+ (in|at|tomorrow|opens)|new [a-z]+ (in|at|opens)|come back tomorrow|see you tomorrow|you('ve| have)? (won|solved|got it|found it|did it|completed|finished|crushed)|you (win|lost|lose)!|(?:puzzle|dive|game|round|challenge|expedition|daily|level|mission)\s+(?:#\s*[0-9]+\s+)?(complete|completed|solved|finished|done)(?![ \t]+(by|when|once|if|after|with)\b)|(solved|completed)!|game over|out of (guesses|lives|tries)|better luck|the answer was|(?:^|[.!?]\s+)the mystery (country|capital|city|state|place|island|flag|word|answer|animal|person|movie|song|game) is\b|final score|you scored)/i;
+  // Words a game's end screen shows (a result, the answer, come back tomorrow) — never bare
+  // "Next puzzle in ..." countdowns that some games display continuously during active play.
+  var FINISHED_RE = /(come back tomorrow|see you tomorrow|you('ve| have)? (won|solved|got it|found it|did it|completed|finished|crushed)|you (win|lost|lose)!|(?:puzzle|dive|game|round|challenge|expedition|daily|level|mission)\s+(?:#\s*[0-9]+\s+)?(complete|completed|solved|finished|done)(?![ \t]+(by|when|once|if|after|with)\b)|(solved|completed)!|game over|out of (guesses|lives|tries)|better luck|the answer was|(?:^|[.!?]\s+)the mystery (country|capital|city|state|place|island|flag|word|answer|animal|person|movie|song|game) is\b|final score|you scored)/i;
   var TODAY_STAT_LABEL_RE = /^(?:today'?s|daily)\s+(?:guesses|tries|attempts|score|time|moves)$/i;
   var TODAY_STAT_VALUE_RE = /^[1-9][0-9]{0,4}(?::[0-5][0-9])?$/;
   // Standalone praise callouts ("Splendid!", "Flawless!", "Well done") only count on short heading
   // lines, never as mid-sentence adjectives in rules prose ("A flawless grid leaves three...").
   var FINISHED_CALLOUT_RE = /^(?:[^a-z0-9à-ÿ]{0,4}\s*)?(well done|great job|congratulations|congrats|splendid|magnificent|phew|nice work|flawless|bravo|enhorabuena|felicidades|parabéns|félicitations|glückwunsch|gut gemacht|complimenti|gefeliciteerd|goed gedaan)(?:[!.\s]|[^a-z0-9à-ÿ]{1,4})*$/i;
   // The same in Spanish, French, German, Portuguese, Italian and Dutch (1.8.3).
-  var FINISHED_INTL_RE = /(próxim[oa] (palabra|juego|reto|partida|palavra|jogo|desafio) (en|em)|vuelve mañana|volte amanhã|¡?lo (lograste|conseguiste)|¡?(has|ha) ganado|você (acertou|venceu|conseguiu)|la respuesta era|a resposta era|prochain(e)? (mot|jeu|défi|partie) dans|reviens demain|revenez demain|(tu as|vous avez) (gagné|trouvé|réussi)|la réponse était|nächste[sr]? (wort|rätsel|spiel|runde) in|komm morgen wieder|(du hast|sie haben) (gewonnen|es geschafft|gelöst)|die lösung war|prossim[oa] (parola|gioco|sfida) tra|torna domani|(hai|avete) (vinto|indovinato|risolto)|la risposta era|volgende? (woord|puzzel|spel) over|kom morgen terug|het antwoord was)/i;
+  var FINISHED_INTL_RE = /(vuelve mañana|volte amanhã|¡?lo (lograste|conseguiste)|¡?(has|ha) ganado|você (acertou|venceu|conseguiu)|la respuesta era|a resposta era|reviens demain|revenez demain|(tu as|vous avez) (gagné|trouvé|réussi)|la réponse était|komm morgen wieder|(du hast|sie haben) (gewonnen|es geschafft|gelöst)|die lösung war|torna domani|(hai|avete) (vinto|indovinato|risolto)|la risposta era|kom morgen terug|het antwoord was)/i;
   // A countdown to the next puzzle ("Next puzzle in 05:12:44", "Expedition #53 opens in 9 h 12 m"),
   // not a game's own running clock.
   var COUNTDOWN_COLON_RE = /(next|new|until|tomorrow|available|refresh|resets?|opens?|unlocks?|starts?|begins?|returns?|back)[^\n]{0,45}?[0-2]?[0-9]:[0-5][0-9]:[0-5][0-9]/i;
@@ -812,31 +841,51 @@
     } catch (e) {}
     return false;
   }
-  function looksFinished(linesOpt) {
-    try {
-      var lines = linesOpt || visibleLines(20000);
-      if (isNonDailyModeScreen(lines)) return false;
-      if (storageMarkedFinished) return true;
-      for (var i = 0; i < lines.length; i++) {
-        var l = lines[i];
-        if (lineIndicatesFinished(l) || hasCountdown(l)) return true;
-      }
-      return hasFinishedStatPair(lines);
-    } catch (e) { return false; }
-  }
+  var GRID_ROW_RE = /(?:(?:[\u2B1B\u2B1C\u26AB\u26AA\u2705\u274C\u{1F51F}\u{1F7E0}-\u{1F7EB}\u{1F534}\u{1F535}]|[0-9]\uFE0F?\u20E3)\uFE0F?[ ]?){3,}/u;
   // End-screen words, not only a countdown: some games show "Next puzzle in 05:12:44" all the time,
   // also before the player has started (1.8.12).
-  var NEXT_LINE_RE = /(next|new|nächste[sr]?|próxim[oa]|prochaine?|prossim[oa]|volgende?)\b[^\n]{0,35}\b(in|at|en|em|dans|tra|over|opens)\b|(?:[a-z]+\s+)?#[0-9]+\s+(opens?|unlocks?|starts?|available)\s+in\b|\b(opens?|unlocks?|resets?)\s+in\s+([0-9]|under a minute)/i;
   function saysFinished(linesOpt) {
     try {
       var lines = linesOpt || visibleLines(20000);
       if (isNonDailyModeScreen(lines)) return false;
       for (var i = 0; i < lines.length; i++) {
-        var l = lines[i];
-        if (NEXT_LINE_RE.test(l) || hasCountdown(l)) continue;
-        if (lineIndicatesFinished(l)) return true;
+        if (lineIndicatesFinished(lines[i])) return true;
       }
       return hasFinishedStatPair(lines);
+    } catch (e) { return false; }
+  }
+  function hasScoreOrGridEvidence(lines) {
+    var gridLines = 0;
+    var hasCd = false;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i];
+      if (hasCountdown(l)) hasCd = true;
+      if (GRID_ROW_RE.test(l)) return true;
+      if (GRID_PAIR_RE.test(l)) {
+        gridLines += 1;
+        if (gridLines >= 2) return true;
+      }
+    }
+    if (prepopulatedShareText()) return true;
+    var inModal = hasVisibleEndModal();
+    if (!inModal && lines.some(function (ln) { return ACTIVE_PLAY_RE.test(ln); })) return false;
+    var scores = screenResultLines(lines);
+    if (!scores.length) return false;
+    if (inModal) return true;
+    if (hasCd) {
+      for (var j = 0; j < scores.length; j++) {
+        if (!/^score[:\s]+[0-9,.]+$/i.test(scores[j])) return true;
+      }
+    }
+    return false;
+  }
+  function looksFinished(linesOpt) {
+    try {
+      var lines = linesOpt || visibleLines(20000);
+      if (isNonDailyModeScreen(lines)) return false;
+      if (storageMarkedFinished) return true;
+      if (saysFinished(lines)) return true;
+      return hasScoreOrGridEvidence(lines);
     } catch (e) { return false; }
   }
 
@@ -979,6 +1028,7 @@
     if (el === lastSynthEl && synthNow - lastSynthAt < 500) return;
     lastSynthEl = el;
     lastSynthAt = synthNow;
+    var beforeSent = sentCount;
     try {
       var r = el.getBoundingClientRect();
       var cx = r.left + r.width / 2;
@@ -997,7 +1047,7 @@
         el.dispatchEvent(new MouseEvent('mouseup', Object.assign({ buttons: 0 }, base)));
       }
     } catch (e) {}
-    if (!sentAny) {
+    if (!sentAny && sentCount === beforeSent) {
       try { el.click(); } catch (e) {}
     }
   }
@@ -1073,6 +1123,10 @@
   }
   function schedule(delays) {
     timers.forEach(realClearTimeout);
+    mutationTimers.forEach(realClearTimeout);
+    mutationTimers = [];
+    mutationReschedules = 0;
+    lastScheduleAt = nowMs();
     timers = delays.map(function (d) { return realSetTimeout(scan, d); });
   }
 
@@ -1178,6 +1232,7 @@
       if (sentAny) return;
       var now = nowMs();
       if (now - loadedAt > 120000 && now - lastInputAt > POST_INPUT_WATCH_MS) return;
+      if (lastScheduleAt > 0 && now - lastScheduleAt < 900) return;
       // Throttle burst mutations to 250ms while always rescheduling trailing timers so a 500ms CSS
       // opacity fade-in (`opacity-0` -> `opacity-100`) is scanned after the transition completes.
       if (now - lastMutationScheduleAt < 250) return;
@@ -1193,11 +1248,11 @@
           var t = rec.target;
           if (t && t.nodeType === 1) {
             var attr = rec.attributeName;
-            if (attr === 'hidden' || attr === 'open' || attr === 'disabled' || attr === 'aria-disabled' ||
+            if (attr === 'hidden' || attr === 'open' || attr === 'aria-hidden' || attr === 'data-state' ||
                 t.tagName === 'DIALOG' || t.tagName === 'BUTTON' ||
                 (t.getAttribute && t.getAttribute('role') === 'dialog') || REVEAL_ATTR_TARGET_RE.test(classAndId(t))) {
               relevant = true;
-            } else if ((attr === 'class' || attr === 'style') && t.querySelector && t.querySelector('button, [role="button"]') &&
+            } else if (attr === 'class' && t.querySelector && t.querySelector('button, [role="button"]') &&
                        (t.textContent || '').length <= 600 && BUTTON_RE.test(t.textContent || '')) {
               relevant = true;
             }
@@ -1220,7 +1275,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden', 'disabled', 'aria-disabled']
+      attributeFilter: ['class', 'hidden', 'aria-hidden', 'open', 'data-state']
     });
   } catch (e) {}
 })();

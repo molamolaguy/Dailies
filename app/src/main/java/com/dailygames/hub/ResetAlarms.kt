@@ -41,9 +41,14 @@ object ResetAlarms {
         return resetAtMs - targetRemaining
     }
 
-    fun schedule(ctx: Context, resetAtMs: Long, nowMs: Long = System.currentTimeMillis()) {
+    fun schedule(
+        ctx: Context,
+        resetAtMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        allowExact: Boolean = true
+    ) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val exact = canScheduleExact(ctx)
+        val exact = allowExact && canScheduleExact(ctx)
         val at = nextTrigger(resetAtMs, nowMs, exact)
         try {
             if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent(ctx))

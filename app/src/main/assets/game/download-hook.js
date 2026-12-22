@@ -17,8 +17,9 @@
   if (!channel || typeof channel.postMessage !== 'function' || !U || typeof U.createObjectURL !== 'function' ||
       typeof Map !== 'function' || typeof Blob !== 'function') return;
 
-  var KEEP_AFTER_REVOKE_MS = 60000;
-  var MAX_BLOBS = 32;
+  var KEEP_AFTER_REVOKE_MS = 15000;
+  var MAX_BLOBS = 12;
+  var MAX_BLOB_BYTES = 8 * 1024 * 1024;
   var MAX_BLOB_TTL_MS = 300000;
   var blobs = new Map();
   var greeted = false;
@@ -50,6 +51,8 @@
     var url = origCreate.apply(this, arguments);
     try {
       if (isBlobLike(obj) && typeof url === 'string') {
+        if (!greeted) { greeted = true; post({ t: 'hi' }); }
+        if (typeof obj.size === 'number' && obj.size > MAX_BLOB_BYTES) return url;
         if (blobs.has(url)) deleteBlob(url);
         while (blobs.size >= MAX_BLOBS) {
           var oldest = blobs.keys().next().value;
@@ -58,7 +61,6 @@
         }
         blobs.set(url, { blob: obj, timer: null });
         scheduleEvict(url, MAX_BLOB_TTL_MS);
-        if (!greeted) { greeted = true; post({ t: 'hi' }); }
       }
     } catch (e) {}
     return url;

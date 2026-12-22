@@ -28,13 +28,14 @@ import java.util.concurrent.atomic.AtomicReference
 class HubStateStore(
     private val file: File,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "hub-state-writer").apply { isDaemon = true }
+        Thread(r, "hub-state-writer").apply { isDaemon = false }
     },
     private val onWriteResult: ((Boolean) -> Unit)? = null
 ) {
     private val pending = AtomicReference<String?>(null)
     /** True while a flush task is queued on [executor] and hasn't started yet. */
     private val flushScheduled = AtomicBoolean(false)
+    private val writeInProgress = AtomicBoolean(false)
     @Volatile private var lastWriteFailed = false
     private val lock = Any()
     private val backup get() = File(file.parentFile, file.name + ".bak")
@@ -69,14 +70,19 @@ class HubStateStore(
     fun flush() {
         synchronized(lock) {
             val json = pending.getAndSet(null) ?: return
-            if (!writeAtomically(json)) {
-                // Keep it queued (unless something newer arrived) so the next save retries.
-                pending.compareAndSet(null, json)
-                lastWriteFailed = true
-                runCatching { onWriteResult?.invoke(false) }
-            } else if (lastWriteFailed) {
-                lastWriteFailed = false
-                runCatching { onWriteResult?.invoke(true) }
+            writeInProgress.set(true)
+            try {
+                if (!writeAtomically(json)) {
+                    // Keep it queued (unless something newer arrived) so the next save retries.
+                    pending.compareAndSet(null, json)
+                    lastWriteFailed = true
+                    runCatching { onWriteResult?.invoke(false) }
+                } else if (lastWriteFailed) {
+                    lastWriteFailed = false
+                    runCatching { onWriteResult?.invoke(true) }
+                }
+            } finally {
+                writeInProgress.set(false)
             }
         }
     }
@@ -91,10 +97,34 @@ class HubStateStore(
     }
 
     /**
+     * Flushes any pending or in-flight write on the non-daemon writer thread and waits up to
+     * [timeoutMs] (e.g. in `onStop()` before Android's cached-app freezer can freeze the process).
+     * Returns immediately in 0ms when nothing is pending or writing.
+     */
+    fun flushBlocking(timeoutMs: Long = 500L) {
+        if (pending.get() == null && !writeInProgress.get() && !flushScheduled.get()) return
+        val latch = java.util.concurrent.CountDownLatch(1)
+        try {
+            executor.execute {
+                try {
+                    flush()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            runCatching { latch.await(timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS) }
+        } catch (_: Exception) {
+            flush()
+        }
+    }
+
+    /**
      * Moves an unreadable state aside (`hub_state.unreadable-<time>.json`) so the hub can start fresh
      * without ever deleting the user's data.
      */
     fun quarantine(): Boolean = synchronized(lock) {
+        pending.set(null)
+        lastWriteFailed = false
         synchronized(fileLock) {
             var ok = true
             val stamp = System.currentTimeMillis()
@@ -191,8 +221,16 @@ class HubStateStore(
         const val READ_ERROR = "__DAILES_READ_ERROR__"
         /** Refuse to load anything absurd (a corrupt file would otherwise exhaust memory). */
         private const val MAX_STATE_BYTES = 200L * 1024 * 1024
+        private const val MAX_JSON_DEPTH = 512
         /** Coordinates reads (including AutoBackup snapshots) and atomic swaps across threads/instances. */
         private val fileLock = Any()
+
+        private const val ST_OBJ_KEY_OR_END = 0
+        private const val ST_OBJ_KEY = 1
+        private const val ST_OBJ_COLON = 2
+        private const val ST_VALUE = 3
+        private const val ST_ARR_VAL_OR_END = 4
+        private const val ST_AFTER_VALUE = 5
 
         /** Reads persisted state (falling back to `.bak`) without creating a writer executor. */
         fun readSnapshot(file: File): String = synchronized(fileLock) {
@@ -210,25 +248,236 @@ class HubStateStore(
         }
 
         /**
-         * A saved state must parse cleanly as a JSON object (and not have trailing garbage or NUL bytes).
-         * If it lacks a `"games"` array, treat an empty/corrupt shell `{}` as incomplete so a healthy
-         * `.bak` can rescue it, while still accepting minimal JSON objects in legacy/unit tests when `.bak`
-         * does not exist.
+         * Fast zero-DOM streaming JSON structural & grammar check (O(N) single char scan, zero
+         * `JSONObject` / `String` heap allocations on multi-MB snapshots).
+         *
+         * Rejects truncated/corrupt JSON, NUL bytes, trailing garbage, empty `{}` shells, and non-array
+         * top-level `"games"` values, while still accepting minimal valid JSON objects in unit tests.
          */
-        private fun looksComplete(text: String): Boolean {
-            val t = text.trim()
-            if (t.length < 2 || t.first() != '{' || t.last() != '}' || t.indexOf('\u0000') >= 0) return false
-            val tok = org.json.JSONTokener(t)
-            val parsed = try {
-                tok.nextValue()
-            } catch (_: Throwable) {
-                return false
+        internal fun looksComplete(text: String): Boolean {
+            if (text.indexOf('\u0000') >= 0) return false
+            val len = text.length
+            var start = 0
+            while (start < len && text[start].isWhitespace()) start++
+            var end = len
+            while (end > start && text[end - 1].isWhitespace()) end--
+            if (end - start < 2 || text[start] != '{' || text[end - 1] != '}') return false
+
+            var stack = BooleanArray(64)
+            stack[0] = true // true = object, false = array
+            var depth = 1
+            var state = ST_OBJ_KEY_OR_END
+            var topLevelKeys = 0
+            var expectingRootGamesArray = false
+            var i = start + 1
+
+            while (i < end) {
+                val ch = text[i]
+                if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t' || ch.isWhitespace()) {
+                    i++
+                    continue
+                }
+                when (state) {
+                    ST_OBJ_KEY_OR_END, ST_OBJ_KEY -> {
+                        if (ch == '}' && state == ST_OBJ_KEY_OR_END) {
+                            depth--
+                            i++
+                            if (depth == 0) return i == end && topLevelKeys > 0
+                            state = ST_AFTER_VALUE
+                        } else if (ch == '"') {
+                            val keyEnd = scanJsonString(text, i, end)
+                            if (keyEnd < 0) return false
+                            if (depth == 1) {
+                                topLevelKeys++
+                                expectingRootGamesArray = isGamesKeyLiteral(text, i + 1, keyEnd - 1)
+                            }
+                            i = keyEnd
+                            state = ST_OBJ_COLON
+                        } else {
+                            return false
+                        }
+                    }
+
+                    ST_OBJ_COLON -> {
+                        if (ch != ':') return false
+                        i++
+                        state = ST_VALUE
+                    }
+
+                    ST_ARR_VAL_OR_END, ST_VALUE -> {
+                        if (ch == ']' && state == ST_ARR_VAL_OR_END) {
+                            depth--
+                            i++
+                            state = ST_AFTER_VALUE
+                            continue
+                        }
+                        if (depth == 1 && expectingRootGamesArray) {
+                            if (ch != '[') return false
+                            expectingRootGamesArray = false
+                        }
+                        when (ch) {
+                            '{' -> {
+                                if (depth >= MAX_JSON_DEPTH) return false
+                                if (depth >= stack.size) stack = stack.copyOf(stack.size * 2)
+                                stack[depth++] = true
+                                i++
+                                state = ST_OBJ_KEY_OR_END
+                            }
+                            '[' -> {
+                                if (depth >= MAX_JSON_DEPTH) return false
+                                if (depth >= stack.size) stack = stack.copyOf(stack.size * 2)
+                                stack[depth++] = false
+                                i++
+                                state = ST_ARR_VAL_OR_END
+                            }
+                            '"' -> {
+                                val strEnd = scanJsonString(text, i, end)
+                                if (strEnd < 0) return false
+                                i = strEnd
+                                state = ST_AFTER_VALUE
+                            }
+                            't' -> {
+                                if (i + 4 > end || !text.regionMatches(i, "true", 0, 4)) return false
+                                i += 4
+                                if (i < end && !isValueDelimiter(text[i])) return false
+                                state = ST_AFTER_VALUE
+                            }
+                            'f' -> {
+                                if (i + 5 > end || !text.regionMatches(i, "false", 0, 5)) return false
+                                i += 5
+                                if (i < end && !isValueDelimiter(text[i])) return false
+                                state = ST_AFTER_VALUE
+                            }
+                            'n' -> {
+                                if (i + 4 > end || !text.regionMatches(i, "null", 0, 4)) return false
+                                i += 4
+                                if (i < end && !isValueDelimiter(text[i])) return false
+                                state = ST_AFTER_VALUE
+                            }
+                            '-', in '0'..'9' -> {
+                                val numEnd = scanJsonNumber(text, i, end)
+                                if (numEnd < 0) return false
+                                i = numEnd
+                                state = ST_AFTER_VALUE
+                            }
+                            else -> return false
+                        }
+                    }
+
+                    ST_AFTER_VALUE -> {
+                        val inObject = stack[depth - 1]
+                        when (ch) {
+                            ',' -> {
+                                i++
+                                state = if (inObject) ST_OBJ_KEY else ST_VALUE
+                            }
+                            '}' -> {
+                                if (!inObject) return false
+                                depth--
+                                i++
+                                if (depth == 0) return i == end && topLevelKeys > 0
+                            }
+                            ']' -> {
+                                if (inObject) return false
+                                depth--
+                                i++
+                            }
+                            else -> return false
+                        }
+                    }
+                }
             }
-            val obj = parsed as? JSONObject ?: return false
-            if (tok.nextClean() != '\u0000') return false
-            if (obj.length() == 0) return false
-            if (obj.has("games") && obj.optJSONArray("games") == null) return false
-            return true
+            return false
+        }
+
+        private fun isValueDelimiter(c: Char): Boolean =
+            c == ',' || c == '}' || c == ']' || c == ' ' || c == '\n' || c == '\r' || c == '\t' || c.isWhitespace()
+
+        private fun isHexDigit(c: Char): Boolean =
+            c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
+        /** Scans a JSON string starting at opening quote [quoteIdx]; returns index after closing quote or -1. */
+        private fun scanJsonString(text: String, quoteIdx: Int, end: Int): Int {
+            var i = quoteIdx + 1
+            while (i < end) {
+                val c = text[i]
+                if (c == '"') return i + 1
+                if (c < '\u0020') return -1
+                if (c == '\\') {
+                    if (i + 1 >= end) return -1
+                    when (text[i + 1]) {
+                        '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> i += 2
+                        'u' -> {
+                            if (i + 5 >= end) return -1
+                            if (!isHexDigit(text[i + 2]) || !isHexDigit(text[i + 3]) ||
+                                !isHexDigit(text[i + 4]) || !isHexDigit(text[i + 5])
+                            ) return -1
+                            i += 6
+                        }
+                        else -> return -1
+                    }
+                } else {
+                    i++
+                }
+            }
+            return -1
+        }
+
+        /** Scans an RFC 8259 JSON number starting at [startIdx]; returns index after the number or -1. */
+        private fun scanJsonNumber(text: String, startIdx: Int, end: Int): Int {
+            var i = startIdx
+            if (text[i] == '-') {
+                i++
+                if (i >= end) return -1
+            }
+            when (text[i]) {
+                '0' -> {
+                    i++
+                    if (i < end && text[i] in '0'..'9') return -1
+                }
+                in '1'..'9' -> {
+                    i++
+                    while (i < end && text[i] in '0'..'9') i++
+                }
+                else -> return -1
+            }
+            if (i < end && text[i] == '.') {
+                i++
+                if (i >= end || text[i] !in '0'..'9') return -1
+                while (i < end && text[i] in '0'..'9') i++
+            }
+            if (i < end && (text[i] == 'e' || text[i] == 'E')) {
+                i++
+                if (i < end && (text[i] == '+' || text[i] == '-')) i++
+                if (i >= end || text[i] !in '0'..'9') return -1
+                while (i < end && text[i] in '0'..'9') i++
+            }
+            if (i < end && !isValueDelimiter(text[i])) return -1
+            return i
+        }
+
+        private fun isGamesKeyLiteral(text: String, contentStart: Int, contentEnd: Int): Boolean {
+            val len = contentEnd - contentStart
+            if (len == 5 && text.regionMatches(contentStart, "games", 0, 5)) return true
+            if (len !in 6..30) return false
+            // Handle escaped unicode characters in top-level key if ever present.
+            var pos = contentStart
+            var matchIdx = 0
+            val target = "games"
+            while (pos < contentEnd) {
+                if (matchIdx >= target.length) return false
+                val ch = if (text[pos] == '\\' && pos + 5 < contentEnd && text[pos + 1] == 'u') {
+                    val code = text.substring(pos + 2, pos + 6).toIntOrNull(16) ?: return false
+                    pos += 6
+                    code.toChar()
+                } else if (text[pos] == '\\') {
+                    return false
+                } else {
+                    text[pos++]
+                }
+                if (ch != target[matchIdx++]) return false
+            }
+            return matchIdx == target.length
         }
 
         private fun readFile(f: File): String? {

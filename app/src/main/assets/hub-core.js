@@ -569,6 +569,7 @@
   const STRICT_TIME_RE = /(?<![0-9:\/])[0-9]{1,2}:[0-5][0-9](?::[0-5][0-9])?(?![0-9:])(?![ \t\u00A0]*[ap]\.?m(?![a-z]))/;
   const STRICT_HELP_RE = /^can you(?![a-z0-9_])|(?<![a-z0-9_])(?:how to play|you have[ \t\u00A0]+[0-9]+|you get[ \t\u00A0]+[0-9]+|in[ \t\u00A0]+[0-9]+[ \t\u00A0]+(?:tries|guesses|attempts|chances)|guess the|find the|each guess|tap to|rules|allowed)(?![a-z0-9_])/;
   const STRICT_PUZZLE_NO_RE = /#[ \u00A0]?[0-9]{2}|(?<![a-z0-9_])puzzle[ \t\u00A0]+#?[0-9]{1,5}(?![0-9])/;
+  const STRICT_PUZZLE_NO_ANY_RE = /#[ \u00A0]?[1-9][0-9]{0,5}(?![0-9])|(?<![a-z0-9_])puzzle[ \t\u00A0]+#?[0-9]{1,5}(?![0-9])/;
   // Results scored in other units (Krillion's "4,250m" depth, "87%", "1,200 xp").
   const STRICT_MEASURED_RE = /(?<![a-z0-9_])[0-9][0-9,.]*[ \t\u00A0]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth|sharp)(?![a-z0-9_])/;
   // A rank or outcome phrase instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor", "spot on", "beat me").
@@ -692,7 +693,7 @@
     if (!scored) return false;
     // Named only in passing ("My zip code is 90210, 5 minutes away"): also needs a puzzle number
     // or a "solved".
-    return mention === 2 || puzzleNo || STRICT_SOLVED_RE.test(lower);
+    return mention === 2 || puzzleNo || STRICT_PUZZLE_NO_ANY_RE.test(lower) || STRICT_SOLVED_RE.test(lower);
   }
 
   /** Whether a text names the game at all (used for clipboard text found after the fact). */
@@ -1394,7 +1395,7 @@
     const dom = dominantScores(list);
     out.scoreKind = dom.values.length ? dom.values[0].kind : null;
     if (out.scoreKind && out.scoreKind !== 'guesses' && dom.values.length >= 2) out.avgText = averageLabel(dom.values);
-    if (parsed.length < 2) return out;
+    if (parsed.length < 2 || (out.avgText && out.scoreKind !== 'guesses')) return out;
     const counts = new Map();
     parsed.forEach((p) => counts.set(p.max, (counts.get(p.max) || 0) + 1));
     let max = 0;
@@ -1564,8 +1565,8 @@
       const g = byId.get(r.gameId);
       if (!g) return;
       try {
-        const start = getNextResetDate(g.resetTime, g.resetZone, new Date(at - 20 * HOUR)).getTime();
-        if (start <= at && at - start < 5 * 60000) firstInLine += 1;
+        const start = latestResetAtOrBefore(g.resetTime, g.resetZone, at);
+        if (start > 0 && start <= at && at - start < 5 * 60000) firstInLine += 1;
       } catch (e) {}
     });
     const clutch = solved.filter((r) => {
@@ -1581,6 +1582,15 @@
       dawnPatrol,
       deepDive: maxOf(playByDay.values(), 0)
     };
+  }
+
+  function latestResetAtOrBefore(resetTime, resetZone, atMs) {
+    let best = 0;
+    for (const backHours of [30, 20, 12, 4]) {
+      const cand = getNextResetDate(resetTime, resetZone, new Date(atMs - backHours * HOUR)).getTime();
+      if (cand <= atMs && cand > best) best = cand;
+    }
+    return best;
   }
 
   /** Each secret achievement with whether it's earned (its details stay hidden in the hub until then). */
@@ -1669,8 +1679,8 @@
       try {
         const next = getNextResetDate(g.resetTime, g.resetZone, new Date(at)).getTime();
         if (next - at <= HOUR) late += 1;
-        const start = getNextResetDate(g.resetTime, g.resetZone, new Date(at - 20 * HOUR)).getTime();
-        if (start <= at && at - start < HOUR) early += 1;
+        const start = latestResetAtOrBefore(g.resetTime, g.resetZone, at);
+        if (start > 0 && start <= at && at - start < HOUR) early += 1;
       } catch (e) {}
     });
     // Personal bests: a solve that beat every earlier comparable result of the same game (score or fastest play time).
@@ -2881,7 +2891,7 @@
 
   const NYT_SYNC_BY_KEY = new Map(NYT_SYNC_GAMES.map((g) => [g.key, g]));
 
-  /** Matches a game URL against the 7 NYT account-synced games, returning its key or null. */
+  /** Matches a game URL against the 8 NYT account-synced games, returning its key or null. */
   function matchNytSyncKey(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return null;
     const trimmed = rawUrl.trim();
@@ -2974,6 +2984,8 @@
       }
     }
 
+    const MIN_VALID_EPOCH_MS = 946684800000; // 2000-01-01T00:00:00Z
+    const isCrosswordKey = (k) => k === 'crossword' || k === 'mini' || k === 'midi';
     const isAutoMissed = (s) => !s || /^auto-marked missed\b/i.test(String(s).trim());
     const touchedGames = new Set();
     const updatedTodayGameNames = [];
@@ -2996,14 +3008,23 @@
         const g = matched[m];
         const liveCycleKey = getCycleDateKey(g.resetTime, g.resetZone, refDate);
         const cycleKey = nytPrintDateToCycleKey(nytKey, printDate, g.resetTime, g.resetZone);
-        if (!DATE_KEY_RE.test(cycleKey) || cycleKey > liveCycleKey) continue;
+        const isEarlyWeekendCrossword = isCrosswordKey(nytKey) && cycleKey === addDaysToCycleKey(liveCycleKey, 1);
+        if (!DATE_KEY_RE.test(cycleKey) || (cycleKey > liveCycleKey && !isEarlyWeekendCrossword)) continue;
 
         if (!g.dayHistory || typeof g.dayHistory !== 'object') g.dayHistory = {};
         const curDay = g.dayHistory[cycleKey];
         const existingRow = rowByGameDate.get(`${g.id}|${cycleKey}`) || rowByNameDate.get(`${g.name}|${cycleKey}`);
 
         // Never overwrite an existing Completed or Failed Dailies entry.
-        if (curDay === 'completed' || curDay === 'failed') continue;
+        if (curDay === 'completed' || curDay === 'failed') {
+          if (existingRow && !(Number(existingRow.loggedAt) > 0)) {
+            const backfillTs = Number(rec.timestampSec) > 0 && Number.isFinite(Number(rec.timestampSec))
+              ? Math.round(Number(rec.timestampSec) * 1000)
+              : 0;
+            if (backfillTs >= MIN_VALID_EPOCH_MS) existingRow.loggedAt = backfillTs;
+          }
+          continue;
+        }
         if (existingRow && (existingRow.outcome === 'Completed' || existingRow.outcome === 'Failed')) continue;
         if (existingRow && existingRow.outcome === 'Missed' && !isAutoMissed(existingRow.score)) continue;
 
@@ -3013,8 +3034,10 @@
         const tsMs = Number(rec.timestampSec) > 0 && Number.isFinite(Number(rec.timestampSec))
           ? Math.round(Number(rec.timestampSec) * 1000)
           : 0;
+        const validTsMs = tsMs >= MIN_VALID_EPOCH_MS ? tsMs : 0;
         const isCurrentCycle = cycleKey === liveCycleKey;
-        const recentStamp = tsMs > 0 && Math.abs(refDate.getTime() - tsMs) <= 48 * 3600000;
+        const recentStamp = validTsMs > 0 && Math.abs(refDate.getTime() - validTsMs) <= 48 * 3600000;
+        const loggedAtMs = validTsMs > 0 ? validTsMs : (isCurrentCycle ? refDate.getTime() : 0);
 
         g.dayHistory[cycleKey] = dayStatus;
         if (isCurrentCycle) {
@@ -3023,7 +3046,7 @@
           g.todayScore = scoreText;
         }
 
-        const timeDisplay = recentStamp ? formatTime(new Date(tsMs)) : 'NYT Sync';
+        const timeDisplay = recentStamp ? formatTime(new Date(validTsMs)) : 'NYT Sync';
         if (existingRow) {
           existingRow.gameId = g.id;
           existingRow.gameName = g.name;
@@ -3033,7 +3056,7 @@
           existingRow.localTime = timeDisplay;
           existingRow.syncedFrom = 'nyt';
           if (timeMs > 0) existingRow.timeMs = timeMs;
-          if (isCurrentCycle) existingRow.loggedAt = recentStamp ? tsMs : refDate.getTime();
+          if (loggedAtMs > 0) existingRow.loggedAt = loggedAtMs;
           rowByGameDate.set(`${g.id}|${cycleKey}`, existingRow);
         } else {
           const newRow = {
@@ -3048,7 +3071,7 @@
             syncedFrom: 'nyt'
           };
           if (timeMs > 0) newRow.timeMs = timeMs;
-          if (isCurrentCycle) newRow.loggedAt = recentStamp ? tsMs : refDate.getTime();
+          if (loggedAtMs > 0) newRow.loggedAt = loggedAtMs;
           logs.unshift(newRow);
           rowByGameDate.set(`${g.id}|${cycleKey}`, newRow);
           rowByNameDate.set(`${g.name}|${cycleKey}`, newRow);
@@ -3056,7 +3079,7 @@
 
         addedCount += 1;
         touchedGames.add(g);
-        if (isCurrentCycle && !updatedTodaySeen.has(g.id)) {
+        if ((isCurrentCycle || isEarlyWeekendCrossword) && !updatedTodaySeen.has(g.id)) {
           updatedTodaySeen.add(g.id);
           updatedTodayGameNames.push(g.name);
         }

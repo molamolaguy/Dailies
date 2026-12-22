@@ -143,7 +143,9 @@ test('expanded catalog contains 945+ live games, excludes dead/bogon domains, an
   assert.equal(known.applyLinkUpdates({ updates: { 'nytimes.com': { status: 'dead' } } }), 0);
   assert.equal(known.CATALOG.find((e) => e.name === 'Wordle').dead, undefined);
   known.applyLinkUpdates({ updates: {} });
+
+  // 1.16.9: no catalog entry has bogus "0 ..." maxTries scraper artifacts, and multi-path host lookup picks longest prefix.
+  assert.equal(known.CATALOG.some((e) => /^0\b/.test(String(e.maxTries || '').trim())), false);
+  assert.equal(known.find('https://www.nytimes.com/crosswords/game/mini').name, 'Mini Crossword');
+  assert.equal(known.find('https://www.nytimes.com/crosswords/game/daily').name, 'The Crossword');
 });
-
-
-

@@ -51,24 +51,25 @@ object CrashLog {
     }
 
     internal fun trimToLimit(text: String, maxBytes: Int = MAX_BYTES): String {
-        if (maxBytes <= 0) return ""
-        if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
-        var bytes = 0
-        var start = text.length
-        while (start > 0) {
-            val cpStart = if (start >= 2 && Character.isLowSurrogate(text[start - 1]) && Character.isHighSurrogate(text[start - 2])) {
-                start - 2
-            } else {
-                start - 1
-            }
-            val cpBytes = text.substring(cpStart, start).toByteArray(Charsets.UTF_8).size
-            if (bytes + cpBytes > maxBytes) break
-            bytes += cpBytes
-            start = cpStart
+        if (maxBytes <= 0 || text.isEmpty()) return ""
+        val utf8 = text.toByteArray(Charsets.UTF_8)
+        if (utf8.size <= maxBytes) return text
+        var cutIdx = utf8.size - maxBytes
+        // Advance past any UTF-8 continuation bytes (10xxxxxx) so we never split a multi-byte character.
+        while (cutIdx < utf8.size && (utf8[cutIdx].toInt() and 0xC0) == 0x80) {
+            cutIdx++
         }
-        val cut = text.substring(start)
-        val nl = cut.indexOf('\n')
-        return if (nl in 0 until cut.lastIndex) cut.substring(nl + 1) else cut
+        if (cutIdx >= utf8.size) return ""
+        val lastIdx = utf8.size - 1
+        var nlIdx = -1
+        for (i in cutIdx until lastIdx) {
+            if (utf8[i] == '\n'.code.toByte()) {
+                nlIdx = i
+                break
+            }
+        }
+        val finalStart = if (nlIdx >= 0) nlIdx + 1 else cutIdx
+        return String(utf8, finalStart, utf8.size - finalStart, Charsets.UTF_8)
     }
 
     /** Also for things that aren't exceptions, such as the hub's WebView renderer being stopped. */

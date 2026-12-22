@@ -24,7 +24,7 @@ class CosmeticFilters(
 ) {
     private class SiteRule(val selector: String, val excluded: List<String>)
 
-    private val simpleGeneric = HashSet<String>()
+    private val simpleGeneric = HashSet<String>(16_384)
     private val complexGeneric = ArrayList<String>()
     /** Exclusion-only rules: generic, but not on the listed domains. Simple ones are token-indexed. */
     private val simpleGenericExcept = HashMap<String, MutableList<List<String>>>()
@@ -41,7 +41,7 @@ class CosmeticFilters(
         for (raw in genericLines) {
             val sel = raw.trim()
             if (sel.isEmpty()) continue
-            if (SIMPLE_RE.matches(sel)) simpleGeneric.add(sel) else complexGeneric.add(sel)
+            if (isSimpleSelector(sel)) simpleGeneric.add(sel) else complexGeneric.add(sel)
         }
         for (raw in specificLines) {
             val tab = raw.indexOf('\t')
@@ -55,7 +55,7 @@ class CosmeticFilters(
             val included = doms.filter { !it.startsWith("~") }
             if (included.isEmpty()) {
                 if (excluded.isEmpty()) continue
-                if (SIMPLE_RE.matches(sel)) simpleGenericExcept.getOrPut(sel) { ArrayList(1) }.add(excluded)
+                if (isSimpleSelector(sel)) simpleGenericExcept.getOrPut(sel) { ArrayList(1) }.add(excluded)
                 else complexGenericExcept.add(SiteRule(sel, excluded))
                 continue
             }
@@ -148,7 +148,7 @@ class CosmeticFilters(
         val except = exceptionsFor(h)
         val sb = StringBuilder()
         for (t in tokens) {
-            if (t in except || !SIMPLE_RE.matches(t)) continue
+            if (t in except || !isSimpleSelector(t)) continue
             val hit = t in simpleGeneric ||
                 simpleGenericExcept[t]?.any { excl -> !excludedHere(h, excl) } == true
             if (hit) appendRule(sb, t)
@@ -162,7 +162,19 @@ class CosmeticFilters(
     }
 
     companion object {
-        private val SIMPLE_RE = Regex("""^[.#][A-Za-z_][A-Za-z0-9_-]*$""")
+        /** Zero-allocation match for `^[.#][A-Za-z_][A-Za-z0-9_-]*$`. */
+        private fun isSimpleSelector(s: String): Boolean {
+            if (s.length < 2) return false
+            val c0 = s[0]
+            if (c0 != '.' && c0 != '#') return false
+            val c1 = s[1]
+            if (!((c1 in 'A'..'Z') || (c1 in 'a'..'z') || c1 == '_')) return false
+            for (i in 2 until s.length) {
+                val c = s[i]
+                if (!((c in 'A'..'Z') || (c in 'a'..'z') || (c in '0'..'9') || c == '_' || c == '-')) return false
+            }
+            return true
+        }
 
         fun forEachDomainSuffix(host: String, fn: (String) -> Unit) {
             var h = host.lowercase(Locale.US).trimEnd('.')

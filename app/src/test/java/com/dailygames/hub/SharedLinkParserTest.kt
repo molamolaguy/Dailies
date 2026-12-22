@@ -24,10 +24,13 @@ class SharedLinkParserTest {
     }
 
     @Test
-    fun sharedTextForLogging_keepsShortResultsAndDropsHugeText() {
+    fun sharedTextForLogging_keepsShortResultsAndTruncatesHugeText() {
         assertEquals("Framed #1234\nhttps://framed.wtf", SharedLinkParser.sharedTextForLogging("  Framed #1234\nhttps://framed.wtf \n"))
         assertEquals("", SharedLinkParser.sharedTextForLogging(null))
-        assertEquals("", SharedLinkParser.sharedTextForLogging("x".repeat(9000)))
+        val huge = "Wordle 1234 3/6\n" + "x".repeat(9000)
+        val logged = SharedLinkParser.sharedTextForLogging(huge)
+        assertEquals(8000, logged.length)
+        assertEquals(huge.take(8000), logged)
     }
 
     @Test
@@ -51,7 +54,7 @@ class SharedLinkParserTest {
     }
 
     @Test
-    fun extractSharedUrl_stripsTrailingSentencePunctuationButKeepsBalancedParens() {
+    fun extractSharedUrl_stripsTrailingSentencePunctuationButKeepsBalancedParensAndBrackets() {
         assertEquals(
             "https://example.com/game",
             SharedLinkParser.extractSharedUrl(
@@ -74,6 +77,22 @@ class SharedLinkParserTest {
                 "android.intent.action.SEND",
                 "text/plain",
                 "(https://en.wikipedia.org/wiki/Word_(game)),"
+            )
+        )
+        assertEquals(
+            "https://example.com/game",
+            SharedLinkParser.extractSharedUrl(
+                "android.intent.action.SEND",
+                "text/plain",
+                "Play [https://example.com/game]."
+            )
+        )
+        assertEquals(
+            "https://example.com/puzzle?cells=[1,2]",
+            SharedLinkParser.extractSharedUrl(
+                "android.intent.action.SEND",
+                "text/plain",
+                "Board [https://example.com/puzzle?cells=[1,2]]!"
             )
         )
     }

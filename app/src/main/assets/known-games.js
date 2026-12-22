@@ -98,7 +98,7 @@
     { host: 'anoun.online', name: 'Anoun', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Try to guess a hidden singular noun. When a guess is wrong, the game reveals something the guessed noun has in common with the answer, so each miss becomes a clue!' },
     { host: 'beatmeatboggle.com', name: 'Beat Me at Boggle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'The creator of this game is challenging the world to beat her at Boggle, the classic word finding game. Are you up for the challenge?' },
     { host: 'spellbeeswax.com', name: 'Beeswax', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 words', verified: false, desc: 'Daily spelling bee game with five progressively harder words and audio-only hints. Spell one word wrong and your day is done.' },
-    { host: 'betweenle.com', name: 'Betweenle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 levels', verified: false, desc: 'Guess the secret word hidden between other words.' },
+    { host: 'betweenle.com', name: 'Betweenle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Guess the secret word hidden between other words.' },
     { host: 'blockle.au', path: '/5x5', name: 'Blockle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Wordle meets Tetris - Blockle is a unique blend of a word and puzzle game with a new challenge every day.' },
     { host: 'blossompuzzle.com', name: 'Blossom (blossompuzzle)', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Create as many words as you can using the 7 letters in the blossom. All words must use the center letter.' },
     { host: 'bookendsdaily.com', name: 'Bookends', category: 'Word & Association', resetTime: '00:00', resetZone: 'Europe/London', maxTries: 'Daily puzzle', verified: false, desc: 'Each day you get a first and a last letter, and you hunt for words that start and end with them - the longest word, the shortest word, and answers in three bonus categories…' },
@@ -108,7 +108,7 @@
     { host: 'carboncopy.dailydosage.dev', name: 'Carbon Copy', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Use clues to uncover overlapping words hidden in a layered jumble of letters.' },
     { host: 'cascadle.xyz', name: 'Cascadle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 words', verified: false, desc: 'Solve a chain of 5 words, progressing from 3 to 7 letters. Each level is like its own Wordle. Solve each level to unlock the next one.' },
     { host: 'froobaloo.com', path: '/caseboard', name: 'Caseboard', category: 'Word & Association', resetTime: '00:00', resetZone: 'America/New_York', maxTries: '8 words', verified: false, desc: 'Find the 8 words to solve the case (beware the red herrings!)' },
-    { host: 'greatest.games', path: '/g/categlorious', name: 'Categlorious', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 mistakes', verified: false, desc: '3 categories to find and one word that is in all of them.' },
+    { host: 'greatest.games', path: '/g/categlorious', name: 'Categlorious', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: '3 categories to find and one word that is in all of them.' },
     { host: 'thechnlnk.com', name: 'Chain Link', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 lives', verified: false, desc: 'The objective of Chain Link is to identify all the words in the CHAIN - One letter at a time. Every word on the chain LINKS logically, with the word below it' },
     { host: 'chainle.io', name: 'Chainle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 rounds', verified: false, desc: 'Find the word in the middle, using the meaning of the surrounding words. For example, pizza and pasta are linked by tomato.' },
     { host: 'puzzle.zalize.com', also: [{ host: 'daily.zalize.com', path: '/chainle' }], name: 'Chainle (puzzle)', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Fewest guesses', verified: false, desc: 'Turn the start word into the end word, changing/adding/removing one letter per step. Match par to earn a star.' },
@@ -146,7 +146,7 @@
     { host: 'downword.win', name: 'Downword', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '10 words', verified: false, desc: 'A daily word puzzle about phrases, not letters.' },
     { host: 'boomchuk.com', path: '/downword', name: 'Downword (boomchuk)', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '10 words', verified: false, desc: 'Solve clues and release words so their letters cascade into matching spaces below. Fill the missing letters to complete ten words in each of three new daily puzzles.' },
     { host: 'drawdle.app', name: 'Drawdle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '6 words', verified: false, desc: 'Draw pixel art with 5-letter words. Each row of the daily drawing is a Wordle pattern. Find words that color in the picture according to Wordle color feedback!' },
-    { host: 'greatest.games', path: '/g/droplet', name: 'Droplet', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 lives', verified: false, desc: 'Spell words (3+ letters) with the falling tiles. Play bonus squares to score big. Can you beat the clock?' },
+    { host: 'greatest.games', path: '/g/droplet', name: 'Droplet', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Spell words (3+ letters) with the falling tiles. Play bonus squares to score big. Can you beat the clock?' },
     { host: 'elided.app', name: 'Elided', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '4 guesses', verified: false, desc: 'Elided is a daily word puzzle where players have up to four guesses to find the single longest word in a string of 16 letters.' },
     { host: 'logicloftgames.com', path: '/epicwords', url: 'https://www.logicloftgames.com/epicwords/', name: 'Epic Words', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '6 words', verified: false, desc: 'A word game with a world: 50 kingdoms, 3,200 puzzles, words that fight back.' },
     { host: 'etchle.net', name: 'Etchle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '6 attempts', verified: false, desc: 'You have 6 attempts to guess a 5 letter word. Letters are pixelated.' },
@@ -165,11 +165,11 @@
     { host: 'golfdle.app', name: 'Golfdle', category: 'Word & Association', resetTime: '00:00', resetZone: 'utc', maxTries: 'Daily puzzle', verified: false, desc: 'A daily word game with golf-style scoring. Compete against other players on the live tournament leaderboard.' },
     { host: 'griddle.fun', url: 'https://www.griddle.fun/', name: 'Griddle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Griddle is a daily 3x3 word puzzle. You\'re given 9 unique letters in a grid, and you find the one 9-letter word that uses every cell, with the rule that consecutive letters can\'t…' },
     { host: 'puzznest.com', path: '/gridly', name: 'Gridly', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '10 words', verified: false, desc: 'Find as many words as you can from a 3×3 letter grid. Words don\'t have to be touching. See how you stack up against ohter players.' },
-    { host: 'gogridz.com', name: 'Gridz', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 words', verified: false, desc: 'A daily crossword that you solve by logic instead of clues, using available letters to spell the word in each slot. Daily games getting harder as the week goes.' },
+    { host: 'gogridz.com', name: 'Gridz', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'A daily crossword that you solve by logic instead of clues, using available letters to spell the word in each slot. Daily games getting harder as the week goes.' },
     { host: 'guessthenews.com', name: 'Guess the News', category: 'Word & Association', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Daily puzzle', verified: false, desc: 'A new real news headline appears every day with one word blanked out. Guess the missing word using hotter/colder feedback and hints if you need them.' },
     { host: 'pzlr.app', path: '/today/hagl', url: 'https://www.pzlr.app/today/HAGL', name: 'HAGL', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Decipher the encoded alphabet for a list of items in a given category. Every day a new category and cipher is released. Everyone gets the same category, cipher and hint order.' },
     { host: 'games.cyber-jack.uk', path: '/handful', name: 'Handful', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Handful is a free daily word game. Everyone gets the same seven lettered tiles.' },
-    { host: 'hexaboo.com', url: 'http://www.hexaboo.com', name: 'Hexaboo', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A turn-based word game on a hex grid where you can swap tiles OR make a word, and every turn adds more letters. Make words to clear space and last as long as you can!' },
+    { host: 'hexaboo.com', url: 'https://www.hexaboo.com', name: 'Hexaboo', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A turn-based word game on a hex grid where you can swap tiles OR make a word, and every turn adds more letters. Make words to clear space and last as long as you can!' },
     { host: 'hexalexagons.com', name: 'Hexalexagons', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Find words on a hexagonal grid, without crossing walls.' },
     { host: 'hiddenjoey.com', name: 'Hidden Joey', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '3 rounds', verified: false, desc: 'Find kangaroo words: real English words that hide their own synonym, spelled in order, inside themselves. For example, BLOSSOM hides BLOOM.' },
     { host: 'hookeddailygame.com', name: 'Hooked', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 categories', verified: false, desc: 'Five categories, 30 seconds each. Every answer is a fish, and the rarer the answer, the heavier the catch.' },
@@ -236,7 +236,7 @@
     { host: 'dailyrung.com', name: 'Rung', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '5 clues', verified: false, desc: 'Rung is a free daily word game of nerve. One everyday answer, five clues from cryptic to obvious, worth 5 down to 1 points. Guess early to score big, a wrong guess burns two rungs.' },
     { host: 'rushle.io', name: 'Rushle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '10 guesses', verified: false, desc: 'Rushle gives you 26 target words, one for every letter of the alphabet. Type any 5-letter word and matching letters cascade across the entire board, chain-reaction style.' },
     { host: 'playscooch.com', name: 'Scooch', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '2 levels', verified: false, desc: 'Rearrange the pool of letter tiles you\'re given to make the day\'s hidden five-letter words. Two levels: CHILL and CHALLENGE.' },
-    { host: 'letterscraps.com', name: 'Scraps', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 words', verified: false, desc: 'A "Wordle meets Scrabble" daily word game where you have to complete as many 4 letter words as you can with your given tiles.' },
+    { host: 'letterscraps.com', name: 'Scraps', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'A "Wordle meets Scrabble" daily word game where you have to complete as many 4 letter words as you can with your given tiles.' },
     { host: 'lostartgames.com', url: 'https://www.lostartgames.com/', name: 'Scuotes', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Unscramble a famous quote by swapping letters on the board. Quotes come from movies, sports, shows, and historical figures.' },
     { host: 'pzlr.app', path: '/today/shfl', url: 'https://www.pzlr.app/today/SHFL', name: 'SHFL', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Race against the clock to spell ten scrambled words as fast as you can. Every day a new set of words are released.' },
     { host: 'shrinkle.org', url: 'https://www.shrinkle.org/', name: 'Shrinkle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Shrinkle is a daily word reduction game. Click letters to shrink words into new valid words until you find the hidden phrase.' },
@@ -286,7 +286,7 @@
     { host: 'wordaxle.com', name: 'WordAxle', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '3 words', verified: false, desc: 'Solve three across words stacked top to bottom — a 4, then 5, then 6 letter word, with Wordle-style hints. A vertical axle word runs down the middle, crossing all three.' },
     { host: 'wordchute.com', name: 'Wordchute', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Highest score', verified: false, desc: 'Connect touching letters in the 4×4 board. Cleared tiles disappear and the waiting letters drop straight down. Choose words until you clear the chute.' },
     { host: 'kindaneatgames.com', path: '/wordclips', name: 'Wordclips', category: 'Word & Association', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Daily puzzle', verified: false, desc: 'Rotate and fit two-letter pieces until every row makes a four-letter word. A theme and one fixed pair give you a starting point.' },
-    { host: 'greatest.games', path: '/g/wordexo', name: 'Wordexo', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '0 words', verified: false, desc: 'Create as many words as possible using the center tile.' },
+    { host: 'greatest.games', path: '/g/wordexo', name: 'Wordexo', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Create as many words as possible using the center tile.' },
     { host: 'dailywordflow.com', name: 'WordFlow', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '8 words', verified: false, desc: 'Daily word-chain puzzle. 8 words, each adjacent pair forms a common two-word phrase; only the first is revealed. A 15-second timer auto-reveals letters, and each one is a strike.' },
     { host: 'wordiogame.com', name: 'Wordio', category: 'Word & Association', resetTime: '00:00', resetZone: 'utc', maxTries: '5 rounds', verified: false, desc: 'Use tiles to spell words on a never ending board against everyone. Score as many points as you can and compete in the daily challenges.' },
     { host: 'wordlander.klurium.com', name: 'Wordlander', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Find words. Bring down the stones. Clear today\'s tower. Wordlander is a daily word puzzle where every word you find changes the board.' },
@@ -305,7 +305,7 @@
     { host: 'greatest.games', path: '/g/zigzag', name: 'Zigzag', category: 'Word & Association', resetTime: '00:00', resetZone: 'local', maxTries: '20 words', verified: false, desc: 'A daily word hunt on a 4x5 grid: pick one letter per column, left to right, to spell five-letter words; find 10 clued bonus words plus 10 freebies for a perfect 100.' },
     { host: 'flightq.app', path: '/airportq', name: 'AirportQ', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'local', maxTries: '5 guesses', verified: false, desc: 'Daily airport-guessing game. Identify a mystery airport from progressive clues — starting with the airlines that operate there, plus traffic data, runways, and more.' },
     { host: 'antipodal.fun', name: 'Antipodal', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'local', maxTries: '5 guesses', verified: false, desc: 'A red marker drops on a 3D globe. The goal is to name its antipode, the exact opposite point on Earth, in five guesses.' },
-    { host: 'atlas-aviator.com', name: 'Atlas Aviator', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'local', maxTries: '0 lives', verified: false, desc: 'Fly around the globe and deliver packages — drop each one inside the right country. Miss too many times and you\'ll run out of lives!' },
+    { host: 'atlas-aviator.com', name: 'Atlas Aviator', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Fly around the globe and deliver packages — drop each one inside the right country. Miss too many times and you\'ll run out of lives!' },
     { host: 'beatdarwin.com', name: 'Beat Darwin', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'utc', maxTries: '4 attempts', verified: false, desc: 'Think you know animals? Evolution says otherwise. Guess the species of the day. Learn biodiversity.' },
     { host: 'blindtasting.fun', name: 'Blind Tasting', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'local', maxTries: '4 guesses', verified: false, desc: 'Every day, there is exactly one mystery national dish from somewhere around the world. Your goal isn\'t to spell the name of the dish, but to guess the country it comes from.' },
     { host: 'blindglobe.terpscoops.com', name: 'BlindGlobe', category: 'Geography & Maps', resetTime: '00:00', resetZone: 'America/Denver', maxTries: 'Daily puzzle', verified: false, desc: 'Find a city on a blank, 3D globe given only a reference city. If you like MapTap, try this game for an extra challenge!' },
@@ -519,7 +519,7 @@
     { host: 'perdiem.games', path: '/route', url: 'https://www.perdiem.games/route', name: 'Route', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Climb the grid using math to land exactly on the day’s target. It comes in easy, medium and hard boards.' },
     { host: 'hunchdaily.com', path: '/sand-fill', name: 'Sand Fill', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: '5 puzzles', verified: false, desc: 'Slide matching trays under layers of colored sand. Filled trays clear space for the others.' },
     { host: 'sectionspuzzle.com', path: '/welcome', also: [{ host: 'sectionspuzzle.com', path: '/welcome/listdle' }], name: 'Sections Puzzle', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Daily number logic puzzle. Fill a grid divided into sections. Each section must contain numbers 1 through its length with no repeats.' },
-    { host: 'seedle.io', url: 'http://seedle.io', name: 'Seedle.io', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Seedle is a crop farming puzzle game. Place your crops in the most optimal way to gain the highest possible score!' },
+    { host: 'seedle.io', url: 'https://seedle.io', name: 'Seedle.io', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Seedle is a crop farming puzzle game. Place your crops in the most optimal way to gain the highest possible score!' },
     { host: 'septonum.com', name: 'Septonum', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Daily Mental Math Challenge. Every day, solve 7 calculations. For each one, you get 6 numbers and a target number between 101 and 999.' },
     { host: 'seqle.vercel.app', url: 'https://seqle.vercel.app/?size=4', name: 'Seqle', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'Find the secret connected path of 4 tiles in 6 tries. A new puzzle drops every day!' },
     { host: 'sequencd.com.au', name: 'SEQUE-NCD', category: 'Math & Logic', resetTime: '00:00', resetZone: 'local', maxTries: '3 attempts', verified: false, desc: 'A daily number sequence puzzle - like Wordle but for maths. Find the pattern, guess the missing number. Three guesses, streak tracking, shareable results.' },
@@ -615,7 +615,7 @@
     { host: 'starwordle.com', url: 'https://www.starwordle.com/', name: 'Star Wordle', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'Wordle with a Star Wars Twist!' },
     { host: 'techyonic.co', path: '/swiftle', url: 'https://www.techyonic.co/swiftle', name: 'Swiftle', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'Guess the Taylor Swift song from a clip in 6 tries' },
     { host: 'wordle.starwars.guide', name: 'Swordle', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'Guess the Star Wars themed word each day. Like Wordle, but for Star Wars!' },
-    { host: 'dialed.gg', path: '/tempo', name: 'Tempo', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '0 rounds', verified: false, desc: 'Same beat for everyone. Rebuild every track as it drops. One attempt. Resets daily.' },
+    { host: 'dialed.gg', path: '/tempo', name: 'Tempo', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Same beat for everyone. Rebuild every track as it drops. One attempt. Resets daily.' },
     { host: 'tempotuner.app', name: 'TempoTuner', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Try to recall and reproduce the tempo of popular songs, and practice to improve your inner tempo' },
     { host: 'thesoundgame.app', name: 'The Sound', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '10 guesses', verified: false, desc: 'Every day there’s a new mystery sound. Play it as often as you like and type what you think it is.' },
     { host: 'g33z3r.com', path: '/games/trackdyl', name: 'Trackdyl', category: 'Movies & Media', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'Name the artist from a blurry album cover. 6 tries daily and the cover reveals bit by bit with each guess.' },
@@ -668,7 +668,7 @@
     { host: 'kytheros.app', name: 'Kytheros', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '6 questions', verified: false, desc: 'Six number questions a day. Get close without going over and stack the tallest tower.' },
     { host: 'lineup.day', name: 'Lineup', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '5 guesses', verified: false, desc: 'Lineup is a daily ranking game where you must arrange 5 items of a specific category in the correct order.' },
     { host: 'playlinqed.com', name: 'linqed', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '4 questions', verified: false, desc: 'A daily connection-making trivia game. Four questions, four answers, one hidden link word connecting them all.' },
-    { host: 'listthemall.com', name: 'List Them All!', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '0 clues', verified: false, desc: 'How many can you list? List Them All is a free daily trivia game where everyone gets the same category and tries to name every item within it.' },
+    { host: 'listthemall.com', name: 'List Them All!', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'How many can you list? List Them All is a free daily trivia game where everyone gets the same category and tries to name every item within it.' },
     { host: 'logicers.com', path: '/long-lost-cousin', name: 'Long Lost Cousin', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'One animal and three others: which is its closest relative? Pick one and watch the family tree draw itself.' },
     { host: 'lostgamer.io', name: 'Lostgamer', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Get Lost in the Worlds You Love! Get dropped into your favorite game and use your surroundings to guess where you are!' },
     { host: 'majoritygame.com', url: 'https://www.majoritygame.com/', name: 'Majority', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Majority is a daily five-question game about reading the room, not being clever.' },
@@ -714,7 +714,7 @@
     { host: 'terradle.com', url: 'https://www.terradle.com/', name: 'Terradle', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A Wordle-like guessing game inspired by the game Terraria.' },
     { host: 'logicers.com', path: '/the-club', name: 'The Club', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Some are in the club, some are not. Work out the secret rule and judge five more at the door. A new club every day.' },
     { host: 'thedailyinvestor.us', url: 'https://www.thedailyinvestor.us/', also: [{ host: 'the-daily-investor.com' }], name: 'The Daily Investor', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '5 questions', verified: false, desc: 'A free daily investing puzzle where players guess the mystery public company using clues about its business, financials, industry, and market history. One new puzzle every day.' },
-    { host: 'topanswerclub.com', url: 'http://www.topanswerclub.com', name: 'Top Answer Club', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '3 lives', verified: false, desc: 'A Family Feud style daily survey quiz. Guess the most popular answers and share your score with friends!' },
+    { host: 'topanswerclub.com', url: 'https://www.topanswerclub.com', name: 'Top Answer Club', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '3 lives', verified: false, desc: 'A Family Feud style daily survey quiz. Guess the most popular answers and share your score with friends!' },
     { host: 'tomedes.com', path: '/games/translate-or-die', url: 'https://www.tomedes.com/games/translate-or-die', name: 'Translate or Die', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Pick the correct translation in 5 seconds, or lose a life. A fast, addictive translation game. Choose from 9 languages or play them all at once!' },
     { host: 'mindloftdaily.com', path: '/circuits/gauntlet/run', also: [{ host: 'mindloftdaily.com', path: '/trivia' }], name: 'Trivia Gauntlet', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: '6 categories', verified: false, desc: 'Seven daily quizzes back to back as one long run: a topic in depth, world geography, sports, business, quotes, film scripts, and forty questions of anything.' },
     { host: 'mayhex.gg', path: '/truthsweeper', name: 'TruthSweeper', category: 'Gaming & RPG', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Minesweeper made of facts. Each card is a statement; call it True or False. Tap the true ones to reveal how many false cards touch them, and use the numbers to find the lies.' },
@@ -744,7 +744,7 @@
     { host: 'amitjoshi2724.github.io', path: '/spaceship-flight/asteroidle', url: 'https://amitjoshi2724.github.io/Spaceship-Flight/asteroidle/index.html', name: 'Asteroidle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '5 rounds', verified: false, desc: 'Study an asteroid\'s movement for one second, predict its path, take aim, and fire.' },
     { host: 'athletele.com', name: 'Athletele', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: '3 guesses', verified: false, desc: 'Guess the athlete from their season-by-season stat line. NBA, NFL, MLB, and NHL modes.' },
     { host: 'guessdash.com', path: '/auctimate', name: 'Auctimate', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Highest score', verified: false, desc: 'Using pictures and discriptions, guess the auction price that items were sold for.' },
-    { host: 'balldontcry.com', url: 'http://www.balldontcry.com/', name: 'Ball Don\'t Cry', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'NBA stats-based trivia game. Try to guess the player based on their career statistics.' },
+    { host: 'balldontcry.com', url: 'https://www.balldontcry.com/', name: 'Ball Don\'t Cry', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'NBA stats-based trivia game. Try to guess the player based on their career statistics.' },
     { host: 'blprk.com', name: 'Ballpark', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Ballpark, a daily guessing game where you don\'t need the exact number, just the right ballpark.' },
     { host: 'guessdash.com', path: '/bartition', name: 'Bartition', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Guess how real data is split on a bar chart, then see how close your guess was!' },
     { host: 'batter-up.app', url: 'https://www.batter-up.app/', name: 'Batter Up!', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Daily puzzle', verified: false, desc: 'Can you guess the player based on their silhouette? Includes baseball (MLB), football (NFL), and basketball (NBA) modes!' },
@@ -757,7 +757,7 @@
     { host: 'brandle.capitalle.app', also: [{ host: 'capitalle.app', path: '/brandle' }], name: 'Brandle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '8 tries', verified: false, desc: 'Identify today\'s brand from a blurred logo in 8 tries. Hints reveal industry, country and age.' },
     { host: 'capitup.xyz', name: 'CapItUp', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A daily market cap guessing game, like Wordle for finance.' },
     { host: 'futbolle.com', path: '/career-path', name: 'Career Path', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '5 guesses', verified: false, desc: 'Guess the mystery legendary footballer as their clubs are revealed one by one. You see their first club right away; every wrong guess reveals the next.' },
-    { host: 'dialed.gg', path: '/cars', name: 'Cars', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '0 rounds', verified: false, desc: 'Five cars. Twenty seconds each. Guess the sale price and see how close you get.' },
+    { host: 'dialed.gg', path: '/cars', name: 'Cars', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Five cars. Twenty seconds each. Guess the sale price and see how close you get.' },
     { host: 'carsandgames.com', path: '/daily', name: 'Cars and Games', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A daily series of car guessing games. Wide variety of games included in the daily mix, including guessing from the blurred image, or predicting the sell price of car auctions.' },
     { host: 'cfbordle.redditcfb.com', name: 'CFBordle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A daily College Football word puzzle. Similar to Wordle, but College Football themed!' },
     { host: 'chartdle.site', url: 'https://www.chartdle.site/', name: 'Chartdle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Chartdle is a daily Wordle-style guessing game that challenges traders and investors to identify stocks, forex, or crypto symbols based solely on price action charts.' },
@@ -770,7 +770,7 @@
     { host: 'colorfle.com', name: 'Colorfle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '6 tries', verified: false, desc: 'A game where you mix colors to find the color of the day, Wordle-style' },
     { host: 'colorguesser.com', name: 'ColorGuessr', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Up to 500 points', verified: false, desc: 'Guess the day\'s 5 interestingly named colors using a color wheel. One try. The closer you are to the actual color, the higher your score.' },
     { host: 'en.comparle.app', name: 'Comparle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Up to 125 points', verified: false, desc: 'One foreign word a day, four rounds to work it out. Instead of picking an answer you place a dot on a radar between four options, then stake your score on typing the translation.' },
-    { host: 'compoundle.com', url: 'http://compoundle.com', name: 'Compoundle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Get real stock ticker data at a specific moment in history, with financial clues from that date.' },
+    { host: 'compoundle.com', url: 'https://compoundle.com', name: 'Compoundle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Get real stock ticker data at a specific moment in history, with financial clues from that date.' },
     { host: 'courtdle.andromeda-projects.com', name: 'Courtdle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Read the facts of three criminal cases and pick the right charge: murder or manslaughter, robbery or burglary?' },
     { host: 'crackerjack.one', name: 'Crackerjack', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Crackerjack is a daily challenge to solve four slightly cryptic puzzles to open the safe.' },
     { host: 'cricle.in', name: 'Cricle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A cricket player guessing game based on attributes and silhouette of the player. Guess the mystery player to score runs and win before the super over ends!' },
@@ -809,7 +809,7 @@
     { host: 'farfetchedgame.com', name: 'Far-Fetched', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Highest score', verified: false, desc: '7 offbeat news stories, 5 true, 2 false. Map the true ones. Every point drops his jaw deeper.' },
     { host: 'fermi.gg', name: 'Fermi', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: '3 questions', verified: false, desc: 'A daily estimation puzzle game. You get three questions and one guess each, to land as close to the real answer as possible. You\'re scored on how close you get, as a multiple.' },
     { host: 'hunchdaily.com', path: '/fermi/daily', name: 'Fermi Questions', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '3 tries', verified: false, desc: 'Big questions, no calculator: how many heartbeats in a day? Estimate, see how many times off you were, then follow the worked answer. Five a day.' },
-    { host: 'findtheneedle.app', name: 'Find The Needle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '0 tries', verified: false, desc: 'Find the needle in a haystack!' },
+    { host: 'findtheneedle.app', name: 'Find The Needle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '', verified: false, desc: 'Find the needle in a haystack!' },
     { host: 'flagfill.com', name: 'Flag Fill', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'One section of a flag is missing, try to guess its exact color.' },
     { host: 'flipsies.dev', name: 'Flipsies', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Highest score', verified: false, desc: 'Flip five everyday objects and land each upright. Three throws per object in a new daily challenge that takes about four minutes.' },
     { host: 'futbolle.com', path: '/football-bingo', name: 'Football Bingo', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '12 categories', verified: false, desc: 'Players arrive one at a time and you slot each into one of 12 categories: club, nationality, league or award.' },
@@ -846,8 +846,8 @@
     { host: 'howsweet.roughly.is', name: 'How sweet?', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: 'Daily puzzle', verified: false, desc: 'Pull a slider up to guess the amount of sugar in a real product.' },
     { host: 'howmuch.gg', url: 'https://www.howmuch.gg/', name: 'HowMuch.gg', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Guess how much wacky things cost, from weird auction items to cars to companies!' },
     { host: 'hue-duel-daily.vercel.app', name: 'Hue Duel', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '5 tries', verified: false, desc: 'Try to guess the theme of the color palette. Each wrong guess reveals a hint, or if you are confident, play on artist mode, where each failed guess does not earn a clue.' },
-    { host: 'huedle.uk', url: 'http://huedle.uk', name: 'Huedle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Color gradient puzzle game - with a fresh board every day. Rearrange the tiles to form a perfect gradient across the grid.' },
-    { host: 'huemangame.com', url: 'http://www.huemangame.com', name: 'Hueman', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '3 lives', verified: false, desc: 'How sharp are your eyes? In this game, you must identify the colored tile on the grid which has a slightly different hue than the others. Each round gets more difficult.' },
+    { host: 'huedle.uk', url: 'https://huedle.uk', name: 'Huedle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Color gradient puzzle game - with a fresh board every day. Rearrange the tiles to form a perfect gradient across the grid.' },
+    { host: 'huemangame.com', url: 'https://www.huemangame.com', name: 'Hueman', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '3 lives', verified: false, desc: 'How sharp are your eyes? In this game, you must identify the colored tile on the grid which has a slightly different hue than the others. Each round gets more difficult.' },
     { host: 'lucidwinds.com', path: '/satellites/hues', name: 'Hues', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Match a target color by feel before the clock runs out. One Daily Hue puzzle a day with a shareable score grid, plus easy and practice modes.' },
     { host: 'illivia.com', name: 'illivia', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '6 guesses', verified: false, desc: 'A daily trivia game where every answer is a number. Six guesses, with hot-and-cold feedback on each.' },
     { host: 'sports-reference.com', path: '/immaculate-grid/football', url: 'https://www.sports-reference.com/immaculate-grid/football', name: 'Immaculate Grid (sports-reference)', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Put your football knowledge to the test! Immaculate Grid is a daily trivia game powered by Sports Reference. Come back for a new NFL grid challenge every day!' },
@@ -889,7 +889,7 @@
     { host: 'palette.stoop.games', name: 'Palette', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Highest score', verified: false, desc: 'Daily color mixing puzzle. Match a target color by adjusting RGB and CMY sliders — scored by perceptual color distance.' },
     { host: 'pantheonfoot.com', path: '/higher-lower', name: 'Pantheon', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Daily football game: two players, one season, one figure. The first one\'s is given: does the second have more or fewer? Goals, assists, matches, yellow cards.' },
     { host: 'patentguessr.com', name: 'PatentGuessr', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '6 guesses', verified: false, desc: 'Guess the invention from a real patent drawing.' },
-    { host: 'dialed.gg', path: '/pattern', name: 'Pattern', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '0 rounds', verified: false, desc: 'Humans are wired to spot broken patterns. Let\'s see how fast you can fix one.' },
+    { host: 'dialed.gg', path: '/pattern', name: 'Pattern', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'Humans are wired to spot broken patterns. Let\'s see how fast you can fix one.' },
     { host: 'picbits.io', name: 'PicBits', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A daily picture puzzle. Reveal cells, recognize the image, and protect your score.' },
     { host: 'mlbpickle.com', url: 'https://www.mlbpickle.com/', name: 'Pickle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'MLB Player Guessing Game. Guesses reveal player information like team, division, batting stance, position, and age.' },
     { host: 'picxle.vercel.app', name: 'Picxle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '5 guesses', verified: false, desc: 'A daily game where you guess the pixelated image, every wrong guess brings it more into focus.' },
@@ -932,7 +932,7 @@
     { host: 'playsportiz.com', url: 'https://www.playsportiz.com/', name: 'Sportiz', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '10 attempts', verified: false, desc: 'Daily player guessing game! Soccer (football), Golf, Cricket, Formula 1 & Tennis options!' },
     { host: 'johalloran.dev', path: '/squigdle', also: [{ host: 'squigdle.com' }], name: 'Squigdle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: 'Highest score', verified: false, desc: 'A daily game where you turn random Squiggles into Doodles, then vote on your favorites!' },
     { host: 'starting5trivia.com', name: 'Starting 5 Trivia', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '12 questions', verified: false, desc: 'Daily NBA trivia. 5 players, 12 questions, 10-second shot clock, about a minute.' },
-    { host: 'statle.co', url: 'http://statle.co', name: 'Statle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Highest score', verified: false, desc: 'NBA Stats guessing game built from real all-time career numbers. Three game modes, Over/Under, Career Clash, and Hit the Target.' },
+    { host: 'statle.co', url: 'https://statle.co', name: 'Statle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Highest score', verified: false, desc: 'NBA Stats guessing game built from real all-time career numbers. Three game modes, Over/Under, Career Clash, and Hit the Target.' },
     { host: 'sundaydle.com', name: 'Sundaydle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '5 questions', verified: false, desc: 'Guess the daily mystery NFL player, keep your streak, and share your result — a free daily NFL trivia game.' },
     { host: 'suspectle.com', name: 'Suspectle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Place every suspect on a floor plan, one per row and one per column. Whoever is left alone with the victim did it.' },
     { host: 'swervle.com', name: 'Swervle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'Race today\'s swervle. 3D car racing game, where everyone gets the same map every day.' },
@@ -949,8 +949,8 @@
     { host: 'freehand.fun', path: '/timed', name: 'Timed', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Fastest time', verified: false, desc: 'Time estimation game with no clock. You are asked for an interval - 4.3 seconds, say. You press and hold, and the screen goes dark. Let go when you think the time is up.' },
     { host: 'playtipoff.com', name: 'Tipoff', category: 'Custom Daily', resetTime: '00:00', resetZone: 'America/New_York', maxTries: 'Up to 1,000 points', verified: false, desc: 'Daily sports photo game. Every day everyone gets the same three real photos, from 1890s baseball to last season.' },
     { host: 'tubecount.com', name: 'TubeCount', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '3 guesses', verified: false, desc: 'Guess how many views a real YouTube video got from its thumbnail.' },
-    { host: 'typecircuit.com', name: 'TypeCircuit', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '0 mistakes', verified: false, desc: 'TypeCircuit is a daily typing game. Type as fast and accurately as possible to complete the circuit and aim for the highest WPM (Words Per Minute) score.' },
-    { host: 'unicornergame.lol', url: 'http://www.unicornergame.lol', name: 'Unicorner', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Up to 100 points', verified: false, desc: 'Daily football trivia game where the obvious answer is the worst answer. Your mission is to name players who fit the prompt but who nobody else will think of.' },
+    { host: 'typecircuit.com', name: 'TypeCircuit', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '', verified: false, desc: 'TypeCircuit is a daily typing game. Type as fast and accurately as possible to complete the circuit and aim for the highest WPM (Words Per Minute) score.' },
+    { host: 'unicornergame.lol', url: 'https://www.unicornergame.lol', name: 'Unicorner', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Up to 100 points', verified: false, desc: 'Daily football trivia game where the obvious answer is the worst answer. Your mission is to name players who fit the prompt but who nobody else will think of.' },
     { host: 'unlabeled.dev', name: 'Unlabeled', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '4 tries', verified: false, desc: 'A daily puzzle. Four charts have lost their axis labels. Put them back in four tries.' },
     { host: 'vroomdle.com', url: 'https://www.vroomdle.com/', name: 'Vroomdle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: '10 tries', verified: false, desc: 'Vroomdle is a free daily car guessing game inspired by Wordle. Every day a new mystery car is chosen from a database of 499+ models.' },
     { host: 'wallstreetle.com', name: 'Wallstreetle', category: 'Custom Daily', resetTime: '00:00', resetZone: 'utc', maxTries: '4 attempts', verified: false, desc: 'Solve the daily stock ticker with real charts, financial metrics, and guided hints across SPY, Tech, NASDAQ, WallStreetBets, and more.' },
@@ -972,12 +972,17 @@
     { host: 'logicers.com', path: '/your-call', name: 'Your Call', category: 'Custom Daily', resetTime: '00:00', resetZone: 'local', maxTries: 'Daily puzzle', verified: false, desc: 'A real moment from history and three choices. Make your call, then see what the leader actually did. One moment a day.' },
   ];
 
+  function cleanHost(h) {
+    return String(h || '').replace(/\.+$/, '').replace(/^(www|m)\./i, '').toLowerCase();
+  }
+
   function parse(url) {
     try {
       let s = String(url || '').trim();
+      if (!s) return null;
       if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
       const u = new URL(s);
-      return { host: u.hostname.replace(/^(www|m)\./i, '').toLowerCase(), path: u.pathname.toLowerCase() };
+      return { host: cleanHost(u.hostname), path: u.pathname.toLowerCase() };
     } catch (e) {
       return null;
     }
@@ -994,87 +999,6 @@
     return clean.split('/').filter(Boolean).every((seg) => ENTRY_SEG_RE.test(seg));
   }
 
-  /** Normalized primary host for a catalogue entry (prefers moved/custom entry.url host when present). */
-  function entryHost(entry) {
-    if (!entry || typeof entry !== 'object') return '';
-    if (entry.url) {
-      const p = parse(entry.url);
-      if (p && p.host) return p.host;
-    }
-    return String(entry.host || '').replace(/^(www|m)\./i, '').toLowerCase();
-  }
-
-  /** Canonical launch URL for a catalogue entry. */
-  function entryUrl(entry) {
-    if (!entry) return '';
-    if (entry.url) return entry.url;
-    return 'https://' + entry.host + (entry.path ? entry.path : '/');
-  }
-
-  /** Best catalogue match for a game URL (live entries beat dead; longest path prefix wins), or null. */
-  function find(url) {
-    const p = parse(url);
-    if (!p) return null;
-    let bestLive = null;
-    let bestLiveLen = -1;
-    let bestDead = null;
-    let bestDeadLen = -1;
-    CATALOG.forEach((entry) => {
-      [entry].concat(entry.also || []).forEach((at) => {
-        const hostOk = p.host === at.host || (at.path && p.host.endsWith('.' + at.host));
-        if (!hostOk) return;
-        if (at.path && !(p.path === at.path || p.path.startsWith(at.path + '/'))) return;
-        const len = (at.path || '').length;
-        if (entry.dead) {
-          if (len > bestDeadLen) { bestDead = entry; bestDeadLen = len; }
-        } else if (len > bestLiveLen) {
-          bestLive = entry; bestLiveLen = len;
-        }
-      });
-    });
-    const best = bestLive || bestDead;
-    return best ? Object.assign({}, best) : null;
-  }
-
-  function canonicalEntry(url) {
-    const p = parse(url);
-    if (!p) return null;
-    let bestLive = null;
-    let bestLiveLen = -1;
-    let bestDead = null;
-    let bestDeadLen = -1;
-    CATALOG.forEach((entry) => {
-      const targets = [entry].concat(entry.also || []);
-      if (entry.url) {
-        const eu = parse(entry.url);
-        if (eu) targets.push({ host: eu.host, path: eu.path.replace(/\/+$/, '') });
-      }
-      targets.forEach((at) => {
-        const basePath = (at.path || '').replace(/\/+$/, '');
-        const hostOk = p.host === at.host || (basePath && p.host.endsWith('.' + at.host));
-        if (!hostOk) return;
-        if (basePath && !(p.path === basePath || p.path.startsWith(basePath + '/'))) return;
-        const tail = basePath ? p.path.slice(basePath.length) : p.path;
-        if (!isOnlyEntryTail(tail)) return;
-        const len = basePath.length;
-        if (entry.dead) {
-          if (len > bestDeadLen) { bestDead = entry; bestDeadLen = len; }
-        } else if (len > bestLiveLen) {
-          bestLive = entry; bestLiveLen = len;
-        }
-      });
-    });
-    return bestLive || bestDead;
-  }
-
-  /** True when two URLs definitely refer to the exact same game in the built-in catalogue. */
-  function sameGame(urlA, urlB) {
-    const a = canonicalEntry(urlA);
-    if (!a) return false;
-    const b = canonicalEntry(urlB);
-    return Boolean(b && a === b);
-  }
-
   function normSearchText(s) {
     return String(s || '')
       .normalize('NFD')
@@ -1083,6 +1007,226 @@
       .replace(/['’`]/g, '')
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
+  }
+
+  // Lazy O(1) host lookup index + precomputed search tokens, invalidated on applyLinkUpdates / resetLinkUpdates.
+  let catalogIndex = null;
+
+  function invalidateIndex() {
+    catalogIndex = null;
+  }
+
+  function ensureIndex() {
+    if (catalogIndex && catalogIndex.size === CATALOG.length) return catalogIndex;
+    const byHost = new Map();
+    const entryMeta = new WeakMap();
+    const searchRows = [];
+
+    const addBucketTarget = (host, target) => {
+      if (!host) return;
+      let list = byHost.get(host);
+      if (!list) {
+        list = [];
+        byHost.set(host, list);
+      }
+      list.push(target);
+    };
+
+    for (let idx = 0; idx < CATALOG.length; idx++) {
+      const entry = CATALOG[idx];
+      if (!entry || typeof entry !== 'object') continue;
+
+      const baseHost = cleanHost(entry.host);
+      const baseFindPath = entry.path ? String(entry.path).toLowerCase() : '';
+      const baseCanonPath = baseFindPath.replace(/\/+$/, '');
+      const parsedUrl = entry.url ? parse(entry.url) : null;
+      const primaryHost = (parsedUrl && parsedUrl.host) ? parsedUrl.host : baseHost;
+      const playUrl = entry.url ? entry.url : ('https://' + entry.host + (entry.path ? entry.path : '/'));
+
+      let tIdx = 0;
+      addBucketTarget(baseHost, {
+        entry,
+        idx,
+        tIdx: tIdx++,
+        host: baseHost,
+        findPath: baseFindPath,
+        basePath: baseCanonPath,
+        canonicalOnly: false
+      });
+
+      const aliasSearch = [];
+      if (Array.isArray(entry.also)) {
+        for (let a = 0; a < entry.also.length; a++) {
+          const al = entry.also[a];
+          if (!al || !al.host) continue;
+          const ah = cleanHost(al.host);
+          const afp = al.path ? String(al.path).toLowerCase() : '';
+          const acp = afp.replace(/\/+$/, '');
+          addBucketTarget(ah, {
+            entry,
+            idx,
+            tIdx: tIdx++,
+            host: ah,
+            findPath: afp,
+            basePath: acp,
+            canonicalOnly: false
+          });
+          const aClean = ah + afp;
+          const aNorm = normSearchText(aClean);
+          if (aNorm) {
+            aliasSearch.push({
+              cleanLen: aClean.length,
+              norm: aNorm,
+              compact: aNorm.replace(/ /g, ''),
+              words: aNorm.split(' ').filter(Boolean)
+            });
+          }
+        }
+      }
+
+      if (parsedUrl && parsedUrl.host) {
+        const ucp = parsedUrl.path.replace(/\/+$/, '');
+        addBucketTarget(parsedUrl.host, {
+          entry,
+          idx,
+          tIdx: tIdx++,
+          host: parsedUrl.host,
+          findPath: ucp,
+          basePath: ucp,
+          canonicalOnly: true
+        });
+        if (parsedUrl.host !== baseHost) {
+          const uClean = parsedUrl.host + ucp;
+          const uNorm = normSearchText(uClean);
+          if (uNorm) {
+            aliasSearch.push({
+              cleanLen: uClean.length,
+              norm: uNorm,
+              compact: uNorm.replace(/ /g, ''),
+              words: uNorm.split(' ').filter(Boolean)
+            });
+          }
+        }
+      }
+
+      const nameNorm = normSearchText(entry.name);
+      const nameCompact = nameNorm.replace(/ /g, '');
+      const nameWords = nameNorm ? nameNorm.split(' ').filter(Boolean) : [];
+      const hostClean = String(entry.host || '').toLowerCase() + (entry.path || '');
+      const hostNorm = normSearchText(hostClean);
+      const hostCompact = hostNorm.replace(/ /g, '');
+      const hostWords = hostNorm ? hostNorm.split(' ').filter(Boolean) : [];
+
+      const meta = {
+        idx,
+        primaryHost,
+        playUrl,
+        nameNorm,
+        nameCompact,
+        nameWords,
+        hostClean,
+        hostNorm,
+        hostCompact,
+        hostWords,
+        aliasSearch
+      };
+      entryMeta.set(entry, meta);
+      searchRows.push({ entry, idx, meta });
+    }
+
+    catalogIndex = { size: CATALOG.length, byHost, entryMeta, searchRows };
+    return catalogIndex;
+  }
+
+  function matchBestTarget(p, forCanonical) {
+    if (!p || !p.host) return null;
+    const { byHost } = ensureIndex();
+    let bestLive = null;
+    let bestLiveLen = -1;
+    let bestLiveIdx = Infinity;
+    let bestLiveTIdx = Infinity;
+    let bestDead = null;
+    let bestDeadLen = -1;
+    let bestDeadIdx = Infinity;
+    let bestDeadTIdx = Infinity;
+
+    const inspectBucket = (bucket, isParentHost) => {
+      if (!bucket) return;
+      for (let i = 0; i < bucket.length; i++) {
+        const t = bucket[i];
+        if (!forCanonical && t.canonicalOnly) continue;
+        const targetPath = forCanonical ? t.basePath : t.findPath;
+        if (isParentHost && !targetPath) continue;
+        if (targetPath && !(p.path === targetPath || p.path.startsWith(targetPath + '/'))) continue;
+        if (forCanonical) {
+          const tail = targetPath ? p.path.slice(targetPath.length) : p.path;
+          if (!isOnlyEntryTail(tail)) continue;
+        }
+        const len = targetPath.length;
+        if (t.entry.dead) {
+          if (len > bestDeadLen || (len === bestDeadLen && (t.idx < bestDeadIdx || (t.idx === bestDeadIdx && t.tIdx < bestDeadTIdx)))) {
+            bestDead = t.entry;
+            bestDeadLen = len;
+            bestDeadIdx = t.idx;
+            bestDeadTIdx = t.tIdx;
+          }
+        } else if (len > bestLiveLen || (len === bestLiveLen && (t.idx < bestLiveIdx || (t.idx === bestLiveIdx && t.tIdx < bestLiveTIdx)))) {
+          bestLive = t.entry;
+          bestLiveLen = len;
+          bestLiveIdx = t.idx;
+          bestLiveTIdx = t.tIdx;
+        }
+      }
+    };
+
+    inspectBucket(byHost.get(p.host), false);
+    let dot = p.host.indexOf('.');
+    while (dot >= 0) {
+      const parent = p.host.slice(dot + 1);
+      if (parent) inspectBucket(byHost.get(parent), true);
+      dot = p.host.indexOf('.', dot + 1);
+    }
+
+    return bestLive || bestDead;
+  }
+
+  /** Normalized primary host for a catalogue entry (prefers moved/custom entry.url host when present). */
+  function entryHost(entry) {
+    if (!entry || typeof entry !== 'object') return '';
+    const cached = ensureIndex().entryMeta.get(entry);
+    if (cached) return cached.primaryHost;
+    if (entry.url) {
+      const p = parse(entry.url);
+      if (p && p.host) return p.host;
+    }
+    return cleanHost(entry.host);
+  }
+
+  /** Canonical launch URL for a catalogue entry. */
+  function entryUrl(entry) {
+    if (!entry) return '';
+    if (entry.url) return entry.url;
+    const cached = ensureIndex().entryMeta.get(entry);
+    if (cached) return cached.playUrl;
+    return 'https://' + entry.host + (entry.path ? entry.path : '/');
+  }
+
+  /** Best catalogue match for a game URL (live entries beat dead; longest path prefix wins), or null. */
+  function find(url) {
+    const best = matchBestTarget(parse(url), false);
+    return best ? Object.assign({}, best) : null;
+  }
+
+  function canonicalEntry(url) {
+    return matchBestTarget(parse(url), true);
+  }
+
+  /** True when two URLs definitely refer to the exact same game in the built-in catalogue. */
+  function sameGame(urlA, urlB) {
+    const a = canonicalEntry(urlA);
+    if (!a) return false;
+    const b = canonicalEntry(urlB);
+    return Boolean(b && a === b);
   }
 
   function boundedEditDistance(a, b, maxDist) {
@@ -1118,17 +1262,23 @@
     if (!qNorm) return [];
     const qCompact = qNorm.replace(/ /g, '');
     const qTokens = qNorm.split(' ').filter(Boolean);
+    const { searchRows } = ensureIndex();
     const scored = [];
 
-    for (let idx = 0; idx < CATALOG.length; idx++) {
-      const entry = CATALOG[idx];
+    for (let r = 0; r < searchRows.length; r++) {
+      const row = searchRows[r];
+      const entry = row.entry;
       if (!entry || entry.dead) continue;
-      const nameNorm = normSearchText(entry.name);
-      const nameCompact = nameNorm.replace(/ /g, '');
-      const nameWords = nameNorm.split(' ').filter(Boolean);
-      const hostClean = String(entry.host || '').toLowerCase() + (entry.path || '');
-      const hostNorm = normSearchText(hostClean);
-      const hostCompact = hostNorm.replace(/ /g, '');
+      const idx = row.idx;
+      const m = row.meta;
+      const nameNorm = m.nameNorm;
+      const nameCompact = m.nameCompact;
+      const nameWords = m.nameWords;
+      const hostClean = m.hostClean;
+      const hostNorm = m.hostNorm;
+      const hostCompact = m.hostCompact;
+      const hostWords = m.hostWords;
+      const aliases = m.aliasSearch;
 
       let score = -1;
       if (nameNorm === qNorm || nameCompact === qCompact) {
@@ -1136,18 +1286,26 @@
       } else if (nameNorm.startsWith(qNorm) || (qCompact.length >= 2 && nameCompact.startsWith(qCompact))) {
         score = 860 - Math.min(80, nameNorm.length);
       } else {
-        const wordIdx = nameWords.findIndex((w) => w.startsWith(qNorm) || (qCompact.length >= 2 && w.startsWith(qCompact)));
+        let wordIdx = -1;
+        for (let w = 0; w < nameWords.length; w++) {
+          if (nameWords[w].startsWith(qNorm) || (qCompact.length >= 2 && nameWords[w].startsWith(qCompact))) {
+            wordIdx = w;
+            break;
+          }
+        }
         if (wordIdx >= 0) {
           score = 740 - wordIdx * 18 - Math.min(50, nameNorm.length);
-        } else if (qTokens.length > 1 && qTokens.every((t) => nameNorm.includes(t) || hostNorm.includes(t))) {
+        } else if (qTokens.length > 1 && qTokens.every((t) => nameNorm.includes(t) || hostNorm.includes(t) || aliases.some((a) => a.norm.includes(t)))) {
           score = 680 - Math.min(60, nameNorm.length);
-        } else if (hostCompact.startsWith(qCompact) || hostNorm.split(' ').some((w) => w.startsWith(qCompact))) {
+        } else if (hostCompact.startsWith(qCompact) || hostWords.some((w) => w.startsWith(qCompact))) {
           score = 600 - Math.min(60, hostClean.length);
+        } else if (aliases.some((a) => a.compact.startsWith(qCompact) || a.words.some((w) => w.startsWith(qCompact)))) {
+          score = 590 - Math.min(60, hostClean.length);
         } else {
           const subIdx = nameCompact.indexOf(qCompact);
           if (qCompact.length >= 2 && subIdx >= 0) {
             score = 500 - subIdx * 8 - Math.min(50, nameCompact.length);
-          } else if (qCompact.length >= 3 && hostCompact.includes(qCompact)) {
+          } else if (qCompact.length >= 3 && (hostCompact.includes(qCompact) || aliases.some((a) => a.compact.includes(qCompact)))) {
             score = 410 - Math.min(50, hostCompact.length);
           } else if (qCompact.length >= 4) {
             const maxDist = qCompact.length >= 6 ? 2 : 1;
@@ -1170,12 +1328,12 @@
       if (score >= 0) {
         // Curated popular games earlier in CATALOG win ties slightly.
         if (idx < 70) score += 6;
-        scored.push({ entry, score, idx });
+        scored.push({ entry, playUrl: entry.url || m.playUrl, score, idx });
       }
     }
 
     scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
-    return scored.slice(0, max).map((s) => Object.assign({ playUrl: entryUrl(s.entry) }, s.entry));
+    return scored.slice(0, max).map((s) => Object.assign({ playUrl: s.playUrl }, s.entry));
   }
 
   /** Stable identifier (`<host><path>`) matching CatalogLinkChecker.kt. */
@@ -1240,8 +1398,14 @@
         count += 1;
       }
     });
+    invalidateIndex();
     return count;
   }
 
-  return { CATALOG, entryUrl, entryHost, find, sameGame, search, entryKey, applyLinkUpdates };
+  function resetLinkUpdates() {
+    applyLinkUpdates({ updates: {} });
+    invalidateIndex();
+  }
+
+  return { CATALOG, entryUrl, entryHost, find, canonicalEntry, sameGame, search, entryKey, applyLinkUpdates, resetLinkUpdates };
 });

@@ -47,6 +47,8 @@ object NytGamesSync {
     private val importInFlight = AtomicBoolean(false)
     private val cancelImportFlag = AtomicBoolean(false)
     private val pendingLock = Any()
+    private const val NYT_APP_CACHE_MS = 30_000L
+    @Volatile private var cachedNytAppInstalled: Pair<Long, Boolean>? = null
 
     const val DAILIES_FONT_PATH_PREFIX = "/__dailies_assets/fonts/"
     private val SAFE_CSS_TOKEN_RE = Regex("^[#a-zA-Z0-9(),.%\\s/_+-]{1,120}$")
@@ -1490,13 +1492,16 @@ if(!window.__dailiesNytThemeObs){
         val signedIn: Boolean = true,
         val records: List<SyncedRecord> = emptyList(),
         val message: String = "",
-        val cancelled: Boolean = false
+        val cancelled: Boolean = false,
+        val authenticatedOk: Boolean = false,
+        val alreadyRunning: Boolean = false
     ) {
         fun toJson(extra: (JSONObject.() -> Unit)? = null): String = JSONObject().apply {
             put("ok", ok)
             put("authExpired", authExpired)
             put("signedIn", signedIn)
             put("cancelled", cancelled)
+            if (alreadyRunning) put("alreadyRunning", true)
             put("message", message)
             val arr = JSONArray()
             records.forEach { arr.put(it.toJson()) }
@@ -1648,18 +1653,23 @@ if(!window.__dailiesNytThemeObs){
 
     /** True when the official NYT Games Android app (`com.nytimes.crossword`) is installed on this device. */
     fun isNytAppInstalled(ctx: Context): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        cachedNytAppInstalled?.let { (at, installed) ->
+            if (now - at in 0 until NYT_APP_CACHE_MS) return installed
+        }
         val pm = ctx.packageManager ?: return false
-        val hasLaunch = runCatching { pm.getLaunchIntentForPackage(NYT_APP_PACKAGE) != null }.getOrDefault(false)
-        if (hasLaunch) return true
-        return runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(NYT_APP_PACKAGE, android.content.pm.PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(NYT_APP_PACKAGE, 0)
-            }
-            true
-        }.getOrDefault(false)
+        val installed = runCatching { pm.getLaunchIntentForPackage(NYT_APP_PACKAGE) != null }.getOrDefault(false) ||
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(NYT_APP_PACKAGE, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(NYT_APP_PACKAGE, 0)
+                }
+                true
+            }.getOrDefault(false)
+        cachedNytAppInstalled = now to installed
+        return installed
     }
 
     fun muteAlertsWithNytApp(ctx: Context): Boolean =
@@ -1725,6 +1735,48 @@ if(!window.__dailiesNytThemeObs){
         synchronized(pendingLock) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
                 remove(KEY_PENDING_RESULTS)
+            }
+        }
+    }
+
+    internal fun filterOutConsumedPending(existing: JSONArray, keysJson: String): JSONArray {
+        val consumedArr = runCatching { JSONArray(keysJson) }.getOrNull() ?: return existing
+        val consumed = HashSet<String>(consumedArr.length())
+        for (i in 0 until consumedArr.length()) {
+            val obj = consumedArr.optJSONObject(i)
+            if (obj != null) {
+                val k = obj.optString("nytKey").trim()
+                val d = obj.optString("printDate").trim()
+                if (k.isNotEmpty() && d.isNotEmpty()) consumed += "$k|$d"
+            } else {
+                val s = consumedArr.optString(i).trim()
+                if (s.contains('|')) consumed += s
+            }
+        }
+        if (consumed.isEmpty()) return existing
+        val remaining = JSONArray()
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            val r = SyncedRecord.fromJson(item) ?: continue
+            if ("${r.nytKey}|${r.printDate}" !in consumed) {
+                remaining.put(item)
+            }
+        }
+        return remaining
+    }
+
+    /** Removes only the specified `nytKey|printDate` pairs so records enqueued concurrently are preserved. */
+    fun consumePendingResults(ctx: Context, keysJson: String) {
+        if (keysJson.isBlank()) return
+        synchronized(pendingLock) {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_PENDING_RESULTS, null)
+            if (raw.isNullOrBlank()) return
+            val existing = runCatching { JSONArray(raw) }.getOrNull() ?: return
+            val remaining = filterOutConsumedPending(existing, keysJson)
+            prefs.edit(commit = true) {
+                if (remaining.length() == 0) remove(KEY_PENDING_RESULTS)
+                else putString(KEY_PENDING_RESULTS, remaining.toString())
             }
         }
     }
@@ -1848,9 +1900,12 @@ if(!window.__dailiesNytThemeObs){
                 val resetTime = g.optString("resetTime", "00:00")
                 val resetZone = g.optString("resetZone", "local")
                 val currentCycle = GameStore.cycleKey(resetTime, resetZone, nowMs)
+                val nextCycle = addDaysIso(currentCycle, 1)
+                val isEarlyCrossword = nyt == NytGame.CROSSWORD || nyt == NytGame.MINI || nyt == NytGame.MIDI
                 val hit = outcome.records.firstOrNull { r ->
-                    r.nytKey == nyt.key &&
-                        cycleKeyForPrintDate(nyt, r.printDate, resetTime, resetZone) == currentCycle
+                    if (r.nytKey != nyt.key) return@firstOrNull false
+                    val mapped = cycleKeyForPrintDate(nyt, r.printDate, resetTime, resetZone)
+                    mapped == currentCycle || (isEarlyCrossword && mapped == nextCycle)
                 } ?: continue
                 if (g.optString("loggedCycle") != currentCycle) {
                     g.put("loggedCycle", currentCycle)
@@ -1900,7 +1955,12 @@ if(!window.__dailiesNytThemeObs){
             return SyncOutcome(ok = true, signedIn = true, message = "No NYT games selected to sync.")
         }
         if (!syncInFlight.compareAndSet(false, true)) {
-            return SyncOutcome(ok = true, signedIn = true, message = "Sync already running.")
+            return SyncOutcome(
+                ok = true,
+                signedIn = true,
+                alreadyRunning = true,
+                message = "Sync already running."
+            )
         }
         try {
             val outcome = fetchRecentRecords(
@@ -1981,6 +2041,7 @@ if(!window.__dailiesNytThemeObs){
     ): SyncOutcome {
         val deadline = System.currentTimeMillis() + totalDeadlineMs
         val etToday = formatDateInZone(nowMs, TimeZone.getTimeZone("America/New_York"))
+        val sbToday = spellingBeeActivePrintDate(nowMs)
         val startDate = addDaysIso(etToday, -2)
         val endDate = addDaysIso(etToday, 1)
 
@@ -1990,6 +2051,7 @@ if(!window.__dailiesNytThemeObs){
 
         val allRecords = ArrayList<SyncedRecord>()
         var anySuccess = false
+        var anyAuthSuccess = false
         var authExpired = false
 
         if (games.size == 1) {
@@ -1999,7 +2061,7 @@ if(!window.__dailiesNytThemeObs){
                 game = game,
                 startDate = maxOf(startDate, game.launchDate),
                 endDate = endDate,
-                todayEt = etToday,
+                todayEt = sbToday,
                 isRecentWindow = true,
                 perCallDeadlineMs = perCallDeadlineMs,
                 fetcher = fetcher
@@ -2008,6 +2070,7 @@ if(!window.__dailiesNytThemeObs){
                 return SyncOutcome(ok = false, authExpired = true, signedIn = true, message = "NYT session expired — please sign in again.")
             }
             anySuccess = res.ok
+            anyAuthSuccess = res.authenticatedOk
             allRecords += res.records
         } else {
             val poolSize = minOf(games.size, 6)
@@ -2023,7 +2086,7 @@ if(!window.__dailiesNytThemeObs){
                                 game = game,
                                 startDate = maxOf(startDate, game.launchDate),
                                 endDate = endDate,
-                                todayEt = etToday,
+                                todayEt = sbToday,
                                 isRecentWindow = true,
                                 perCallDeadlineMs = perCallDeadlineMs,
                                 fetcher = fetcher
@@ -2039,13 +2102,14 @@ if(!window.__dailiesNytThemeObs){
                         authExpired = true
                     } else {
                         if (res.ok) anySuccess = true
+                        if (res.authenticatedOk) anyAuthSuccess = true
                         allRecords += res.records
                     }
                 }
             } finally {
                 pool.shutdownNow()
             }
-            if (authExpired && !anySuccess) {
+            if (authExpired && !anyAuthSuccess) {
                 return SyncOutcome(
                     ok = false,
                     authExpired = true,
@@ -2061,6 +2125,7 @@ if(!window.__dailiesNytThemeObs){
             SyncOutcome(
                 ok = true,
                 signedIn = true,
+                authenticatedOk = anyAuthSuccess,
                 records = allRecords,
                 message = "Checked ${games.size} NYT ${if (games.size == 1) "game" else "games"}."
             )
@@ -2077,6 +2142,7 @@ if(!window.__dailiesNytThemeObs){
         onProgress: ((pct: Int, found: Int, gameTitle: String) -> Unit)? = null
     ): SyncOutcome {
         val etToday = formatDateInZone(nowMs, TimeZone.getTimeZone("America/New_York"))
+        val sbToday = spellingBeeActivePrintDate(nowMs)
         val endDate = addDaysIso(etToday, 1)
         val requestedDays = when (rangeKey.trim().lowercase(Locale.US)) {
             "30" -> 30
@@ -2090,6 +2156,8 @@ if(!window.__dailiesNytThemeObs){
 
         val tasks = ArrayList<ChunkTask>()
         val sbMetaById = HashMap<Int, JSONObject>()
+        val sudokuDiffById = HashMap<Int, String>()
+        var sudokuIdOrder: List<String> = emptyList()
         var sbTodayId = 0
         var sudokuTodayMaxId = 0
 
@@ -2141,10 +2209,20 @@ if(!window.__dailiesNytThemeObs){
             } else if (game == NytGame.SUDOKU) {
                 val gd = fetchWindowGameData("https://www.nytimes.com/puzzles/sudoku/easy", 8_000L, fetcher)
                 if (gd != null) {
-                    val ids = listOf("easy", "medium", "hard").mapNotNull { d ->
-                        gd.optJSONObject(d)?.optInt("puzzle_id", 0)?.takeIf { it > 0 }
+                    val todayTriples = ArrayList<Triple<Int, String, String>>()
+                    for ((key, label) in listOf("easy" to "Easy", "medium" to "Medium", "hard" to "Hard")) {
+                        val obj = gd.optJSONObject(key) ?: continue
+                        val pid = obj.optInt("puzzle_id", 0)
+                        val pd = obj.optString("print_date")
+                        if (pid > 0) {
+                            sudokuDiffById[pid] = label
+                            todayTriples += Triple(pid, label, pd)
+                        }
                     }
-                    sudokuTodayMaxId = ids.maxOrNull() ?: 0
+                    sudokuTodayMaxId = todayTriples.maxOfOrNull { it.first } ?: 0
+                    if (todayTriples.size == 3 && todayTriples.map { it.third }.toSet().size == 1) {
+                        sudokuIdOrder = todayTriples.sortedBy { it.first }.map { it.second }
+                    }
                 }
                 if (sudokuTodayMaxId > 0) {
                     val daysToScan = if (requestedDays > 0) requestedDays + 2 else 1_500
@@ -2183,7 +2261,7 @@ if(!window.__dailiesNytThemeObs){
                         game = task.game,
                         startDate = task.startDate,
                         endDate = task.endDate,
-                        todayEt = etToday,
+                        todayEt = sbToday,
                         isRecentWindow = false,
                         perCallDeadlineMs = 9_000L,
                         fetcher = fetcher,
@@ -2228,7 +2306,7 @@ if(!window.__dailiesNytThemeObs){
                             printDate = printDate,
                             stateObj = st,
                             maxPoints = maxPts,
-                            isToday = printDate >= etToday
+                            isToday = printDate >= sbToday
                         )
                         if (rec != null) collected["${rec.nytKey}|${rec.printDate}"] = rec
                     }
@@ -2254,7 +2332,9 @@ if(!window.__dailiesNytThemeObs){
                         val st = states.optJSONObject(i) ?: continue
                         val printDate = st.optString("print_date")
                         if (!DATE_RE.matches(printDate) || printDate < task.startDate) continue
-                        sudokuBuckets.getOrPut(printDate) { ArrayList() }.add("" to st)
+                        val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                        val knownDiff = sudokuDiffById[pid].orEmpty().ifEmpty { inferSudokuDifficulty(st) }
+                        sudokuBuckets.getOrPut(printDate) { ArrayList() }.add(knownDiff to st)
                     }
                 }
             }
@@ -2264,7 +2344,8 @@ if(!window.__dailiesNytThemeObs){
         }
 
         for ((printDate, entries) in sudokuBuckets) {
-            parseSudokuStates(printDate, entries)?.let { rec ->
+            val resolvedEntries = resolveHistoricalSudokuDifficulties(entries, sudokuIdOrder)
+            parseSudokuStates(printDate, resolvedEntries)?.let { rec ->
                 collected["${rec.nytKey}|${rec.printDate}"] = rec
             }
         }
@@ -2297,7 +2378,7 @@ if(!window.__dailiesNytThemeObs){
                 val pd = it.optString("printDate")
                 DATE_RE.matches(pd) && pd in startDate..endDate
             }
-            if (wanted.isEmpty()) return SyncOutcome(ok = true)
+            if (wanted.isEmpty()) return SyncOutcome(ok = true, authenticatedOk = false)
             val stateRes = fetchMoogleStatesWithRetry(
                 token, game.moogleGame, wanted.keys.toList(), perCallDeadlineMs, fetcher, onRateLimited
             )
@@ -2313,7 +2394,7 @@ if(!window.__dailiesNytThemeObs){
                 val maxPts = meta?.let { computeSpellingBeeMaxPoints(it) }
                 parseSpellingBeeState(pd, st, maxPts, isToday = pd >= todayEt)?.let { out += it }
             }
-            return SyncOutcome(ok = true, records = out)
+            return SyncOutcome(ok = true, authenticatedOk = true, records = out)
         }
 
         if (game == NytGame.SUDOKU) {
@@ -2326,7 +2407,7 @@ if(!window.__dailiesNytThemeObs){
                 val pd = obj.optString("print_date")
                 if (pid > 0 && DATE_RE.matches(pd)) idToDiff[pid] = label to pd
             }
-            if (idToDiff.isEmpty()) return SyncOutcome(ok = true)
+            if (idToDiff.isEmpty()) return SyncOutcome(ok = true, authenticatedOk = false)
             val stateRes = fetchMoogleStatesWithRetry(
                 token, game.moogleGame, idToDiff.keys.toList(), perCallDeadlineMs, fetcher, onRateLimited
             )
@@ -2339,18 +2420,19 @@ if(!window.__dailiesNytThemeObs){
                 val info = idToDiff[pid]
                 val pd = st.optString("print_date").ifEmpty { info?.second.orEmpty() }
                 if (!DATE_RE.matches(pd)) continue
-                byDate.getOrPut(pd) { ArrayList() }.add((info?.first.orEmpty()) to st)
+                val diff = info?.first.orEmpty().ifEmpty { inferSudokuDifficulty(st) }
+                byDate.getOrPut(pd) { ArrayList() }.add(diff to st)
             }
             val out = byDate.mapNotNull { (pd, list) -> parseSudokuStates(pd, list) }
-            return SyncOutcome(ok = true, records = out)
+            return SyncOutcome(ok = true, authenticatedOk = true, records = out)
         }
 
         // Archive-backed games: Wordle, Connections, Strands, Mini Crossword, The Crossword.
         val archiveSlug = game.archiveSlug ?: return SyncOutcome(ok = false)
         val metaById = LinkedHashMap<Int, JSONObject>()
 
-        // For live Mini / Daily Crossword, also check /svc/crosswords/v6/puzzle/{mini|daily}.json so an
-        // evening puzzle published at 6 PM / 10 PM ET is always included immediately.
+        // For live Mini / Midi / Daily Crossword, also check /svc/crosswords/v6/puzzle/{mini|midi|daily}.json so an
+        // evening or weekend puzzle published at 6 PM / 10 PM ET (+1 day publicationDate) is always included immediately.
         if (isRecentWindow && game.liveCrosswordV6Slug != null) {
             val v6Reply = fetcher.get(
                 url = "$NYT_ORIGIN/svc/crosswords/v6/puzzle/${game.liveCrosswordV6Slug}.json",
@@ -2365,6 +2447,8 @@ if(!window.__dailiesNytThemeObs){
                 val v6 = runCatching { JSONObject(v6Reply.body) }.getOrNull()
                 val id = v6?.optInt("id", 0) ?: 0
                 val pd = v6?.optString("publicationDate").orEmpty()
+                    .ifEmpty { v6?.optString("print_date").orEmpty() }
+                    .ifEmpty { v6?.optString("printDate").orEmpty() }
                 if (id > 0 && DATE_RE.matches(pd)) {
                     metaById[id] = JSONObject().put("id", id).put("print_date", pd)
                 }
@@ -2393,15 +2477,17 @@ if(!window.__dailiesNytThemeObs){
             }
         }
 
-        if (metaById.isEmpty()) return SyncOutcome(ok = true)
+        if (metaById.isEmpty()) return SyncOutcome(ok = true, authenticatedOk = false)
 
         val out = ArrayList<SyncedRecord>()
+        var anyBatchOk = false
         for (batch in metaById.keys.chunked(STATE_BATCH_IDS)) {
             val stateRes = fetchMoogleStatesWithRetry(
                 token, game.moogleGame, batch, perCallDeadlineMs, fetcher, onRateLimited
             )
             if (stateRes.authExpired) return SyncOutcome(ok = false, authExpired = true)
             if (!stateRes.ok) continue
+            anyBatchOk = true
             for (i in 0 until stateRes.states.length()) {
                 val st = stateRes.states.optJSONObject(i) ?: continue
                 val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
@@ -2431,7 +2517,7 @@ if(!window.__dailiesNytThemeObs){
                 if (rec != null) out += rec
             }
         }
-        return SyncOutcome(ok = true, records = out)
+        return if (anyBatchOk) SyncOutcome(ok = true, authenticatedOk = true, records = out) else SyncOutcome(ok = false)
     }
 
     private class MoogleFetchResult(val ok: Boolean, val authExpired: Boolean = false, val states: JSONArray = JSONArray())
@@ -2818,19 +2904,63 @@ if(!window.__dailiesNytThemeObs){
         )
     }
 
+    internal fun normalizeSudokuDifficultyLabel(raw: String?): String {
+        return when (raw?.trim()?.lowercase(Locale.US)) {
+            "hard", "3" -> "Hard"
+            "medium", "2" -> "Medium"
+            "easy", "1" -> "Easy"
+            else -> ""
+        }
+    }
+
+    internal fun inferSudokuDifficulty(stateObj: JSONObject): String {
+        normalizeSudokuDifficultyLabel(stateObj.optString("difficulty")).takeIf { it.isNotEmpty() }?.let { return it }
+        normalizeSudokuDifficultyLabel(stateObj.optString("level")).takeIf { it.isNotEmpty() }?.let { return it }
+        val gd = stateObj.optJSONObject("game_data") ?: return ""
+        normalizeSudokuDifficultyLabel(gd.optString("difficulty")).takeIf { it.isNotEmpty() }?.let { return it }
+        normalizeSudokuDifficultyLabel(gd.optString("level")).takeIf { it.isNotEmpty() }?.let { return it }
+        normalizeSudokuDifficultyLabel(gd.optString("tier")).takeIf { it.isNotEmpty() }?.let { return it }
+        return ""
+    }
+
+    internal fun resolveHistoricalSudokuDifficulties(
+        entries: List<Pair<String, JSONObject>>,
+        idOrder: List<String>
+    ): List<Pair<String, JSONObject>> {
+        val withMeta = entries.map { (diff, st) ->
+            val resolved = normalizeSudokuDifficultyLabel(diff).ifEmpty { inferSudokuDifficulty(st) }
+            resolved to st
+        }
+        if (withMeta.all { it.first.isNotEmpty() } || idOrder.size != 3) return withMeta
+        // When all 3 daily puzzles were returned for the same print_date, map their sorted puzzle_ids onto today's observed ID ordering.
+        val distinctIds = withMeta.mapNotNull { (_, st) ->
+            (st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)).takeIf { it > 0 }
+        }.distinct().sorted()
+        if (distinctIds.size != 3) return withMeta
+        val byId = distinctIds.zip(idOrder).toMap()
+        return withMeta.map { (diff, st) ->
+            if (diff.isNotEmpty()) diff to st
+            else {
+                val pid = st.optString("puzzle_id").toIntOrNull() ?: st.optInt("puzzle_id", 0)
+                (byId[pid].orEmpty()) to st
+            }
+        }
+    }
+
     internal fun parseSudokuStates(
         printDate: String,
         statesWithDiff: List<Pair<String, JSONObject>>
     ): SyncedRecord? {
         data class SolvedDiff(val diff: String, val secs: Int, val ts: Long)
         val solved = ArrayList<SolvedDiff>()
-        for ((diff, st) in statesWithDiff) {
+        for ((rawDiff, st) in statesWithDiff) {
             val gd = st.optJSONObject("game_data") ?: continue
             val firstSolve = gd.optInt("firstSolveTime", 0)
             val playTime = gd.optInt("playTimeSeconds", 0)
             val completion = gd.optDouble("completionFraction", 0.0)
             if (firstSolve > 0 || completion >= 1.0) {
                 val secs = (if (firstSolve > 0) firstSolve else playTime).coerceAtLeast(0)
+                val diff = normalizeSudokuDifficultyLabel(rawDiff).ifEmpty { inferSudokuDifficulty(st) }
                 solved += SolvedDiff(diff, secs, st.optLong("timestamp", 0L))
             }
         }
@@ -2862,6 +2992,27 @@ if(!window.__dailiesNytThemeObs){
         } else {
             String.format(Locale.US, "%d:%02d", m, sec)
         }
+    }
+
+    /**
+     * Spelling Bee resets at 03:00 America/New_York, so between 00:00 and 02:59 ET (9 PM–Midnight PT)
+     * the still-active puzzle carries the previous ET calendar date as its `print_date`.
+     */
+    internal fun spellingBeeActivePrintDate(nowMs: Long): String {
+        val nyTz = TimeZone.getTimeZone("America/New_York")
+        val cal = Calendar.getInstance(nyTz).apply {
+            timeInMillis = nowMs
+            if (get(Calendar.HOUR_OF_DAY) < 3) {
+                add(Calendar.DAY_OF_MONTH, -1)
+            }
+        }
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
     }
 
     internal fun formatDateInZone(ms: Long, tz: TimeZone): String {

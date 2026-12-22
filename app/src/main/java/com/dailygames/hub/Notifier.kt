@@ -28,6 +28,8 @@ object Notifier {
     const val LEGACY_CHANNEL_ID = "daily_game_refresh"
     /** Since 1.1.0: same alerts, created with the phone's default notification sound. */
     const val SOUND_CHANNEL_ID = "reset_alerts"
+    /** Dedicated channel for GitHub app update alerts so muting daily reset alerts doesn't hide app updates (or vice versa). */
+    const val UPDATE_CHANNEL_ID = "app_updates"
     private const val KEY_CHANNEL = "channel_id"
     const val EXTRA_GAME_ID = "open_game_id"
     const val DEFAULT_REFRESH_BODY = "A new daily puzzle is ready. Tap to play and keep your streak going."
@@ -151,6 +153,13 @@ object Notifier {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CHANNEL, null) ?: SOUND_CHANNEL_ID
     }
 
+    /** Dedicated channel for app update notifications so muting reset alerts does not hide updates. */
+    fun updateChannelId(ctx: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return UPDATE_CHANNEL_ID
+        ensureChannel(ctx)
+        return UPDATE_CHANNEL_ID
+    }
+
     @Synchronized
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -173,7 +182,58 @@ object Notifier {
             description = "Notifies you when a daily game you track resets and a new puzzle is out."
         }
         nm.createNotificationChannel(channel)
+        val updateChannel = NotificationChannel(UPDATE_CHANNEL_ID, "App Updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Notifies you when a new version of Dailies is available on GitHub."
+        }
+        nm.createNotificationChannel(updateChannel)
         ReminderChannel.ensure(ctx, nm)
+    }
+
+    /**
+     * Returns `(readyIds, readyNames)` for active daily games in [games] that haven't been logged yet
+     * in their current cycle, used to prune stale shade items before merging or reconciling.
+     */
+    internal fun activeReadySets(
+        games: org.json.JSONArray,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<Set<String>, Set<String>> {
+        val ids = HashSet<String>()
+        val names = HashSet<String>()
+        for (i in 0 until games.length()) {
+            val g = games.optJSONObject(i) ?: continue
+            val id = g.optString("id").trim()
+            if (id.isEmpty() || g.optBoolean("archived", false) || g.optBoolean("nonDaily", false)) continue
+            val cycle = GameStore.cycleKey(
+                g.optString("resetTime", "00:00"),
+                g.optString("resetZone", "local"),
+                nowMs
+            )
+            val status = g.optString("status")
+            val done = g.optString("loggedCycle") == cycle ||
+                ((status == "completed" || status == "failed" || status == "missed") && g.optString("lastCycleKey") == cycle)
+            if (done) continue
+            ids += id
+            g.optString("name").trim().takeIf { it.isNotEmpty() }?.let { names += it }
+        }
+        return ids to names
+    }
+
+    private fun filterStillReadyShade(
+        inShade: List<Pair<String, String>>,
+        games: org.json.JSONArray,
+        excludeId: String? = null
+    ): List<Pair<String, String>> {
+        if (inShade.isEmpty()) return emptyList()
+        if (games.length() == 0) {
+            return if (excludeId.isNullOrEmpty()) emptyList() else inShade.filter { it.first != excludeId }
+        }
+        val (readyIds, readyNames) = activeReadySets(games)
+        return inShade.filter { (rawId, rawName) ->
+            val id = rawId.trim()
+            val name = rawName.trim()
+            if (!excludeId.isNullOrEmpty() && id == excludeId) return@filter false
+            if (id.isNotEmpty()) id in readyIds else name in readyNames
+        }
     }
 
     /**
@@ -305,7 +365,7 @@ object Notifier {
         val systemNm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val active = runCatching { systemNm?.activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
         // Alerts still in the shade: an earlier combined one, single-game ones, and 1.4.0's grouped ones.
-        val inShade = ArrayList<Pair<String, String>>()
+        val rawInShade = ArrayList<Pair<String, String>>()
         val toCancel = ArrayList<Int>()
         active.forEach { sbn ->
             val extras = sbn.notification.extras
@@ -316,23 +376,25 @@ object Notifier {
                     if (readyNames != null) {
                         for (i in readyNames.indices) {
                             val id = readyIds?.getOrNull(i).orEmpty()
-                            inShade += id to readyNames[i]
+                            rawInShade += id to readyNames[i]
                         }
                     }
                     toCancel += sbn.id
                 }
                 sbn.id == SUMMARY_ID -> toCancel += sbn.id
                 extras?.getString(EXTRA_READY_NAME) != null -> {
-                    inShade += extras.getString(EXTRA_READY_ID).orEmpty() to extras.getString(EXTRA_READY_NAME)!!
+                    rawInShade += extras.getString(EXTRA_READY_ID).orEmpty() to extras.getString(EXTRA_READY_NAME)!!
                     toCancel += sbn.id
                 }
                 sbn.notification.group == GROUP_KEY -> {
                     extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()
-                        ?.removeSuffix(" has refreshed")?.let { inShade += "" to it }
+                        ?.removeSuffix(" has refreshed")?.let { rawInShade += "" to it }
                     toCancel += sbn.id
                 }
             }
         }
+        val storedGames = runCatching { GameStore.load(ctx) }.getOrDefault(org.json.JSONArray())
+        val inShade = filterStillReadyShade(rawInShade, storedGames)
         val freshEntries = ready.map { it.id to it.name }
         val entries = mergeReadyEntries(inShade, freshEntries)
         val names = entries.map { it.second }
@@ -343,13 +405,68 @@ object Notifier {
             postGameNotification(ctx, g.id, g.title, g.body, updateSummary = false, readyName = g.name, grouped = false)
             return
         }
+        postCombinedNotification(ctx, nm, entries, toCancel, silent = false)
+    }
+
+    /**
+     * Clears [gameId]'s per-game reset alert and prunes completed/removed games from an active
+     * [COMBINED_ID] notification so the shade never continues listing a puzzle the user just finished.
+     */
+    fun reconcileFinishedGame(ctx: Context, gameId: String) {
+        if (gameId.isBlank()) return
+        val nm = NotificationManagerCompat.from(ctx)
+        runCatching { nm.cancel(notificationIdFor(ctx, gameId)) }
+        val systemNm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val active = runCatching { systemNm.activeNotifications?.toList().orEmpty() }.getOrDefault(emptyList())
+        val groupedRemaining = active.count { it.id != SUMMARY_ID && it.notification.group == GROUP_KEY }
+        if (groupedRemaining == 0 && active.any { it.id == SUMMARY_ID }) {
+            runCatching { nm.cancel(SUMMARY_ID) }
+        }
+        val combinedSbn = active.firstOrNull { it.id == COMBINED_ID } ?: return
+        val extras = combinedSbn.notification.extras
+        val readyNames = extras?.getStringArray(EXTRA_READY_NAMES) ?: return
+        val readyIds = extras.getStringArray(EXTRA_READY_IDS)
+        val current = ArrayList<Pair<String, String>>(readyNames.size)
+        for (i in readyNames.indices) {
+            current += readyIds?.getOrNull(i).orEmpty() to readyNames[i]
+        }
+        val storedGames = runCatching { GameStore.load(ctx) }.getOrDefault(org.json.JSONArray())
+        val remaining = mergeReadyEntries(filterStillReadyShade(current, storedGames, excludeId = gameId), emptyList())
+        if (remaining.size == current.size) return
+        if (remaining.isEmpty()) {
+            runCatching { nm.cancel(COMBINED_ID) }
+            return
+        }
+        if (!nm.areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        postCombinedNotification(ctx, nm, remaining, emptyList(), silent = true)
+    }
+
+    private fun postCombinedNotification(
+        ctx: Context,
+        nm: NotificationManagerCompat,
+        entries: List<Pair<String, String>>,
+        toCancel: List<Int>,
+        silent: Boolean
+    ) {
         val ids = entries.map { it.first }
-        val (title, text) = combinedText(names)
+        val names = entries.map { it.second }
+        val (title, text) = if (names.size == 1) {
+            formatRefreshNotification("", names.first())
+        } else {
+            combinedText(names)
+        }
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
         names.take(6).forEach { style.addLine("$it has refreshed") }
         if (names.size > 6) style.setSummaryText("and ${names.size - 6} more")
         val launch = Intent(ctx, HubActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (ids.size == 1 && ids.first().isNotEmpty()) {
+                putExtra(EXTRA_GAME_ID, ids.first())
+                putExtra(EXTRA_TOKEN, intentToken(ctx))
+            }
         }
         val pending = PendingIntent.getActivity(
             ctx, COMBINED_ID, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -363,6 +480,8 @@ object Notifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(silent)
+            .setSilent(silent)
             .setContentIntent(pending)
             .addExtras(android.os.Bundle().apply {
                 putStringArray(EXTRA_READY_IDS, ids.toTypedArray())

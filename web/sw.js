@@ -7,6 +7,8 @@
 const VERSION = '__VERSION__';
 const CACHE = `dailies-${VERSION}`;
 const FILES = __FILES__;
+const BASE_URL = self.location.href || `${self.location.origin}/`;
+const ALLOWED_URLS = new Set(FILES.map((u) => new URL(u, BASE_URL).href));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -24,7 +26,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
     const cachedShell = () => caches.open(CACHE).then((c) => c.match('./').then((r) => r || c.match('./index.html')));
     event.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
@@ -34,7 +37,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(caches.open(CACHE).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => {
-    if (res.ok) {
+    if (res.ok && (url.searchParams.get('v') === VERSION || ALLOWED_URLS.has(url.href))) {
       const copy = res.clone();
       event.waitUntil(c.put(req, copy));
     }

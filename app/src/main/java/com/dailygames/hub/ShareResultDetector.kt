@@ -29,6 +29,7 @@ object ShareResultDetector {
     // it is rejected unless it carries a puzzle number ("#512"), which help text doesn't.
     private val HELP = Regex("""^can you(?![a-z0-9_])|(?<![a-z0-9_])(?:how to play|you have[ \t\x{00A0}]+[0-9]+|you get[ \t\x{00A0}]+[0-9]+|in[ \t\x{00A0}]+[0-9]+[ \t\x{00A0}]+(?:tries|guesses|attempts|chances)|guess the|find the|each guess|tap to|rules|allowed)(?![a-z0-9_])""")
     private val PUZZLE_NO = Regex("""#[ \x{00A0}]?[0-9]{2}|(?<![a-z0-9_])puzzle[ \t\x{00A0}]+#?[0-9]{1,5}(?![0-9])""")
+    private val PUZZLE_NO_ANY = Regex("""#[ \x{00A0}]?[1-9][0-9]{0,5}(?![0-9])|(?<![a-z0-9_])puzzle[ \t\x{00A0}]+#?[0-9]{1,5}(?![0-9])""")
     // Results scored in other units ("4,250m", "87%", "1,200 xp").
     private val MEASURED = Regex("""(?<![a-z0-9_])[0-9][0-9,.]*[ \t\x{00A0}]*(?:m|meters?|metres?|km|ft|feet|%|xp|pts|points?|depth|sharp)(?![a-z0-9_])""")
     // A rank or outcome phrase instead of a number ("I got to Genius in today's Spelling Bee!", "Rank: Mayor", "spot on", "beat me").
@@ -77,7 +78,7 @@ object ShareResultDetector {
             RANK.containsMatchIn(lower) || (EMOJI.containsMatchIn(t) && puzzleNo)
         if (!scored) return false
         // Named only in passing ("My zip code is 90210, 5 minutes away"): also needs a puzzle number or a "solved".
-        return mention == 2 || puzzleNo || SOLVED.containsMatchIn(lower)
+        return mention == 2 || puzzleNo || PUZZLE_NO_ANY.containsMatchIn(lower) || SOLVED.containsMatchIn(lower)
     }
 
     /** Whether a text names the game at all, or has a puzzle number (for clipboard text found after the fact). */

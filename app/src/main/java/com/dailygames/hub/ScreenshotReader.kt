@@ -20,10 +20,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object ScreenshotReader {
     private const val MAX_DIM = 2048
+    private const val MAX_RAW_DIMENSION = 32_768
 
     const val ERR_UNREADABLE = "unreadable_image"
     const val ERR_MODEL_UNAVAILABLE = "model_unavailable"
     const val ERR_OCR_FAILED = "ocr_failed"
+
+    private val cleanupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "screenshot-ocr-cleanup").apply { isDaemon = true }
+    }
 
     fun read(ctx: Context, uri: Uri, done: (String?) -> Unit) {
         readDetailed(ctx, uri) { text, _ -> done(text) }
@@ -58,8 +63,10 @@ object ScreenshotReader {
                     .addOnFailureListener { e -> finish(null, classifyError(e)) }
                     .addOnCanceledListener { finish(null, ERR_OCR_FAILED) }
                     .addOnCompleteListener {
-                        runCatching { recognizer.close() }
-                        runCatching { if (!bmpRef.isRecycled) bmpRef.recycle() }
+                        cleanupExecutor.execute {
+                            runCatching { recognizer.close() }
+                            runCatching { if (!bmpRef.isRecycled) bmpRef.recycle() }
+                        }
                     }
             } catch (e: Throwable) {
                 runCatching { if (bitmap != null && !bitmap.isRecycled) bitmap.recycle() }
@@ -70,23 +77,21 @@ object ScreenshotReader {
 
     private fun decodeSampledAndOriented(ctx: Context, uri: Uri): Pair<Bitmap?, Int> {
         val cr = ctx.contentResolver
-        val maxBytes = 32 * 1024 * 1024
-        val bytes = cr.openInputStream(uri)?.use { stream ->
-            val buf = ByteArray(8192)
-            val out = java.io.ByteArrayOutputStream()
-            while (true) {
-                val n = stream.read(buf)
-                if (n <= 0) break
-                if (out.size() + n > maxBytes) return null to 0
-                out.write(buf, 0, n)
-            }
-            out.toByteArray()
-        } ?: return null to 0
-        if (bytes.isEmpty()) return null to 0
-
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null to 0
+        val probed = runCatching {
+            cr.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+                true
+            } ?: false
+        }.getOrDefault(false)
+        if (!probed ||
+            bounds.outWidth <= 0 ||
+            bounds.outHeight <= 0 ||
+            bounds.outWidth > MAX_RAW_DIMENSION ||
+            bounds.outHeight > MAX_RAW_DIMENSION
+        ) {
+            return null to 0
+        }
 
         var inSampleSize = 1
         val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
@@ -95,7 +100,7 @@ object ScreenshotReader {
         }
 
         val rotationDegrees = runCatching {
-            java.io.ByteArrayInputStream(bytes).use { stream ->
+            cr.openInputStream(uri)?.use { stream ->
                 val exif = ExifInterface(stream)
                 when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
                     ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> 90
@@ -103,14 +108,18 @@ object ScreenshotReader {
                     ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> 270
                     else -> 0
                 }
-            }
+            } ?: 0
         }.getOrDefault(0)
 
         val decodeOpts = BitmapFactory.Options().apply {
             this.inSampleSize = inSampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        val bitmap = runCatching {
+            cr.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        }.getOrNull()
         return bitmap to rotationDegrees
     }
 

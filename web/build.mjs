@@ -65,14 +65,27 @@ for (const name of ['app.css', 'hub-core.js', 'hub-ui-helpers.js', 'known-games.
   html = html.replace(new RegExp(`(src|href)="${name.replaceAll('.', '\\.')}"`, 'g'), `$1="${v(name)}"`);
   if (html === before) throw new Error(`index.html: no reference to ${name}`);
 }
+html = html.replace(
+  /(<link\b[^>]*?\bhref=["'])(?:\.\/)?(fonts\/[^"'?#]+\.woff2)(["'])/gi,
+  (_, pre, p, post) => `${pre}${v(p)}${post}`
+);
 if (/<title>[^<]*<\/title>/.test(html) === false) throw new Error('index.html: no <title>');
 writeFileSync(join(out, 'index.html'), html);
 
-// The URLs the page really requests: versioned where index.html links them, plain where app.css
-// (fonts) or the manifest (icons) does.
+let appCss = readFileSync(join(out, 'app.css'), 'utf8');
+appCss = appCss.replace(
+  /url\(\s*(['"]?)(?:\.\/)?(fonts\/[^'")\s?#]+\.woff2)\1\s*\)/g,
+  (_, q, p) => `url(${q}${v(p)}${q})`
+);
+writeFileSync(join(out, 'app.css'), appCss);
+
+// The URLs the page really requests: versioned where index.html or app.css links them, plain only for
+// unversioned manifest icons (icon-512.png, maskable-512.png) not already in versioned.
+const fontFiles = copies.map(([, to]) => to).filter((to) => to.startsWith('fonts/') && to.endsWith('.woff2'));
 const versioned = ['app.css', 'hub-core.js', 'hub-ui-helpers.js', 'known-games.js', 'web.js', 'web.css', 'manifest.webmanifest',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-180.png'];
-const plain = copies.map(([, to]) => to).filter((to) => (to.startsWith('fonts/') && to.endsWith('.woff2')) || to.startsWith('icons/'));
+  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-180.png', ...fontFiles];
+const versionedSet = new Set(versioned);
+const plain = copies.map(([, to]) => to).filter((to) => to.startsWith('icons/') && !versionedSet.has(to));
 const files = ['./', 'index.html', ...versioned.map(v), ...plain];
 const sw = swSrc
   .replace('__VERSION__', version)

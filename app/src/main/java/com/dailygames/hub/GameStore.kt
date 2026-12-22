@@ -13,6 +13,12 @@ import java.util.TimeZone
  */
 object ScheduleLock
 
+/** Batch editor for atomic multi-key mutations on [GameStorage]. */
+interface GameStorageEditor {
+    fun putString(key: String, value: String)
+    fun remove(key: String)
+}
+
 /** Abstraction over key-value persistence for constructor-injected testing. */
 interface GameStorage {
     fun getString(key: String): String?
@@ -20,6 +26,16 @@ interface GameStorage {
     fun contains(key: String): Boolean
     fun remove(key: String)
     fun keys(): Set<String>
+
+    /** Applies multiple puts/removes atomically in a single transaction when supported. */
+    fun edit(block: GameStorageEditor.() -> Unit) {
+        val delegate = this
+        val editor = object : GameStorageEditor {
+            override fun putString(key: String, value: String) = delegate.putString(key, value)
+            override fun remove(key: String) = delegate.remove(key)
+        }
+        editor.block()
+    }
 }
 
 /** Android SharedPreferences implementation of [GameStorage]. */
@@ -39,6 +55,28 @@ class SharedPrefsGameStorage(context: Context) : GameStorage {
     }
 
     override fun keys(): Set<String> = prefs.all.keys.toSet()
+
+    override fun edit(block: GameStorageEditor.() -> Unit) {
+        val puts = LinkedHashMap<String, String>()
+        val removes = LinkedHashSet<String>()
+        val batchEditor = object : GameStorageEditor {
+            override fun putString(key: String, value: String) {
+                removes.remove(key)
+                puts[key] = value
+            }
+
+            override fun remove(key: String) {
+                puts.remove(key)
+                removes.add(key)
+            }
+        }
+        batchEditor.block()
+        if (puts.isEmpty() && removes.isEmpty()) return
+        prefs.edit(commit = true) {
+            removes.forEach { remove(it) }
+            puts.forEach { (k, v) -> putString(k, v) }
+        }
+    }
 }
 
 /** Pure in-memory implementation of [GameStorage] for unit testing and preview states. */
@@ -103,9 +141,13 @@ class GameRepository(
             }
         }
 
-        storage.putString(GameStore.KEY_GAMES, games.toString())
+        val existingKeys = storage.keys()
+        val knownAnchors = HashSet(existingKeys)
         val now = clock()
         val currentIds = HashSet<String>()
+        val puts = LinkedHashMap<String, String>()
+        puts[GameStore.KEY_GAMES] = games.toString()
+
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
@@ -120,19 +162,23 @@ class GameRepository(
             // While alerts were off the anchor may not have moved for days; turning them back on must
             // not announce a puzzle that came out before that.
             val alertsReEnabled = previouslyEnabled[id] == false && g.optBoolean("notifyEnabled", true)
+            val anchorKey = GameStore.NOTIFIED_PREFIX + id
 
-            if (!storage.contains(GameStore.NOTIFIED_PREFIX + id) || scheduleChanged || alertsReEnabled) {
-                storage.putString(
-                    GameStore.NOTIFIED_PREFIX + id,
-                    GameStore.cycleKey(resetTime, resetZone, now, localTimeZone)
-                )
+            if (anchorKey !in knownAnchors || scheduleChanged || alertsReEnabled) {
+                puts[anchorKey] = GameStore.cycleKey(resetTime, resetZone, now, localTimeZone)
+                knownAnchors += anchorKey
             }
         }
         // Forget the anchors of removed games, so re-adding one (often under the same id) starts fresh
         // instead of inheriting a stale anchor that would fire a "has refreshed" for an old cycle.
-        storage.keys()
-            .filter { it.startsWith(GameStore.NOTIFIED_PREFIX) && it.removePrefix(GameStore.NOTIFIED_PREFIX) !in currentIds }
-            .forEach { storage.remove(it) }
+        val staleKeys = existingKeys.filter {
+            it.startsWith(GameStore.NOTIFIED_PREFIX) && it.removePrefix(GameStore.NOTIFIED_PREFIX) !in currentIds
+        }
+
+        storage.edit {
+            puts.forEach { (k, v) -> putString(k, v) }
+            staleKeys.forEach { remove(it) }
+        }
     }
 
     /**
@@ -142,6 +188,7 @@ class GameRepository(
      */
     fun reanchorForward(nowMs: Long = clock(), onlyLocalZones: Boolean = false) = synchronized(ScheduleLock) {
         val games = load()
+        val updates = LinkedHashMap<String, String>()
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
             val id = g.optString("id")
@@ -156,7 +203,12 @@ class GameRepository(
             )
             val lastKey = lastNotifiedKey(id)
             if (lastKey == null || !CYCLE_KEY_RE.matches(lastKey) || currentKey > lastKey) {
-                setNotifiedKey(id, currentKey)
+                updates[GameStore.NOTIFIED_PREFIX + id] = currentKey
+            }
+        }
+        if (updates.isNotEmpty()) {
+            storage.edit {
+                updates.forEach { (k, v) -> putString(k, v) }
             }
         }
     }
@@ -213,6 +265,9 @@ object GameStore {
 
     fun repository(ctx: Context): GameRepository =
         GameRepository(SharedPrefsGameStorage(ctx))
+
+    fun hasStoredGames(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(KEY_GAMES)
 
     fun load(ctx: Context): JSONArray = synchronized(ScheduleLock) { repository(ctx).load() }
 
@@ -361,6 +416,35 @@ object GameStore {
         nowMs: Long = System.currentTimeMillis(),
         localTimeZone: TimeZone = TimeZone.getDefault()
     ): Long? = nextScheduleDelayMs(games, includeMutedPreload = false, nowMs = nowMs, localTimeZone = localTimeZone)
+
+    /**
+     * Shortest delay (in ms) until the next reset that will actually post a user-visible notification
+     * (excluding muted games and games suppressed by [isNotificationSuppressed]).
+     */
+    fun nextActiveAlertDelayMs(
+        games: JSONArray,
+        nowMs: Long = System.currentTimeMillis(),
+        localTimeZone: TimeZone = TimeZone.getDefault(),
+        isNotificationSuppressed: (org.json.JSONObject) -> Boolean = { false }
+    ): Long? {
+        var minDelay: Long? = null
+        for (i in 0 until games.length()) {
+            val g = games.optJSONObject(i) ?: continue
+            val id = g.optString("id")
+            if (id.isEmpty() || g.optBoolean("archived", false) || g.optBoolean("nonDaily", false)) continue
+            if (!g.optBoolean("notifyEnabled", true) || isNotificationSuppressed(g)) continue
+            val delay = msUntilNextReset(
+                g.optString("resetTime", "00:00"),
+                g.optString("resetZone", "local"),
+                nowMs,
+                localTimeZone
+            )
+            if (minDelay == null || delay < minDelay) {
+                minDelay = delay
+            }
+        }
+        return minDelay
+    }
 
     /**
      * Shortest delay (in ms) until the next reset across alert-enabled games, plus active preloadable

@@ -105,7 +105,7 @@ class DailyRefreshWorker(
             }
         }
 
-        private fun runRefreshLocked(ctx: Context) {
+        private fun runRefreshLocked(ctx: Context, preloadInitialDelayMs: Long = 0L) {
             // Collected for the whole pass: one game gets its own alert, several share one (1.5.0).
             val names = GameStore.load(ctx).let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.associate { it.optString("id") to it.optString("name") }
@@ -134,8 +134,8 @@ class DailyRefreshWorker(
             try {
                 processor.processRefresh()
                 // New puzzles: fetch their pages' files on Wi-Fi so they open faster.
-                runCatching { PageCache.enqueue(ctx, started) }
-                runCatching { PageCache.ensureReadyGamesCached(ctx) }
+                runCatching { PageCache.enqueue(ctx, started, initialDelayMs = preloadInitialDelayMs) }
+                runCatching { PageCache.ensureReadyGamesCached(ctx, initialDelayMs = preloadInitialDelayMs) }
             } finally {
                 // Always arm the next reset, even if posting this pass's alert failed: otherwise one
                 // error would silence every later alert until the app was opened again.
@@ -150,16 +150,16 @@ class DailyRefreshWorker(
          * zero, just before the alarm) would push the alarm to the following reset and that alert was
          * never posted.
          */
-        fun refreshAndSchedule(ctx: Context) {
+        fun refreshAndSchedule(ctx: Context, preloadInitialDelayMs: Long = 0L) {
             // The hub runs this off the main thread at start-up (1.8.0) and again when it syncs games:
             // one at a time, so a missed reset is never announced twice.
             synchronized(REFRESH_LOCK) {
                 val preloadOn = PageCache.enabled(ctx)
                 if (GameStore.hasUnprocessedReset(ctx, includeMutedPreload = preloadOn)) {
-                    runRefreshLocked(ctx)
+                    runRefreshLocked(ctx, preloadInitialDelayMs = preloadInitialDelayMs)
                 } else {
                     scheduleNextResetLocked(ctx, System.currentTimeMillis())
-                    if (preloadOn) runCatching { PageCache.ensureReadyGamesCached(ctx) }
+                    if (preloadOn) runCatching { PageCache.ensureReadyGamesCached(ctx, initialDelayMs = preloadInitialDelayMs) }
                 }
             }
         }
@@ -188,9 +188,10 @@ class DailyRefreshWorker(
             wm.cancelUniqueWork(LEGACY_PERIODIC_WORK_NAME)
 
             val games = GameStore.load(ctx)
+            val preloadOn = PageCache.enabled(ctx)
             val minDelayMs = GameStore.nextScheduleDelayMs(
                 games,
-                includeMutedPreload = PageCache.enabled(ctx),
+                includeMutedPreload = preloadOn,
                 nowMs = nowMs
             )
             if (minDelayMs == null) {
@@ -199,8 +200,24 @@ class DailyRefreshWorker(
                 return
             }
 
+            val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() &&
+                (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            val muteNyt = NytGamesSync.muteAlertsWithNytApp(ctx) && NytGamesSync.isNytAppInstalled(ctx)
+            val notifyDelayMs = if (notificationsAllowed) {
+                GameStore.nextActiveAlertDelayMs(
+                    games,
+                    nowMs = nowMs,
+                    isNotificationSuppressed = { g -> muteNyt && NytGamesSync.isAnyNytGameUrl(g.optString("url")) }
+                )
+            } else {
+                null
+            }
+            // Only burn an exact Doze wakeup when an active user-visible alert is due at (or within 30 min of) this wakeup.
+            val allowExact = notifyDelayMs != null && notifyDelayMs <= minDelayMs + 30 * 60_000L
+
             // Primary, close-to-on-time trigger.
-            ResetAlarms.schedule(ctx, nowMs + minDelayMs + 1_500L, nowMs)
+            ResetAlarms.schedule(ctx, nowMs + minDelayMs + 1_500L, nowMs, allowExact = allowExact)
 
             // Backup in case the alarm is dropped; a few minutes later so it normally finds nothing to do.
 

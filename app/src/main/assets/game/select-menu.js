@@ -40,10 +40,18 @@
       '.item[disabled]{opacity:0.4;cursor:default}',
       '.item .tick{flex-shrink:0;width:16px;height:16px;color:' + C.accent + '}',
       '.item.on .tick{color:' + C.selFg + '}',
-      '.label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+      '.label{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}'
     ].join('');
     root.appendChild(style);
     (document.body || document.documentElement).appendChild(host);
+  }
+
+  function notifyHost(isOpen) {
+    try {
+      if (window.DailiesSelect && typeof window.DailiesSelect.postMessage === 'function') {
+        window.DailiesSelect.postMessage(isOpen ? '1' : '0');
+      }
+    } catch (e) {}
   }
 
   function optionText(o) { return (o.label || o.textContent || '').replace(/\s+/g, ' ').trim(); }
@@ -106,7 +114,7 @@
 
     // Pre-size width/left before first display so layout runs in one pass at final width.
     var r = { left: rawR.left * z, top: rawR.top * z, bottom: rawR.bottom * z, width: rawR.width * z };
-    var width = Math.min(vw - m * 2, Math.max(r.width, 200));
+    var width = Math.min(vw - m * 2, Math.max(r.width, 280));
     var alignRight = r.width < width && (r.left + r.width / 2 > vw / 2);
     var desiredLeft = alignRight ? (r.left + r.width - width) : r.left;
     var left = Math.min(Math.max(m, desiredLeft), Math.max(m, vw - m - width));
@@ -135,23 +143,19 @@
     }
     if (current) menu.scrollTop = Math.max(0, current.offsetTop - menu.clientHeight / 2 + current.offsetHeight / 2);
 
-    function notifyHost(isOpen) {
-      try {
-        if (window.DailiesSelect && typeof window.DailiesSelect.postMessage === 'function') {
-          window.DailiesSelect.postMessage(isOpen ? '1' : '0');
-        }
-      } catch (e) {}
-    }
-
     function onScroll(e) {
       var target = e && e.target;
       if (target && (target === menu || (menu.contains && menu.contains(target)))) return;
       close(false);
     }
     function teardown() {
-      host.style.display = 'none';
-      host.style.pointerEvents = '';
-      while (root.childNodes.length > 1) root.removeChild(root.lastChild);
+      if (host) {
+        host.style.display = 'none';
+        host.style.pointerEvents = '';
+      }
+      if (root) {
+        while (root.childNodes.length > 1) root.removeChild(root.lastChild);
+      }
     }
     function close(instant) {
       if (!open) return;
@@ -191,17 +195,30 @@
     window.addEventListener('resize', onResizeClose);
     window.addEventListener('popstate', onResizeClose);
     window.addEventListener('scroll', onScroll, true);
-    open = { select: select, close: close };
+    open = { select: select, menu: menu, close: close };
     notifyHost(true);
+  }
+
+  function closeSelectMenuFromHost() {
+    if (!open) return false;
+    var cur = open;
+    var connected = Boolean(host && host.isConnected && cur.menu && cur.menu.isConnected && host.style.display !== 'none');
+    if (!connected) {
+      try { cur.close(true); } catch (e) { open = null; }
+      notifyHost(false);
+      return false;
+    }
+    cur.close(false);
+    return true;
   }
 
   try {
     Object.defineProperty(window, '__dailiesCloseSelectMenu', {
-      value: function () { if (open) { open.close(); return true; } return false; },
+      value: closeSelectMenuFromHost,
       configurable: true
     });
   } catch (e) {
-    window.__dailiesCloseSelectMenu = function () { if (open) { open.close(); return true; } return false; };
+    window.__dailiesCloseSelectMenu = closeSelectMenuFromHost;
   }
 
   function eventTarget(e) {
@@ -215,7 +232,20 @@
   }
 
   function menuSelect(t) {
-    var s = t && t.closest ? t.closest('select') : null;
+    if (!t || typeof t.closest !== 'function') return null;
+    var s = t.closest('select');
+    if (!s) {
+      var lbl = t.closest('label');
+      if (lbl) {
+        var ctrl = lbl.control;
+        if (!ctrl && lbl.htmlFor) {
+          var rn = lbl.getRootNode ? lbl.getRootNode() : document;
+          ctrl = rn && typeof rn.getElementById === 'function' ? rn.getElementById(lbl.htmlFor) : document.getElementById(lbl.htmlFor);
+        }
+        if (!ctrl && lbl.querySelector) ctrl = lbl.querySelector('select');
+        if (ctrl && ctrl.tagName === 'SELECT') s = ctrl;
+      }
+    }
     if (!s || s.multiple || s.size > 1 || s.disabled) return null;
     return s;
   }
