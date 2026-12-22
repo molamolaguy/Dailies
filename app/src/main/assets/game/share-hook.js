@@ -389,7 +389,6 @@
   var presses = 0;
   var tried = typeof WeakSet === 'function' ? new WeakSet() : null;
   var lastInputAt = 0;
-  var lastScheduleAt = 0;
   var timers = [];
   var mutationTimers = [];
   var storageTimers = [];
@@ -869,14 +868,9 @@
     if (prepopulatedShareText()) return true;
     var inModal = hasVisibleEndModal();
     if (!inModal && lines.some(function (ln) { return ACTIVE_PLAY_RE.test(ln); })) return false;
+    if (hasCd) return true;
     var scores = screenResultLines(lines);
-    if (!scores.length) return false;
-    if (inModal) return true;
-    if (hasCd) {
-      for (var j = 0; j < scores.length; j++) {
-        if (!/^score[:\s]+[0-9,.]+$/i.test(scores[j])) return true;
-      }
-    }
+    if (scores.length && inModal) return true;
     return false;
   }
   function looksFinished(linesOpt) {
@@ -1123,10 +1117,6 @@
   }
   function schedule(delays) {
     timers.forEach(realClearTimeout);
-    mutationTimers.forEach(realClearTimeout);
-    mutationTimers = [];
-    mutationReschedules = 0;
-    lastScheduleAt = nowMs();
     timers = delays.map(function (d) { return realSetTimeout(scan, d); });
   }
 
@@ -1225,14 +1215,13 @@
     lastInputAt = nowMs();
   }, true);
   // Late-appearing end screens (including 30–60s finish animations, initial-load stats popups on
-  // already-solved games, and modals revealed via 500ms opacity/class transitions like Globle).
+  // already-solved games, and modals revealed via 500ms opacity/class/style transitions).
   try {
     var lastMutationScheduleAt = 0;
     new MutationObserver(function (records) {
       if (sentAny) return;
       var now = nowMs();
       if (now - loadedAt > 120000 && now - lastInputAt > POST_INPUT_WATCH_MS) return;
-      if (lastScheduleAt > 0 && now - lastScheduleAt < 900) return;
       // Throttle burst mutations to 250ms while always rescheduling trailing timers so a 500ms CSS
       // opacity fade-in (`opacity-0` -> `opacity-100`) is scanned after the transition completes.
       if (now - lastMutationScheduleAt < 250) return;
@@ -1249,10 +1238,11 @@
           if (t && t.nodeType === 1) {
             var attr = rec.attributeName;
             if (attr === 'hidden' || attr === 'open' || attr === 'aria-hidden' || attr === 'data-state' ||
+                attr === 'disabled' || attr === 'aria-disabled' ||
                 t.tagName === 'DIALOG' || t.tagName === 'BUTTON' ||
                 (t.getAttribute && t.getAttribute('role') === 'dialog') || REVEAL_ATTR_TARGET_RE.test(classAndId(t))) {
               relevant = true;
-            } else if (attr === 'class' && t.querySelector && t.querySelector('button, [role="button"]') &&
+            } else if ((attr === 'class' || attr === 'style') && t.querySelector && t.querySelector('button, [role="button"]') &&
                        (t.textContent || '').length <= 600 && BUTTON_RE.test(t.textContent || '')) {
               relevant = true;
             }
@@ -1260,7 +1250,7 @@
         }
       }
       if (!relevant) return;
-      if (mutationTimers.length > 0 && mutationReschedules >= 3) return;
+      if (mutationTimers.length > 0 && mutationReschedules >= 4) return;
       if (mutationTimers.length > 0) mutationReschedules += 1;
       lastMutationScheduleAt = now;
       mutationTimers.forEach(realClearTimeout);
@@ -1275,7 +1265,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'hidden', 'aria-hidden', 'open', 'data-state']
+      attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open', 'data-state', 'disabled', 'aria-disabled']
     });
   } catch (e) {}
 })();
