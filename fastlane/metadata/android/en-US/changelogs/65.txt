@@ -1,0 +1,3 @@
+• Upgraded all Gemini 4 Hydrogen profiles to free-tier Gemini Helium (64K output, Auto → Helium routing, exact model labels, and no-fallback timeout/400/429 self-healing)
+• Full 66-file speed, stability & UI audit across storage/backups, NYT sync, share/OCR parsers, ad-blocking, prewarming, and WebView game scripts
+• Responsive narrow-screen player & Settings UI, preserved ASCII/emoji share spacing, and 1.5s PixelCopy capture timeout guard
