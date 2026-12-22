@@ -1653,7 +1653,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.9';
+    const APP_VERSION = '1.16.10';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -6064,8 +6064,13 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.10': [
+        ['sparkle', 'Gemini Helium Upgrade & Zero-Fallback AI Helper', 'Upgraded all Gemini 4 Hydrogen profiles to free-tier Gemini Helium (gemini-helium) with a 65,536-token unified output budget, Auto → Gemini Helium routing when an API key is saved, exact served model names across the card and multi-turn chat, and multi-layer timeout & 400/429 self-healing so Helium never falls back to weaker models.'],
+        ['wrench', 'Full Codebase Reliability, Sync & Parser Audit', 'Hardened atomic storage and AutoBackup safety, NYT Sync (historical timestamps, early weekend Crosswords, Spelling Bee, and Sudoku difficulty), share/link/OCR parsers, ad-block & prewarmer efficiency, and all injected WebView game scripts.'],
+        ['check', 'Responsive Player UI & Screen Capture Guard', 'Made the in-game top bar and Settings API key editor responsive on narrow screens, preserved leading spaces in ASCII/emoji grids, and added a 1.5s PixelCopy capture timeout guard so screen reading never hangs.']
+      ],
       '1.16.9': [
-        ['sparkle', 'Gemini Helium Upgrade & No-Fallback AI Helper', 'Upgraded all Gemini 4 Hydrogen profiles to free-tier Gemini Helium (gemini-helium) with a 65,536-token unified output budget, Auto → Gemini Helium routing when an API key is saved, exact served model names across the card and multi-turn chat, and in-place self-healing retries so Helium never falls back to weaker models.'],
+        ['sparkle', 'Gemini Helium + High/Medium Thinking AI Overhaul', 'Added free-tier Gemini Helium, upgraded cloud models to High/Medium thinking with multi-turn thought signatures and puzzle constraint cross-checking, and added thinking-aware SSE recovery.'],
         ['swipe', 'Stutter-Free First Launch, Swiping & Scrolling', 'Eliminated cold-start worker contention, removed touchstart animation churn and off-screen viewport overlays, preloaded Google Sans Flex, added chained tab swiping with per-tab scroll memory, and kept Calendar & Score History previews independent.'],
         ['wrench', 'NYT Sync, Game Player & UI Polish', 'Fixed late-night Spelling Bee, weekend 6 PM ET Crosswords, and historical NYT Sudoku difficulty syncing; made the in-game top bar responsive on narrow screens; preserved leading spaces in ASCII/emoji grids; and excluded API keys from cloud backups.']
       ],

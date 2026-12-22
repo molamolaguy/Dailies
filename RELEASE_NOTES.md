@@ -1,3 +1,45 @@
+# Dailies 1.16.10
+
+Upgrades **Agentic Assistance** in the WebView player to use free-tier **Gemini Helium** (`gemini-helium`) exclusively by default (upgrading all **Gemini 4 Hydrogen** profiles to Helium with zero downgrade fallbacks, `65,536`-token unified output, live thought-stream keep-alives, multi-layer timeout & `400`/`429` self-healing, and exact served model labels), and delivers a comprehensive 66-file codebase audit across storage reliability, NYT Games sync, share/link/OCR parsers, ad-blocking & prewarming, WebView game scripts, and UI responsiveness. It installs over 1.16.9 and keeps all your games, scores, API key, and settings. If you're on 1.16.9, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Gemini Helium (`gemini-helium`) Upgrade, Exact Model Labels & Zero-Fallback Resilience.**
+  - **Upgraded all of `Gemini 4 Hydrogen` to `Gemini Helium`**: Removed `Gemini 4 Hydrogen` from the model selector and automatically migrated any saved Hydrogen preference to free-tier `Gemini Helium` (`gemini-helium`). When a Google AI Studio API key is saved, `Auto` now routes directly to `Gemini Helium`, skips unnecessary on-device AICore `prewarm()` binder startup, captures full `1600px` `PixelCopy` screenshots, and extracts up to `4,800` chars and `96` board/tile/virtual-keyboard (`data-key`/`data-letter`) cues.
+  - **Always-Helium execution & timeout/error hardening**: Locked `Gemini Helium` to never fall back to weaker models (while manual non-Helium picks fail upward to Helium), raised Helium's output cap to `65,536` unified tokens (omitting unsupported `temperature`/`topP`/`topK`), enabled `includeThoughts: true` SSE keep-alive heartbeats with a heartbeat-aware stalled-shard watchdog (`18s` connect / `28s` thought heartbeat / `65s` cap), added `150ms` dead-socket fast retries with `Connection: close`, sanitized pasted clipboard API keys and UTF-16 emoji surrogate boundaries, added 5-stage in-place HTTP `400`/`MAX_TOKENS` & `429` `retryDelay` self-healing plus a unary `:generateContent` safety net, and added a `1.5s` `PixelCopy` capture timeout guard.
+  - **Exact served model names everywhere**: Extracted live `modelVersion` from Gemini API responses and `getBaseModelName()` from Android AICore so the floating card title, `"Ask Gemini Helium..."` input hint, per-turn multi-turn chat badges, and Settings status (`Ready via Gemini API (Gemini Helium)`) always match the exact model used.
+- **Storage, State, Backup & Session Reliability.** Hardened `HubStateStore` and `GameStore` atomic writes and `.bak` recovery, guarded `AutoBackup` against partial reads and excluded API key preferences from cloud Auto Backup (`backup_rules.xml` and `data_extraction_rules.xml`), serialized `InFlightGameSession` mutations cleanly, and bounded `PageCache` and `FaviconCache` disk/memory eviction.
+- **NYT Games Sync, Scrapers & Share/Link/OCR Parsers.** Preserved historical `loggedAt` timestamps, early weekend 6 PM ET Crosswords, late-night Spelling Bee cycles, and NYT Sudoku difficulties during NYT sync; preserved unencoded `#NNN` puzzle numbers in `?text=` share URLs (`ShareLinkText`); made `WebsiteScraper` `<meta>` parsing attribute-order-independent with stronger title/reset extraction; and hardened `ScreenshotReader`, `ShareResultDetector`, and `SharedLinkParser` against edge-case inputs.
+- **Networking, AdBlock, Prewarmer & Background Workers.** Strengthened `SafeHttp` SSRF, private-IP, and cross-protocol redirect checks; optimized `AdBlockEngine`, `CosmeticFilters`, `Surrogates`, and `tools/build_adblock.py` rule matching; bounded `GamePrewarmer` and `CatalogLinkChecker` concurrency and WebView cleanup; and hardened `DailyRefreshWorker`, `StreakReminders`, and `UpdateInstaller` lifecycle handling.
+- **Game Player, Daily Hub UI & Web PWA Polish.** Made the in-game player top bar, dialogs, and Settings API key editor responsive on narrow screens and landscape/split-screen layouts; preserved leading spaces in ASCII/emoji share grids; hardened all injected WebView game scripts (`share-hook.js`, `timer-pause.js`, `mute-audio.js`, `dark-pages.js`, `cookie-hide.js`, `pull-refresh.js`, `select-menu.js`, `download-hook.js`); fixed `GeminiSparkleDrawable` animator cleanup; and tightened deterministic `web/build.mjs` & `web/sw.js` PWA caching.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
+# Dailies 1.16.9
+
+Upgrades **Agentic Assistance** in the WebView player with free-tier **Gemini Helium**, deep **`HIGH` thinking** across cloud models, fixed **Gemini 4 Hydrogen** streaming & multi-turn `thoughtSignature` replay, and intelligent multi-hop fallback; delivers all 3 phases of the full-codebase speed, stability, and UI audit; and refines Daily Hub results & Score History. It installs over 1.16.8 and keeps all your games, scores, API key, and settings. If you're on 1.16.8, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Agentic Assistance Overhaul (Gemini Helium, Hydrogen Fix & `HIGH` Thinking).**
+  - **Added free-tier `Gemini Helium` (`api:gemini-helium`)**: New multimodal cloud model with `HIGH` thinking (`8192` output tokens) in **Settings → Game Enhancements → Agentic Assistance** and the fallback cascade (`Gemini Helium → 3.8 Flash → 4 Hydrogen → 3.6 Flash → 3.5 Flash-Lite`).
+  - **Fixed `Gemini 4 Hydrogen` stalls & multi-turn failures**: Replaced the rigid 18s read / 35s stream cutoff with a two-stage thinking-aware SSE watchdog (`22s` initial / `35s` active-thinking / `75s` cap) and `45s` socket read timeout, added transient `429`/`503`/`529` retry-with-backoff before cascading to the next strongest model, and preserved `thoughtSignature` tokens across multi-turn Gemini 4 chats.
+  - **Stronger puzzle reasoning**: Upgraded `Gemini Helium`, `Gemini 4 Hydrogen`, and `Gemini 3.8 Flash` to `HIGH` thinking (`Gemini 3.6 Flash` to `MEDIUM`) with live `"Thinking…"` progress and richer tile, keyboard, SVG/Canvas, and `1024px` board-snapshot extraction.
+- **Cold-start, tab-swipe & 120Hz scroll smoothness.** Eliminated the white splash flash (`#121118` dark launch background), moved startup NYT sync and background workers (`6s` post-launch delay) off the launch cover, preloaded `GoogleSansFlex.woff2`, removed `Pager.prime()` touchstart WAAPI allocation and off-screen `opacity: 0.004` tab overlays, preserved warmed tabs across post-launch metadata saves, fast-pathed 1Hz rollover ticks, and moved `@JavascriptInterface` disk saves off the renderer thread.
+- **Daily Hub, Copy All Results & Score History refinements.**
+  - **Local-day Copy All Results**: **Results** (`Copy` / `Share`) on the Daily Hub now anchors each game to your current local calendar day, so playing a game that resets to tomorrow before local midnight (such as `00:00 UTC` or `22:00 America/New_York`) copies today's result instead of tomorrow's.
+  - **Folded `"Done today"` when all games are completed**: On the **All** tab with **Group Finished Games** enabled, completed games stay folded inside **Done today** by default even when every game is finished.
+  - **Cleaner Score History rows**: Removed the completion time badge next to each entry row in Score History.
+- **Sync, player & reliability hardening.** Anchored NYT Spelling Bee sync to `03:00 America/New_York`, added `+1` early weekend Crossword and historical NYT Sudoku difficulty support, flushed pending WebView saves in `onPause`, handled WebView renderer crashes gracefully, excluded API key preferences from cloud Auto Backup, hardened in-game result/share detection (including end-screen countdowns with Share buttons), and polished narrow-screen player bars, chained tab swipes, and Calendar/History preview caches.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.8
 
 Eliminates the remaining cold-start stutters when swiping between app tabs or opening Settings sections for the first time after opening the app. It installs over 1.16.7 and keeps all your games, scores, API key, and settings. If you're on 1.16.7, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
