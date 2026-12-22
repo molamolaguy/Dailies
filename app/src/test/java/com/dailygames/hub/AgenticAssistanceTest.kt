@@ -406,6 +406,7 @@ class AgenticAssistanceTest {
     @Test
     fun liveHttp_heliumStreamsWithThoughtHeartbeatsSurvivesLongThinkingAndReportsExactModel() = kotlinx.coroutines.runBlocking {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         val requestedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val capturedHeaders = java.util.concurrent.atomic.AtomicReference<String>("")
         val capturedBody = java.util.concurrent.atomic.AtomicReference<String>("")
@@ -417,10 +418,10 @@ class AgenticAssistanceTest {
             ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
             ex.sendResponseHeaders(200, 0)
             ex.responseBody.use { os ->
-                // Stream 4 thought chunks spaced 90ms apart (total 360ms > 150ms Stage-1 timeout) to prove
-                // includeThoughts keep-alive heartbeats prevent timeouts during extended HIGH thinking!
-                for (step in 1..4) {
-                    Thread.sleep(90)
+                // Stream 6 thought chunks spaced 200ms apart (total 1,200ms > 750ms Stage-1 and > 850ms single
+                // heartbeat window, while each 200ms gap has >4x margin against CI runner GC/R8 pauses).
+                for (step in 1..6) {
+                    Thread.sleep(200)
                     val thoughtEvt = """data: {"modelVersion":"models/gemini-helium-001","candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Checking clue $step..."}]}}]}""" + "\n\n"
                     os.write(thoughtEvt.toByteArray(Charsets.UTF_8))
                     os.flush()
@@ -436,9 +437,9 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
-            GeminiApiClient.heliumStage1ConnectTimeoutMs = 150L
-            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 240L
-            GeminiApiClient.heliumMaxThinkingDurationMs = 2_000L
+            GeminiApiClient.heliumStage1ConnectTimeoutMs = 750L
+            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 850L
+            GeminiApiClient.heliumMaxThinkingDurationMs = 5_000L
 
             var reasoningCalled = false
             var fallbackCalled = false
@@ -507,7 +508,7 @@ class AgenticAssistanceTest {
                 1 -> {
                     // Simulate a completely stalled backend shard (never sends response headers before Stage-1 watchdog)
                     try {
-                        Thread.sleep(600)
+                        Thread.sleep(1_200)
                     } catch (_: InterruptedException) {}
                     runCatching { ex.close() }
                 }
@@ -534,8 +535,8 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
-            GeminiApiClient.heliumStage1ConnectTimeoutMs = 140L
-            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 180L
+            GeminiApiClient.heliumStage1ConnectTimeoutMs = 350L
+            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 700L
             GeminiApiClient.maxRetryDelayCapMs = 60L
 
             var fallbackTriggered = false
