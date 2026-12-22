@@ -60,6 +60,10 @@ object PageCache {
     private val pendingLock = Any()
     private val recentAttempts = ConcurrentHashMap<String, Long>()
     private val gameLocks = ConcurrentHashMap<String, Any>()
+    private val inFlightPreloads = ConcurrentHashMap.newKeySet<String>()
+    private val cleanupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "pagecache-cleanup").apply { isDaemon = true }
+    }
     @Volatile private var cachedUserAgent: String? = null
 
     class Entry(
@@ -170,8 +174,8 @@ object PageCache {
                 val o = JSONObject(f.readText())
                 val expires = o.optLong("expires")
                 if (o.optString("game") != gameId || nowMs >= expires || expires - nowMs > 48L * 3_600_000L) {
-                    dir.deleteRecursively()
                     GamePrewarmer.forgetGame(gameId)
+                    runCatching { cleanupExecutor.execute { synchronized(lockFor(gameId)) { dir.deleteRecursively() } } }
                     return@runCatching false
                 }
                 (o.optJSONObject("files")?.length() ?: 0) > 0
@@ -202,7 +206,11 @@ object PageCache {
         val clean = gameIds.filter { it.isNotBlank() }
         if (clean.isEmpty() || !enabled(ctx)) return
         // The old puzzle's files go now, whether or not the new ones can be fetched.
-        clean.forEach { clear(ctx, it) }
+        val now = System.currentTimeMillis()
+        clean.forEach {
+            clear(ctx, it)
+            recentAttempts[it] = now
+        }
         addPendingIds(ctx, clean)
         scheduleWorker(ctx, clean, initialDelayMs = initialDelayMs)
     }
@@ -319,6 +327,8 @@ object PageCache {
             if (!enabled(ctx)) return@withContext null
             if (!pageUrl.startsWith("https://", true) && !pageUrl.startsWith("http://", true)) return@withContext null
             load(ctx, gameId)?.let { return@withContext it }
+            if (!inFlightPreloads.add(gameId)) return@withContext null
+            try {
 
             val ua = resolveUserAgent(ctx)
             val baseHeaders = buildMap {
@@ -335,9 +345,14 @@ object PageCache {
 
             val html = String(page.body, Charsets.UTF_8)
             val pageOrigin = originOf(page.finalUrl)
-            AdBlocker.warmUp(ctx)
-            val engine = AdBlocker.network()
             val pageHost = runCatching { URL(page.finalUrl).host.lowercase(Locale.US) }.getOrNull()
+            val blockAds = GamePrefs.blockAds(ctx) && (pageHost == null || !GamePrefs.isSiteAllowed(ctx, pageHost))
+            val engine = if (blockAds) {
+                AdBlocker.warmUp(ctx)
+                AdBlocker.network()
+            } else {
+                null
+            }
 
             val initialSubs = subresources(html, page.finalUrl)
             val moduleSet = HashSet(moduleResources(html, page.finalUrl))
@@ -392,7 +407,10 @@ object PageCache {
                                     val vary = r.headers["vary"].orEmpty()
                                     if (vary.split(',').any { it.trim() == "*" }) return@withPermit null
                                     val (mime, enc) = splitType(r.contentType, res)
-                                    if (mime == "application/json" && ("no-cache" in cc || "must-revalidate" in cc)) return@withPermit null
+                                    val mustRevalidate = "no-cache" in cc || "must-revalidate" in cc || ZERO_MAX_AGE_RE.containsMatchIn(cc)
+                                    if (mustRevalidate && (mime == "application/json" || !looksContentHashed(res))) {
+                                        return@withPermit null
+                                    }
                                     val keep = JSONObject()
                                     SAVED_HEADERS.forEach { h -> r.headers[h]?.let { keep.put(h, it) } }
 
@@ -485,6 +503,9 @@ object PageCache {
                 runCatching { stage.deleteRecursively() }
                 throw t
             }
+            } finally {
+                inFlightPreloads.remove(gameId)
+            }
         }
 
     /** Drops stale .tmp/.old dirs (>1h) and the oldest games' files while over the total limit. */
@@ -522,8 +543,8 @@ object PageCache {
                 val o = JSONObject(f.readText())
                 val expires = o.optLong("expires")
                 if (o.optString("game") != gameId || now >= expires || expires - now > 48L * 3_600_000L) {
-                    dir.deleteRecursively()
                     GamePrewarmer.forgetGame(gameId)
+                    runCatching { cleanupExecutor.execute { synchronized(lockFor(gameId)) { dir.deleteRecursively() } } }
                     return@runCatching null
                 }
                 val files = o.optJSONObject("files") ?: return@runCatching null
@@ -590,16 +611,22 @@ object PageCache {
 
     /**
      * The preloaded copy of a sub-resource request, or null to let Chromium serve it from its native
-     * HTTP/V8 bytecode cache (when [nativelyWarmed] is true for browser-cacheable assets) or the network.
+     * HTTP/V8 bytecode cache (when [nativelyWarmed] and [isOnline] are true for browser-cacheable assets)
+     * or the network.
      */
-    fun respond(index: Index?, request: WebResourceRequest, nativelyWarmed: Boolean = false): WebResourceResponse? {
+    fun respond(
+        index: Index?,
+        request: WebResourceRequest,
+        nativelyWarmed: Boolean = false,
+        isOnline: Boolean = true
+    ): WebResourceResponse? {
         if (index == null || request.isForMainFrame || !request.method.equals("GET", true)) return null
         if (request.requestHeaders?.keys?.any { it.equals("Range", true) } == true) return null
         val now = System.currentTimeMillis()
         if (now >= index.expiresAt || index.expiresAt - now > 48L * 3_600_000L) return null
         val urlStr = request.url.toString()
         val entry = index.entries[urlStr] ?: return null
-        if (nativelyWarmed && isBrowserCacheable(entry)) return null
+        if (nativelyWarmed && isOnline && isBrowserCacheable(entry)) return null
         if (!corsAllows(entry, request.requestHeaders, urlStr)) return null
         if (!entry.file.exists()) return null
         val headers = responseHeaders(entry, index.expiresAt, now)
@@ -617,6 +644,10 @@ object PageCache {
         "etag"
     )
     private val MAX_AGE_RE = Regex("""\bmax-age\s*=\s*(\d+)""")
+    private val ZERO_MAX_AGE_RE = Regex("""\b(?:s-)?max-age\s*=\s*0(?:\D|$)""")
+    private val CONTENT_HASH_RE = Regex("""(?:[._-][0-9a-fA-F]{8,}\.|/_next/static/|/_app/immutable/|/assets/)""")
+    private val HTML_COMMENT_RE = Regex("""<!--[\s\S]*?-->""")
+    private val SCRIPT_BLOCK_RE = Regex("""<script\b[^>]*>[\s\S]*?</script\s*>""", RegexOption.IGNORE_CASE)
     private val SCRIPT_TAG_RE = Regex("""<script\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val LINK_RE = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val BASE_TAG_RE = Regex("""<base\b[^>]*>""", RegexOption.IGNORE_CASE)
@@ -633,6 +664,11 @@ object PageCache {
         """\bimport\s*\(\s*["']((?:\.\.?/|/)[^"'\s<>]+\.m?js(?:\?[^"'\s<>]*)?)["']\s*\)"""
     )
     private val NEXT_MANIFEST_CHUNK_RE = Regex("""["'](static/chunks/[^"'\s<>]+\.js)["']""")
+
+    private fun looksContentHashed(url: String): Boolean {
+        val path = url.substringBefore('?')
+        return CONTENT_HASH_RE.containsMatchIn(path)
+    }
 
     private fun extractAttr(re: Regex, tag: String): String? {
         val m = re.find(tag) ?: return null
@@ -652,8 +688,10 @@ object PageCache {
         return raw?.trim()?.takeIf { it.isNotEmpty() }
     }
 
-    private fun resolveBaseUrl(html: String, pageUrl: String): String =
-        BASE_TAG_RE.find(html)?.value?.let { extractAttr(HREF_RE, it) }?.let { resolve(pageUrl, it) } ?: pageUrl
+    private fun resolveBaseUrl(html: String, pageUrl: String): String {
+        val stripped = SCRIPT_BLOCK_RE.replace(HTML_COMMENT_RE.replace(html, ""), "")
+        return BASE_TAG_RE.find(stripped)?.value?.let { extractAttr(HREF_RE, it) }?.let { resolve(pageUrl, it) } ?: pageUrl
+    }
 
     /** Scripts, stylesheets and preloaded files a page asks for, as absolute http(s) URLs, in page order. */
     fun subresources(html: String, pageUrl: String): List<String> {

@@ -52,40 +52,35 @@
   if (!addStyle()) document.addEventListener('readystatechange', addStyle, { once: true });
   // Some tools set overflow:hidden or overflow-y:hidden straight on <html>/<body>: undo that once their banner is (hidden) on the page.
   var joined = SELECTORS.join(',');
-  function isVisiblyActiveBanner(el) {
-    if (!el || el.nodeType !== 1) return false;
-    if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
-    for (var p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      if (p.hasAttribute && (p.hasAttribute('hidden') || p.getAttribute('aria-hidden') === 'true')) return false;
-      var pcs = window.getComputedStyle(p);
-      if (pcs.display === 'none' || pcs.visibility === 'hidden') return false;
-    }
-    for (var n = el.firstChild; n; n = n.nextSibling) {
-      if (n.nodeType === 3 && (n.nodeValue || '').trim().length > 0) return true;
-    }
-    var kids = el.children;
-    for (var i = 0; kids && i < kids.length; i++) {
-      if (isVisiblyActiveBanner(kids[i])) return true;
+  function hasVisibleNonCmpDialog() {
+    var dialogs = document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+    for (var i = 0; i < dialogs.length; i++) {
+      var d = dialogs[i];
+      if (!d || d.hasAttribute('hidden') || d.getAttribute('aria-hidden') === 'true') continue;
+      if (d.matches && d.matches(joined)) continue;
+      if (d.closest && d.closest(joined)) continue;
+      var cs = window.getComputedStyle(d);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+      var r = d.getBoundingClientRect();
+      if (r.width > 40 && r.height > 40) return true;
     }
     return false;
   }
   function hasRealBanner() {
     var hits = document.querySelectorAll(joined);
     if (!hits || !hits.length) return false;
-    var ourStyle = document.getElementById('dailies-cookie-hide');
-    if (ourStyle) ourStyle.disabled = true;
-    try {
-      for (var i = 0; i < hits.length; i++) {
-        if (isVisiblyActiveBanner(hits[i])) return true;
-      }
-    } finally {
-      if (ourStyle) ourStyle.disabled = false;
+    for (var i = 0; i < hits.length; i++) {
+      var el = hits[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') continue;
+      if (el.textContent && el.textContent.trim().length > 0) return true;
+      if (el.children && el.children.length > 0) return true;
     }
     return false;
   }
   function unlock() {
     try {
-      if (!hasRealBanner()) return;
+      if (!hasRealBanner() || hasVisibleNonCmpDialog()) return;
       [document.documentElement, document.body].forEach(function (el) {
         if (!el || !el.style) return;
         if (el.style.overflow === 'hidden') el.style.overflow = '';

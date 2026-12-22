@@ -47,7 +47,15 @@ PAGE_OPTS = {'document', 'generichide', 'elemhide'}  # exception-only "page" opt
 EXT_COSMETIC = ('#?#', '#$#', '#%#', '#@$#', '#@%#', '#@?#', '$$', '#$?#')
 BAD_SELECTOR = re.compile(r':(?:-abp-|has-text|contains|xpath|upward|remove|style|matches-css|min-text-length|watch-attr|nth-ancestor|others|if|if-not|matches-path|matches-attr|matches-media|remove-attr|remove-class)\b|\+js\(|^\s*$')
 OPT_STR_RE = re.compile(r'[~a-zA-Z0-9_=|.,\-*]+')
-HOST_ONLY_RE = re.compile(r'^\|\|([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)\^?$')
+HOST_ONLY_RE = re.compile(r'^\|\|([a-z0-9_-]+(?:\.[a-z0-9_-]+)*)\^$')
+
+BUILTIN_COSMETIC_EXCEPTIONS = (
+    ('82-0.com', r'.md\:max-w-\[480px\]'),
+    ('bandle.app,fortnitetracker.com', 'body > div[style^="background:"][style*="position: fixed; display: flex;"][style*="z-index:"]'),
+    ('nytimes.com', '#bottom-wrapper'),
+    ('nytimes.com', '#top-wrapper'),
+    ('washingtonpost.com', '#leaderboard-wrapper'),
+)
 
 
 def parse_opts(opt_str):
@@ -117,11 +125,24 @@ class Builder:
             doms, sel = line.split('#@#', 1)
             sel = sel.strip()
             if BAD_SELECTOR.search(sel) or _has_css_braces(sel): return
-            for d in doms.split(',') if doms else ['*']:
-                d = d.strip().lower().rstrip('.')
-                if d and not d.startswith('~') and _valid_cosmetic_domain(d, allow_star=True):
-                    if d == '*' or '*' not in d or (d.endswith('.*') and '*' not in d[:-2]):
-                        self.hide_except.add((d, sel))
+            if not doms.strip():
+                self.hide_except.add(('*', sel))
+                return
+            parts = [d.strip().lower().rstrip('.') for d in doms.split(',') if d.strip()]
+            def valid_exc(d, allow_star=False):
+                if not _valid_cosmetic_domain(d, allow_star=allow_star):
+                    return False
+                return d == '*' or '*' not in d or (d.endswith('.*') and '*' not in d[:-2])
+            pos = [d for d in parts if not d.startswith('~') and valid_exc(d, allow_star=True)]
+            neg = tuple(sorted(d[1:] for d in parts if d.startswith('~') and valid_exc(d[1:], allow_star=False)))
+            if not neg:
+                for d in pos:
+                    self.hide_except.add((d, sel))
+            elif pos:
+                for d in pos:
+                    self.hide_except.add((','.join([d] + ['~' + n for n in neg]), sel))
+            else:
+                self.hide_except.add((','.join('~' + n for n in neg), sel))
             return
         doms, sel = line.split('##', 1)
         sel = sel.strip()
@@ -162,7 +183,7 @@ class Builder:
         neg_of = {k: n for n, k, _ in opts}
         third_only = neg_of.get('third-party') is False or neg_of.get('first-party') is True
         first_only = neg_of.get('first-party') is False or neg_of.get('third-party') is True
-        important = 'important' in names
+        important = neg_of.get('important') is False
         simple = host_only and 'domain' not in names and not has_types and not first_only and 'match-case' not in names
         if simple:
             h = host_only.group(1)
@@ -290,6 +311,7 @@ def main(src, out):
         lic = 'GPL-3.0 (AdguardTeam/AdguardFilters)' if name.startswith('adguard') else 'GPL-3.0 / CC BY-SA 3.0 (easylist)'
         sources.append({'file': name, 'licence': lic, 'lines': n})
     b.finish()
+    b.hide_except.update(BUILTIN_COSMETIC_EXCEPTIONS)
 
     total_rules = (
         len(b.block_hosts) + len(b.block_hosts_3p) + len(b.important_hosts)
@@ -308,6 +330,9 @@ def main(src, out):
     os.makedirs(out, exist_ok=True)
 
     rules = parse_psl(psl)
+    if not rules:
+        print(f'error: public_suffix_list.dat produced no suffix rules in {src!r}', file=sys.stderr)
+        sys.exit(1)
     with open(os.path.join(out, 'psl.txt'), 'w', encoding='utf-8') as f: f.write('\n'.join(rules) + '\n')
     sources.append({'file': 'public_suffix_list.dat', 'licence': 'MPL-2.0 (publicsuffix.org)', 'rules': len(rules)})
 

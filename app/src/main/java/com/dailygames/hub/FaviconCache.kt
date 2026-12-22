@@ -7,6 +7,8 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * Stores game icons on the device so the hub shows them instantly and offline.
@@ -23,12 +25,14 @@ import java.util.concurrent.Executors
 class FaviconCache(
     private val dir: File,
     private val fetcher: (String) -> Pair<ByteArray, String>? = ::download,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val isOnline: () -> Boolean = { true }
 ) {
     data class Icon(val bytes: ByteArray, val mimeType: String)
 
     private val locks = Array(64) { Any() }
     private val trimLock = Any()
+    private val downloadSem = Semaphore(2)
     private val failures = ConcurrentHashMap<String, Long>()
     private val lastUsedAt = ConcurrentHashMap<String, Long>()
     private val lastDiskTouchAt = ConcurrentHashMap<String, Long>()
@@ -41,66 +45,88 @@ class FaviconCache(
         refresher.shutdownNow()
     }
 
+    /** Clears in-memory failure cooldowns and access timestamps (e.g. after clearing icon files). */
+    fun clearMemoryState() {
+        failures.clear()
+        lastUsedAt.clear()
+        lastDiskTouchAt.clear()
+    }
+
     /** Returns the cached icon, downloading and saving it first if needed; null if unavailable. */
     fun load(sourceUrl: String): Icon? {
         if (!isFetchable(sourceUrl)) return null
-        val key = keyFor(sourceUrl)
+        val normalized = normalizeUrl(sourceUrl)
+        val key = keyFor(normalized)
         var savedNew = false
         val icon = synchronized(lockForKey(key)) {
             readCached(key)?.let { cached ->
-                if (clock() - dataFile(key).lastModified() > MAX_AGE_MS) refreshLater(sourceUrl, key)
+                if (clock() - dataFile(key).lastModified() > MAX_AGE_MS) refreshLater(normalized, key)
                 return@synchronized cached
             }
             val failedAt = failures[key]
             if (failedAt != null && clock() - failedAt < FAILURE_BACKOFF_MS) return@synchronized null
-            val fetched = fetchAndStore(sourceUrl, key)
+            if (!runCatching { downloadSem.tryAcquire(2_500L, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+                return@synchronized null
+            }
+            val fetched = try {
+                fetchAndStore(normalized, key)
+            } finally {
+                downloadSem.release()
+            }
             if (fetched == null) {
-                failures[key] = clock()
+                if (isOnline()) failures[key] = clock()
             } else {
                 failures.remove(key)
                 savedNew = true
             }
             fetched
         }
-        if (savedNew) trim()
+        if (savedNew) trimAsync()
         return icon
     }
 
     /** Drops the saved copy so the next request downloads it again (Refresh icons, 1.8.0). */
     fun forget(sourceUrl: String) {
         if (!isFetchable(sourceUrl)) return
-        val key = keyFor(sourceUrl)
+        val key = keyFor(normalizeUrl(sourceUrl))
         synchronized(lockForKey(key)) {
             failures.remove(key)
             lastUsedAt.remove(key)
             lastDiskTouchAt.remove(key)
-            dir.listFiles()?.filter { it.name.startsWith(key) }?.forEach { it.delete() }
+            dataFile(key).delete()
+            File(dir, "$key.type").delete()
+            File(dir, "$key.used").delete()
+            File(dir, "$key.img.tmp").delete()
         }
     }
 
-    fun isCached(sourceUrl: String): Boolean = isFetchable(sourceUrl) && dataFile(keyFor(sourceUrl)).exists()
+    fun isCached(sourceUrl: String): Boolean = isFetchable(sourceUrl) && dataFile(keyFor(normalizeUrl(sourceUrl))).exists()
 
     /** Stores validated icon bytes directly into the cache (e.g. fetched via [PageRenderer] on CDN-walled sites). */
     fun put(sourceUrl: String, bytes: ByteArray, rawMime: String): Boolean {
         if (!isFetchable(sourceUrl) || bytes.isEmpty() || bytes.size > MAX_BYTES) return false
         val declared = rawMime.substringBefore(';').trim().lowercase(Locale.US)
-        val mime = if (declared.startsWith("image/")) declared else sniffMime(bytes)
-        if (!mime.startsWith("image/")) return false
+        val sniffed = sniffMime(bytes)
+        if (sniffed.isEmpty()) return false
+        val mime = if (declared.startsWith("image/") && (!declared.contains("svg") || sniffed.contains("svg"))) declared else sniffed
         if (mime.contains("svg") && !isSafeSvg(bytes)) return false
-        val key = keyFor(sourceUrl)
+        val key = keyFor(normalizeUrl(sourceUrl))
         synchronized(lockForKey(key)) {
             failures.remove(key)
             save(key, bytes, mime)
         }
-        trim()
+        trimAsync()
         return true
     }
 
     private fun fetchAndStore(sourceUrl: String, key: String): Icon? {
         val fetched = runCatching { fetcher(sourceUrl) }.getOrNull() ?: return null
         val (bytes, rawMime) = fetched
-        val mime = rawMime.substringBefore(';').trim().lowercase(Locale.US)
-        if (bytes.isEmpty() || bytes.size > MAX_BYTES || !mime.startsWith("image/")) return null
+        val declared = rawMime.substringBefore(';').trim().lowercase(Locale.US)
+        if (bytes.isEmpty() || bytes.size > MAX_BYTES || !declared.startsWith("image/")) return null
+        val sniffed = sniffMime(bytes)
+        if (sniffed.isEmpty()) return null
+        val mime = if (declared.contains("svg") && !sniffed.contains("svg")) return null else declared
         if (mime.contains("svg") && !isSafeSvg(bytes)) return null
         save(key, bytes, mime)
         return Icon(bytes, mime)
@@ -117,7 +143,7 @@ class FaviconCache(
                     if (prevFail != null && clock() - prevFail < FAILURE_BACKOFF_MS) return@synchronized
                     val icon = fetchAndStore(sourceUrl, key)
                     if (icon == null) {
-                        failures[key] = clock()
+                        if (isOnline()) failures[key] = clock()
                     } else {
                         failures.remove(key)
                         savedNew = true
@@ -182,6 +208,10 @@ class FaviconCache(
         }
     }
 
+    private fun trimAsync() {
+        runCatching { refresher.execute { trim() } }
+    }
+
     /** Evicts least-recently-used icons once the cache exceeds [MAX_CACHE_BYTES]. */
     private fun trim() = synchronized(trimLock) {
         val images = dir.listFiles { f -> f.name.endsWith(".img") } ?: return
@@ -220,20 +250,22 @@ class FaviconCache(
         private const val USED_TOUCH_INTERVAL_MS = 86_400_000L
         private val UNSAFE_SVG_REGEX = Regex("""<\s*script\b|on[a-z]+\s*=|javascript\s*:|<\s*foreignObject\b""", RegexOption.IGNORE_CASE)
 
+        private fun normalizeUrl(url: String): String = url.trim().replace(" ", "%20")
+
         fun isFetchable(url: String): Boolean {
-            val scheme = runCatching { URI(url).scheme?.lowercase(Locale.US) }.getOrNull()
+            val scheme = runCatching { URI(normalizeUrl(url)).scheme?.lowercase(Locale.US) }.getOrNull()
             return scheme == "https" || scheme == "http"
         }
 
         fun keyFor(url: String): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(url.trim().toByteArray(Charsets.UTF_8))
+            val digest = MessageDigest.getInstance("SHA-256").digest(normalizeUrl(url).toByteArray(Charsets.UTF_8))
             return digest.take(16).joinToString("") { "%02x".format(it) }
         }
 
         /** Downloads an image via [SafeHttp] (public hosts only, 5 s deadline, size cap). */
         fun download(url: String): Pair<ByteArray, String>? {
             val resp = SafeHttp.get(
-                url,
+                normalizeUrl(url),
                 headers = mapOf(
                     "User-Agent" to ICON_UA,
                     "Accept" to "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
@@ -243,8 +275,10 @@ class FaviconCache(
                 deadlineMs = 5000
             ) ?: return null
             if (resp.code !in 200..299 || resp.body.size > MAX_BYTES) return null
+            val sniffed = sniffMime(resp.body)
+            if (sniffed.isEmpty()) return null
             val mime = resp.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
-            val resolved = if (mime.startsWith("image/")) mime else sniffMime(resp.body)
+            val resolved = if (mime.startsWith("image/") && (!mime.contains("svg") || sniffed.contains("svg"))) mime else sniffed
             if (resolved.contains("svg") && !isSafeSvg(resp.body)) return null
             return resp.body to resolved
         }
@@ -259,6 +293,7 @@ class FaviconCache(
             bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte() && bytes[3] == 'G'.code.toByte() -> "image/png"
             bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "image/jpeg"
             bytes.size >= 4 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == '8'.code.toByte() -> "image/gif"
+            bytes.size >= 2 && bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte() -> "image/bmp"
             bytes.size >= 4 && bytes[0] == 0.toByte() && bytes[1] == 0.toByte() && bytes[2] == 1.toByte() && bytes[3] == 0.toByte() -> "image/x-icon"
             bytes.size >= 12 &&
                 String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&

@@ -15,7 +15,8 @@
  */
 (function () {
   'use strict';
-  if (window.top !== window) return;
+  var isSubframe = false;
+  try { isSubframe = window.top !== window; } catch (e) { isSubframe = true; }
   if (window.__dailesShareHook) return;
   try { Object.defineProperty(window, '__dailesShareHook', { value: true }); } catch (e) { window.__dailesShareHook = true; }
   var channel = window.DailesShare;
@@ -101,7 +102,7 @@
   var STRICT_METRIC_RE = /(^|[^0-9/.])([0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*(?:[0-9]{1,2}|\u221E)([^0-9/]|$)|(^|[^0-9:/])[0-9]{1,2}:[0-5][0-9]|\b[0-9][0-9,.]*[ \t\u00A0]*(guesses?|tries|attempts?|mistakes?|pts|points?|km|m|meters?|metres?|ft|feet|moves?|swaps?|strokes?|shots?|steps?|words?|clues?|hints?|%|xp|depth)\b|\(perfect\)/i;
   var STRICT_OUTCOME_RE = /\b(solved|completed|finished|beat|scored|i got to|i reached)\b/i;
   var NON_DAILY_TEXT_RE = /(^|[^a-z0-9_/.-])(unlimited|practice|replay|unranked|free[ \t\u00A0]+play|training[ \t\u00A0]+mode|custom[ \t\u00A0]+(puzzle|game|grid)|archive)([^a-z0-9_/.-]|$)/i;
-  var INFINITY_TEXT_RE = /(?:^|[ \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\n|$)/;
+  var INFINITY_TEXT_RE = /(?:^|[\r\n \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\r|\n|$)/;
   var INFINITY_FRACTION_RE = /(^|[^0-9/.])(?:[0-9]{1,2}|x)[ \t\u00A0]*\/[ \t\u00A0]*\u221E(?![0-9/])/gi;
   function hasDisallowedNonDailyMarker(t) {
     if (ALLOW_NON_DAILY) return false;
@@ -122,7 +123,7 @@
     var hasGlyph = PLAUSIBLE_GLYPH_RE.test(trimmed);
     var hasIssueId = /#[ \t\u00A0]*[0-9]+/.test(trimmed);
     if (trimmed.indexOf('\n') >= 0) {
-      if (hasMetric && (hasIssueId || hasOutcome || hasGlyph || trimmed.split('\n').length >= 2)) return true;
+      if (hasMetric && (hasIssueId || hasOutcome || hasGlyph)) return true;
       if (hasGlyph && (hasIssueId || hasOutcome || /[0-9]/.test(trimmed))) return true;
       return false;
     }
@@ -316,14 +317,26 @@
       var q = s.split('?').slice(1).join('?').split('#')[0];
       if (/^(sms|smsto|mms|mmsto|mailto)$/.test(scheme)) return queryParam(q, 'body', false);
       if (scheme === 'whatsapp' || scheme === 'tg') return queryParam(q, 'text', true);
+      if (scheme === 'intent') {
+        var im = s.match(/(?:^|;)S\.android\.intent\.extra\.TEXT=([^;]*)/i);
+        if (im && im[1]) {
+          var iv = safeDecode(im[1].replace(/\+/g, ' '));
+          if (iv.trim()) return iv;
+        }
+        return '';
+      }
       if (scheme !== 'http' && scheme !== 'https') return '';
       var u = new URL(s, location.href);
       var where = u.hostname.replace(/^www\./i, '') + u.pathname;
       for (var i = 0; i < SHARE_LINKS.length; i++) {
         if (!SHARE_LINKS[i][0].test(where)) continue;
-        if (!u.search) return '';
         var qIdx = s.indexOf('?');
-        var raw = qIdx >= 0 ? s.slice(qIdx + 1) : u.search.slice(1);
+        var raw = qIdx >= 0 ? s.slice(qIdx + 1).split('#')[0] : (u.search ? u.search.slice(1) : '');
+        if (!raw && u.hash && u.hash.indexOf('=') >= 0) {
+          var hq = u.hash.indexOf('?');
+          raw = hq >= 0 ? u.hash.slice(hq + 1) : u.hash.slice(1);
+        }
+        if (!raw) return '';
         return SHARE_LINKS[i][1].map(function (k) { return queryParam(raw, k, true); }).filter(Boolean)
           .filter(function (v, j, a) { return a.indexOf(v) === j; }).join('\n');
       }
@@ -480,15 +493,47 @@
 
   // Elements and text inside web components too (open shadow roots), not only the light DOM (1.8.3).
   var MAX_SHADOW_ROOTS = 200;
-  function deepQueryAll(selector) {
-    var out = [];
+  var scanRootsCache = null;
+  var scanCsCache = null;
+  var scanProseCache = null;
+  function getScanRoots() {
+    if (scanRootsCache) return scanRootsCache;
     var roots = [document];
     for (var r = 0; r < roots.length && r < MAX_SHADOW_ROOTS; r++) {
       try {
+        var all = roots[r].querySelectorAll('*');
+        for (var j = 0; j < all.length && roots.length < MAX_SHADOW_ROOTS; j++) {
+          if (all[j].shadowRoot) roots.push(all[j].shadowRoot);
+        }
+      } catch (e) {}
+    }
+    return roots;
+  }
+  function getCachedStyle(el) {
+    if (!scanCsCache) return window.getComputedStyle(el);
+    var cs = scanCsCache.get(el);
+    if (cs === undefined) {
+      cs = window.getComputedStyle(el);
+      scanCsCache.set(el, cs);
+    }
+    return cs;
+  }
+  function isProseBlockCached(el) {
+    if (!scanProseCache) return PROSE_BLOCK_RE.test(classAndId(el));
+    var hit = scanProseCache.get(el);
+    if (hit === undefined) {
+      hit = PROSE_BLOCK_RE.test(classAndId(el));
+      scanProseCache.set(el, hit);
+    }
+    return hit;
+  }
+  function deepQueryAll(selector) {
+    var out = [];
+    var roots = getScanRoots();
+    for (var r = 0; r < roots.length; r++) {
+      try {
         var found = roots[r].querySelectorAll(selector);
         for (var i = 0; i < found.length; i++) out.push(found[i]);
-        var all = roots[r].querySelectorAll('*');
-        for (var j = 0; j < all.length && roots.length < MAX_SHADOW_ROOTS; j++) if (all[j].shadowRoot) roots.push(all[j].shadowRoot);
       } catch (e) {}
     }
     return out;
@@ -525,10 +570,10 @@
       var parent = cur.parentElement;
       if (!parent || parent.tagName === 'BODY') break;
       try {
-        var cs = window.getComputedStyle(cur);
+        var cs = getCachedStyle(cur);
         var d = cs.display || '';
         if (d === 'inline' || d === 'contents') { cur = parent; continue; }
-        var pcs = window.getComputedStyle(parent);
+        var pcs = getCachedStyle(parent);
         var pd = pcs.display || '';
         if ((pd === 'inline-flex' || pd === 'flex') && (pcs.flexDirection || '').indexOf('column') < 0) {
           var pr = parent.getBoundingClientRect();
@@ -577,9 +622,9 @@
               if (skipActionControls && isUnselectedActionControl(p)) return NodeFilter.FILTER_REJECT;
               if (tag === 'DETAILS' && (!p.open || !modal)) return NodeFilter.FILTER_REJECT;
               if (p.hasAttribute && (p.hasAttribute('hidden') || p.hasAttribute('inert') || p.getAttribute('aria-hidden') === 'true')) return NodeFilter.FILTER_REJECT;
-              if (!modal && PROSE_BLOCK_RE.test(classAndId(p))) return NodeFilter.FILTER_REJECT;
+              if (!modal && isProseBlockCached(p)) return NodeFilter.FILTER_REJECT;
               try {
-                var cs = window.getComputedStyle(p);
+                var cs = getCachedStyle(p);
                 if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) <= 0.05) return NodeFilter.FILTER_REJECT;
               } catch (e) {}
             }
@@ -617,20 +662,11 @@
       if (skipSingleCharRoot && rootLines.length === 1 && rootLines[0].length <= 1) return;
       for (var i = 0; i < rootLines.length; i++) lines.push(rootLines[i]);
     }
+    var roots = getScanRoots();
     if (document.body) walkRoot(document.body, false);
-    try {
-      var roots = [document];
-      for (var r = 0; r < roots.length && r < MAX_SHADOW_ROOTS && totalChars < limit; r++) {
-        var all = roots[r].querySelectorAll('*');
-        for (var i = 0; i < all.length && roots.length < MAX_SHADOW_ROOTS && totalChars < limit; i++) {
-          var sr = all[i].shadowRoot;
-          if (sr) {
-            roots.push(sr);
-            walkRoot(sr, true);
-          }
-        }
-      }
-    } catch (e) {}
+    for (var r = 1; r < roots.length && totalChars < limit; r++) {
+      walkRoot(roots[r], true);
+    }
     return lines;
   }
   // Collects aria-label, title, and visible text independently so a verbose title attribute (>40 chars)
@@ -1063,57 +1099,68 @@
   function scan() {
     // Stop once a result went out (found, or shared by the player) or after a few presses.
     if (sentAny || document.hidden) return;
+    if (isSubframe && ((window.innerWidth || 0) < 180 || (window.innerHeight || 0) < 180)) return;
     mutationReschedules = 0;
-    var lines = visibleLines(20000);
-    if (isNonDailyModeScreen(lines)) return;
-    var list = presses < MAX_PRESSES ? candidates() : [];
-    var finished = looksFinished(lines);
-    if (list.length) {
-      // Explicit result buttons ("Copy result", "Share score", "Copy dive") only exist on end screens,
-      // even when the top heading scrolled out of view or the container isn't a modal (e.g. Krillion).
-      var strong = list.filter(isStrongResultButton);
-      if (strong.length) { press(strong[0]); return; }
-      if (finished) { press(list[0]); return; }
-    }
-    // Check below-the-fold explicit result buttons (e.g. Krillion's "Copy result" below 7 prompt cards)
-    // and, on finished pages, below-the-fold Share / Copy buttons before opening a secondary Stats sheet.
-    if (presses < MAX_PRESSES) {
-      var belowStrong = candidates(RESULT_BUTTON_RE, true).filter(isStrongResultButton);
-      if (belowStrong.length) { press(belowStrong[0]); return; }
-      if (finished) {
-        var belowShare = candidates(BUTTON_RE, true);
-        if (belowShare.length) { press(belowShare[0]); return; }
+    scanRootsCache = null;
+    scanCsCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    scanProseCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+    scanRootsCache = getScanRoots();
+    try {
+      var lines = visibleLines(20000);
+      if (isNonDailyModeScreen(lines)) return;
+      var list = presses < MAX_PRESSES ? candidates() : [];
+      var finished = looksFinished(lines);
+      if (list.length) {
+        // Explicit result buttons ("Copy result", "Share score", "Copy dive") only exist on end screens,
+        // even when the top heading scrolled out of view or the container isn't a modal (e.g. Krillion).
+        var strong = list.filter(isStrongResultButton);
+        if (strong.length) { press(strong[0]); return; }
+        if (finished) { press(list[0]); return; }
       }
-    }
-    // No Share / Copy button on screen. A finished game may keep it behind "See results" / "Stats"
-    // (1.8.3): press that once, then look again. Never during play (e.g. a persistent footer countdown):
-    // require explicit end-screen wording, storage completion, or a visible end modal.
-    if (!finished) return;
-    if (!openedResults && presses < MAX_PRESSES && (storageMarkedFinished || saysFinished(lines) || hasVisibleEndModal())) {
-      var opener = candidates(RESULTS_OPEN_RE);
-      if (opener.length) {
-        openedResults = true;
-        press(opener[0], true);
-        // The results view opens with an animation; its Share button comes after.
-        realSetTimeout(function () { setProbing(false); }, 400);
-        timers.push(realSetTimeout(scan, 900), realSetTimeout(scan, 2200), realSetTimeout(scan, 4000));
-        return;
+      // Check below-the-fold explicit result buttons (e.g. Krillion's "Copy result" below 7 prompt cards)
+      // and, on finished pages, below-the-fold Share / Copy buttons before opening a secondary Stats sheet.
+      if (presses < MAX_PRESSES) {
+        var belowStrong = candidates(RESULT_BUTTON_RE, true).filter(isStrongResultButton);
+        if (belowStrong.length) { press(belowStrong[0]); return; }
+        if (finished) {
+          var belowShare = candidates(BUTTON_RE, true);
+          if (belowShare.length) { press(belowShare[0]); return; }
+        }
       }
-    }
-    // Check if the end screen already displays a pre-populated share grid / text box.
-    if (presses < MAX_PRESSES) {
-      var pre = prepopulatedShareText();
-      if (pre) {
-        presses += 1;
-        try { post('{"kind":"press","n":' + quote(NONCE) + '}'); } catch (e) {}
-        setProbing(true);
-        send('probe', pre);
-        return;
+      // No Share / Copy button on screen. A finished game may keep it behind "See results" / "Stats"
+      // (1.8.3): press that once, then look again. Never during play (e.g. a persistent footer countdown):
+      // require explicit end-screen wording, storage completion, or a visible end modal.
+      if (!finished) return;
+      if (!openedResults && presses < MAX_PRESSES && (storageMarkedFinished || saysFinished(lines) || hasVisibleEndModal())) {
+        var opener = candidates(RESULTS_OPEN_RE);
+        if (opener.length) {
+          openedResults = true;
+          press(opener[0], true);
+          // The results view opens with an animation; its Share button comes after.
+          realSetTimeout(function () { setProbing(false); }, 400);
+          timers.push(realSetTimeout(scan, 900), realSetTimeout(scan, 2200), realSetTimeout(scan, 4000));
+          return;
+        }
       }
+      // Check if the end screen already displays a pre-populated share grid / text box.
+      if (presses < MAX_PRESSES) {
+        var pre = prepopulatedShareText();
+        if (pre) {
+          presses += 1;
+          try { post('{"kind":"press","n":' + quote(NONCE) + '}'); } catch (e) {}
+          setProbing(true);
+          send('probe', pre);
+          return;
+        }
+      }
+      // Nothing to press: offer the result the end screen shows, a little later (a Share button or the
+      // player's own share may still come).
+      if (!screenTimer) screenTimer = realSetTimeout(function () { screenTimer = null; offerScreenResult(); }, 3500);
+    } finally {
+      scanRootsCache = null;
+      scanCsCache = null;
+      scanProseCache = null;
     }
-    // Nothing to press: offer the result the end screen shows, a little later (a Share button or the
-    // player's own share may still come).
-    if (!screenTimer) screenTimer = realSetTimeout(function () { screenTimer = null; offerScreenResult(); }, 3500);
   }
   function schedule(delays) {
     timers.forEach(realClearTimeout);

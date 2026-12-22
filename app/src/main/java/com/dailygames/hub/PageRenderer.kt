@@ -48,8 +48,9 @@ class PageRenderer(private val host: ViewGroup) {
     fun render(url: String, timeoutMs: Long, done: (JSONObject?) -> Unit) {
         var finished = false
         val token = Any()
-        val hostCache = ConcurrentHashMap<String, Boolean>()
+        val hostCache = ConcurrentHashMap<String, Pair<Boolean, Long>>()
         lateinit var wv: WebView
+        lateinit var wrapper: FrameLayout
         lateinit var cancelThis: () -> Unit
         fun finish(json: JSONObject?) {
             if (finished) return
@@ -59,7 +60,7 @@ class PageRenderer(private val host: ViewGroup) {
             runCatching { done(json) }
             runCatching {
                 wv.stopLoading()
-                (wv.parent as? ViewGroup)?.removeView(wv)
+                (wrapper.parent as? ViewGroup)?.removeView(wrapper)
                 wv.destroy()
             }
         }
@@ -67,7 +68,13 @@ class PageRenderer(private val host: ViewGroup) {
             if (rawUrl.isNullOrBlank()) return false
             val key = hostStr?.trim('[', ']')?.lowercase(Locale.US)?.trimEnd('.').orEmpty()
             if (key.isEmpty()) return false
-            return hostCache.getOrPut(key) { SafeHttp.isAllowedForScrape(rawUrl) }
+            val nowEl = android.os.SystemClock.elapsedRealtime()
+            hostCache[key]?.let { (ok, at) ->
+                if (nowEl - at < 2_000L) return ok
+            }
+            val ok = SafeHttp.isAllowedForScrape(rawUrl)
+            hostCache[key] = ok to nowEl
+            return ok
         }
         cancelThis = { finish(null) }
         fun read() {
@@ -84,7 +91,9 @@ class PageRenderer(private val host: ViewGroup) {
                         finish(null)
                         return@evaluateJavascript
                     }
-                    if (hostCache[hostKey] == true) {
+                    val cached = hostCache[hostKey]
+                    val freshOk = cached != null && cached.first && (android.os.SystemClock.elapsedRealtime() - cached.second) < 2_000L
+                    if (freshOk) {
                         finish(json?.takeIf { it.length() > 0 })
                     } else {
                         Thread {
@@ -104,7 +113,7 @@ class PageRenderer(private val host: ViewGroup) {
         active.add(cancelThis)
         wv.settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = true
+            domStorageEnabled = false
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -113,6 +122,7 @@ class PageRenderer(private val host: ViewGroup) {
             setSupportMultipleWindows(false)
             javaScriptCanOpenWindowsAutomatically = false
         }
+        runCatching { android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false) }
         wv.visibility = View.INVISIBLE
         wv.isFocusable = false
         wv.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -121,6 +131,9 @@ class PageRenderer(private val host: ViewGroup) {
         } else {
             false
         }
+        val now = android.os.SystemClock.uptimeMillis()
+        var deadlineUptime = now + timeoutMs
+        val hardFinishToken = Any()
         wv.webViewClient = object : WebViewClient() {
             private var loads = 0
             @Volatile private var currentPageHost: String? =
@@ -149,14 +162,15 @@ class PageRenderer(private val host: ViewGroup) {
                     val engine = AdBlocker.network(0)
                     if (engine != null) {
                         val headers = req.requestHeaders
+                        val secFetchDest = headers?.get("Sec-Fetch-Dest")
                         val type = AdBlockEngine.inferType(
                             urlStr,
                             headers?.get("Accept"),
                             false,
                             headers?.get("X-Requested-With"),
-                            headers?.get("Sec-Fetch-Dest")
+                            secFetchDest
                         )
-                        if (engine.shouldBlock(urlStr, currentPageHost, type)) return blockedResponse()
+                        if (engine.shouldBlock(urlStr, currentPageHost, type, secFetchDest)) return blockedResponse()
                     }
                 }
                 return null
@@ -179,15 +193,32 @@ class PageRenderer(private val host: ViewGroup) {
                 // A redirect chain finishes several pages: read once the last one has settled.
                 val at = loads
                 runCatching { view?.evaluateJavascript(PREFETCH_ICON_JS, null) }
-                main.postAtTime({ if (at == loads) read() }, token, android.os.SystemClock.uptimeMillis() + SETTLE_MS)
+                val cur = android.os.SystemClock.uptimeMillis()
+                val rem = deadlineUptime - cur
+                val settleDelay = if (rem < 1_800L) minOf(SETTLE_MS, 1_800L) else SETTLE_MS
+                val readAt = cur + settleDelay
+                if (readAt > deadlineUptime) {
+                    deadlineUptime = readAt + 200L
+                    main.removeCallbacksAndMessages(hardFinishToken)
+                    main.postAtTime({ finish(null) }, hardFinishToken, deadlineUptime + 1_500L)
+                }
+                main.postAtTime({ if (at == loads) read() }, token, readAt)
             }
         }
-        // Attach as 1x1 px behind the hub so adding/removing it never triggers full-screen measure passes on scaffoldRoot.
-        runCatching { host.addView(wv, 0, FrameLayout.LayoutParams(1, 1)) }
-        val now = android.os.SystemClock.uptimeMillis()
-        main.postAtTime({ read() }, token, now + timeoutMs)
+        // Attach a 360x640dp WebView inside a clipped 1x1 container so responsive SPAs lay out normally without disturbing scaffoldRoot.
+        val density = host.resources.displayMetrics.density.coerceAtLeast(1f)
+        wrapper = FrameLayout(host.context).apply {
+            visibility = View.INVISIBLE
+            isFocusable = false
+            clipChildren = true
+            clipToPadding = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(wv, FrameLayout.LayoutParams((360 * density).toInt(), (640 * density).toInt()))
+        }
+        runCatching { host.addView(wrapper, 0, FrameLayout.LayoutParams(1, 1)) }
+        main.postAtTime({ read() }, token, deadlineUptime)
         // A read that never answers (a hung page) still ends.
-        main.postAtTime({ finish(null) }, token, now + timeoutMs + 1_500)
+        main.postAtTime({ finish(null) }, hardFinishToken, deadlineUptime + 1_500L)
         runCatching { wv.loadUrl(url) }.onFailure { finish(null) }
     }
 

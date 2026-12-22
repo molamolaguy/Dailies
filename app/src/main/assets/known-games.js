@@ -1093,7 +1093,7 @@
           host: parsedUrl.host,
           findPath: ucp,
           basePath: ucp,
-          canonicalOnly: true
+          canonicalOnly: false
         });
         if (parsedUrl.host !== baseHost) {
           const uClean = parsedUrl.host + ucp;
@@ -1158,7 +1158,7 @@
         const targetPath = forCanonical ? t.basePath : t.findPath;
         if (isParentHost && !targetPath) continue;
         if (targetPath && !(p.path === targetPath || p.path.startsWith(targetPath + '/'))) continue;
-        if (forCanonical) {
+        if (forCanonical || !targetPath) {
           const tail = targetPath ? p.path.slice(targetPath.length) : p.path;
           if (!isOnlyEntryTail(tail)) continue;
         }
@@ -1384,8 +1384,11 @@
         const cleanUrl = upd.url.trim();
         const parsed = parse(cleanUrl);
         if (!parsed || !parsed.host) return;
-        entry.url = cleanUrl;
         const cleanPath = parsed.path.replace(/\/+$/, '');
+        if (!cleanPath && ((entry._origHost === parsed.host && entry.path) || hostCounts.get(parsed.host) > 1)) {
+          return;
+        }
+        entry.url = cleanUrl;
         const aliasList = Array.isArray(entry.also) ? entry.also.slice() : [];
         const exists = (h, p) => (entry.host === h && (entry.path || '') === p)
           || aliasList.some((a) => a.host === h && (a.path || '') === p);

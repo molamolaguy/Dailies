@@ -18,6 +18,7 @@ object InFlightGameSession {
     private val lock = Any()
     private val fileLock = Any()
     private var latestPending: Snapshot? = null
+    private var explicitlyCleared: Boolean = false
     private var stateGeneration: Long = 0L
 
     private val ioExecutor = Executors.newSingleThreadExecutor { r ->
@@ -76,6 +77,7 @@ object InFlightGameSession {
     fun save(ctx: Context, snapshot: Snapshot): Boolean {
         synchronized(lock) {
             latestPending = null
+            explicitlyCleared = false
             stateGeneration++
         }
         return saveToFile(sessionFile(ctx), snapshot)
@@ -91,6 +93,7 @@ object InFlightGameSession {
         val gen: Long
         synchronized(lock) {
             latestPending = snapshot
+            explicitlyCleared = false
             gen = ++stateGeneration
         }
         ioExecutor.execute {
@@ -115,24 +118,55 @@ object InFlightGameSession {
         }
     }
 
-    fun consume(ctx: Context): Snapshot? {
-        val pending = synchronized(lock) {
-            val p = latestPending
+    fun consume(ctx: Context): Snapshot? = consumeFromState(sessionFile(ctx.applicationContext))
+
+    internal fun consumeFromState(file: File): Snapshot? {
+        val pending: Snapshot?
+        val skipDisk: Boolean
+        synchronized(lock) {
+            pending = latestPending
+            skipDisk = pending == null && explicitlyCleared
             latestPending = null
+            explicitlyCleared = true
             stateGeneration++
-            p
         }
-        val file = sessionFile(ctx.applicationContext)
         if (pending != null) {
             ioExecutor.execute { clearFile(file) }
             return pending.takeIf { !it.isStale() }
         }
+        if (skipDisk) return null
         return consumeFromFile(file)?.takeIf { !it.isStale() }
+    }
+
+    fun consumeAsync(ctx: Context, onFound: (Snapshot) -> Unit) {
+        val appCtx = ctx.applicationContext
+        val pending: Snapshot?
+        val skipDisk: Boolean
+        synchronized(lock) {
+            pending = latestPending
+            skipDisk = pending == null && explicitlyCleared
+            latestPending = null
+            explicitlyCleared = true
+            stateGeneration++
+        }
+        val file = sessionFile(appCtx)
+        if (pending != null) {
+            ioExecutor.execute { clearFile(file) }
+            pending.takeIf { !it.isStale() }?.let(onFound)
+            return
+        }
+        if (skipDisk) return
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        ioExecutor.execute {
+            val snap = consumeFromFile(file)?.takeIf { !it.isStale() } ?: return@execute
+            mainHandler.post { onFound(snap) }
+        }
     }
 
     fun clear(ctx: Context) {
         synchronized(lock) {
             latestPending = null
+            explicitlyCleared = true
             stateGeneration++
         }
         clearFile(sessionFile(ctx))
@@ -142,6 +176,7 @@ object InFlightGameSession {
         val file = sessionFile(ctx.applicationContext)
         synchronized(lock) {
             latestPending = null
+            explicitlyCleared = true
             stateGeneration++
         }
         ioExecutor.execute { clearFile(file) }

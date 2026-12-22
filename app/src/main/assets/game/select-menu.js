@@ -7,43 +7,72 @@
  */
 (function () {
   'use strict';
-  if (window.__dailiesSelectMenu) return;
+  if (window.top !== window || window.__dailiesSelectMenu) return;
   Object.defineProperty(window, '__dailiesSelectMenu', { value: true });
   var C = __DAILIES_MENU_COLORS__;
 
   var host = null;
   var root = null;
   var open = null; // { select, close }
+  var rectScalesWithZoom = null;
 
-  function ensureHost() {
-    if (host && host.isConnected) return;
-    host = document.createElement('dailies-select-menu');
-    host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;display:none;';
-    root = host.attachShadow({ mode: 'closed' });
-    var style = document.createElement('style');
-    style.textContent = [
-      ':host{all:initial}',
-      '.scrim{position:fixed;inset:0;background:rgba(0,0,0,' + (C.light ? '0.18' : '0.35') + ');-webkit-tap-highlight-color:transparent;will-change:opacity;animation:fadeIn 160ms ease}',
-      '.menu{position:fixed;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;contain:layout style paint;will-change:transform,opacity;padding:6px;border-radius:24px;',
-      'background:' + C.bg + ';border:1px solid ' + C.outline + ';box-shadow:0 20px 44px -12px rgba(0,0,0,' + (C.light ? '0.28' : '0.62') + ');',
-      'font:600 14px/1.25 "Google Sans Flex","Google Sans",Roboto,system-ui,sans-serif;color:' + C.fg + ';',
-      'animation:in 185ms cubic-bezier(0.22, 1, 0.36, 1)}',
-      '@keyframes fadeIn{from{opacity:0}to{opacity:1}}',
-      '@keyframes in{from{opacity:0;transform:translate3d(0,var(--tsel-y,-6px),0) scale(0.96)}to{opacity:1;transform:none}}',
-      '.group{padding:10px 14px 4px;font-size:11.5px;font-weight:700;letter-spacing:0.02em;opacity:0.65;text-transform:uppercase}',
-      '.item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;box-sizing:border-box;margin:0;',
-      'padding:10px 14px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;',
-      'transition:transform 130ms cubic-bezier(0.22, 1, 0.36, 1),background-color 110ms ease;',
-      '-webkit-tap-highlight-color:transparent}',
-      '.item:not([disabled]):active{background:' + C.press + ';transform:scale(0.985)}',
-      '.item.on{background:' + C.sel + ';color:' + C.selFg + '}',
-      '.item[disabled]{opacity:0.4;cursor:default}',
-      '.item .tick{flex-shrink:0;width:16px;height:16px;color:' + C.accent + '}',
-      '.item.on .tick{color:' + C.selFg + '}',
-      '.label{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}'
-    ].join('');
-    root.appendChild(style);
-    (document.body || document.documentElement).appendChild(host);
+  function detectRectScalesWithZoom() {
+    if (rectScalesWithZoom !== null) return rectScalesWithZoom;
+    try {
+      var probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;left:10px;top:0;width:10px;height:1px;zoom:2;visibility:hidden;pointer-events:none;';
+      (document.body || document.documentElement).appendChild(probe);
+      var w = probe.getBoundingClientRect().width;
+      probe.remove();
+      rectScalesWithZoom = w >= 15;
+    } catch (e) {
+      rectScalesWithZoom = true;
+    }
+    return rectScalesWithZoom;
+  }
+
+  function preferredMountTarget(select) {
+    try {
+      if (document.fullscreenElement && select && document.fullscreenElement.contains(select)) return document.fullscreenElement;
+      if (select && select.closest) {
+        var dlg = select.closest('dialog[open], [popover]');
+        if (dlg) return dlg;
+      }
+    } catch (e) {}
+    return document.body || document.documentElement;
+  }
+
+  function ensureHost(targetParent) {
+    var mount = targetParent || document.body || document.documentElement;
+    if (!host) {
+      host = document.createElement('dailies-select-menu');
+      host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;display:none;';
+      root = host.attachShadow({ mode: 'closed' });
+      var style = document.createElement('style');
+      style.textContent = [
+        ':host{all:initial}',
+        '.scrim{position:fixed;inset:0;background:rgba(0,0,0,' + (C.light ? '0.18' : '0.35') + ');-webkit-tap-highlight-color:transparent;will-change:opacity;animation:fadeIn 160ms ease}',
+        '.menu{position:fixed;box-sizing:border-box;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;contain:layout style paint;will-change:transform,opacity;padding:6px;border-radius:24px;',
+        'background:' + C.bg + ';border:1px solid ' + C.outline + ';box-shadow:0 20px 44px -12px rgba(0,0,0,' + (C.light ? '0.28' : '0.62') + ');',
+        'font:600 14px/1.25 "Google Sans Flex","Google Sans",Roboto,system-ui,sans-serif;color:' + C.fg + ';',
+        'animation:in 185ms cubic-bezier(0.22, 1, 0.36, 1)}',
+        '@keyframes fadeIn{from{opacity:0}to{opacity:1}}',
+        '@keyframes in{from{opacity:0;transform:translate3d(0,var(--tsel-y,-6px),0) scale(0.96)}to{opacity:1;transform:none}}',
+        '.group{padding:10px 14px 4px;font-size:11.5px;font-weight:700;letter-spacing:0.02em;opacity:0.65;text-transform:uppercase}',
+        '.item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;box-sizing:border-box;margin:0;',
+        'padding:10px 14px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;line-height:1.25;text-align:left;cursor:pointer;',
+        'transition:transform 130ms cubic-bezier(0.22, 1, 0.36, 1),background-color 110ms ease;',
+        '-webkit-tap-highlight-color:transparent}',
+        '.item:not([disabled]):active{background:' + C.press + ';transform:scale(0.985)}',
+        '.item.on{background:' + C.sel + ';color:' + C.selFg + '}',
+        '.item[disabled]{opacity:0.4;cursor:default}',
+        '.item .tick{flex-shrink:0;width:16px;height:16px;color:' + C.accent + '}',
+        '.item.on .tick{color:' + C.selFg + '}',
+        '.label{min-width:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}'
+      ].join('');
+      root.appendChild(style);
+    }
+    if (mount && host.parentNode !== mount) mount.appendChild(host);
   }
 
   function notifyHost(isOpen) {
@@ -74,11 +103,12 @@
   function show(select) {
     if (open) open.close(true);
     if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
-    ensureHost();
+    ensureHost(preferredMountTarget(select));
     while (root.childNodes.length > 1) root.removeChild(root.lastChild);
     var z = zoomFactor();
     var rawR = select.getBoundingClientRect();
     var vw = window.innerWidth, vh = window.innerHeight, m = 8;
+    var rScale = (z !== 1 && !detectRectScalesWithZoom()) ? z : 1;
     host.style.zoom = z !== 1 ? String(1 / z) : '';
     host.style.pointerEvents = '';
     var scrim = document.createElement('div');
@@ -113,7 +143,7 @@
     }
 
     // Pre-size width/left before first display so layout runs in one pass at final width.
-    var r = { left: rawR.left * z, top: rawR.top * z, bottom: rawR.bottom * z, width: rawR.width * z };
+    var r = { left: rawR.left * rScale, top: rawR.top * rScale, bottom: rawR.bottom * rScale, width: rawR.width * rScale };
     var width = Math.min(vw - m * 2, Math.max(r.width, 280));
     var alignRight = r.width < width && (r.left + r.width / 2 > vw / 2);
     var desiredLeft = alignRight ? (r.left + r.width - width) : r.left;
@@ -287,10 +317,11 @@
     e.preventDefault();
     openFor(s);
   }, true);
-  // Keyboard (Enter / Space / Alt+Down on a focused list) opens it too.
+  // Keyboard (Enter / Space / Alt+Down on a focused list) opens it too; Escape always closes an open menu first.
   document.addEventListener('keydown', function (e) {
+    if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open.close(false); return; }
     var s = menuSelect(eventTarget(e));
-    if (!s) { if (open && e.key === 'Escape') open.close(); return; }
+    if (!s) return;
     if (e.key === 'Enter' || e.key === ' ' || (e.altKey && e.key === 'ArrowDown')) { e.preventDefault(); openFor(s); }
   }, true);
 })();

@@ -134,6 +134,11 @@ class HubStateStore(
                     ok = f.renameTo(dest) && ok
                 }
             }
+            if (verifiedPath == file.path) {
+                verifiedPath = null
+                verifiedLength = -1L
+                verifiedMtime = -1L
+            }
             ok
         }
     }
@@ -151,37 +156,67 @@ class HubStateStore(
         val tmp = temp
         val bak = backup
         val bakTmp = backupTemp
+        val newIsComplete = looksComplete(json)
         try {
             FileOutputStream(tmp).use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.flush()
                 out.fd.sync()
             }
-            // Keep `file` continuously present: copy `file` -> `.bak.tmp` (fsync) -> rename to `.bak`,
+            // Keep `file` continuously present: hard-link (or copy) `file` -> `.bak.tmp` -> rename to `.bak`,
             // then atomically rename `tmp` directly over `file`.
             if (file.exists()) {
                 if (!file.isFile) return false
-                val existing = readFile(file)
-                if (existing != null && looksComplete(existing)) {
+                val alreadyVerified = verifiedPath == file.path &&
+                    verifiedLength > 0L &&
+                    file.length() == verifiedLength &&
+                    file.lastModified() == verifiedMtime
+                val backupExisting = if (alreadyVerified) {
+                    true
+                } else {
+                    val existing = readFile(file)
+                    existing != null && looksComplete(existing)
+                }
+                if (backupExisting) {
                     if (bakTmp.exists() && !bakTmp.delete()) return false
-                    FileInputStream(file).use { input ->
-                        FileOutputStream(bakTmp).use { out ->
-                            input.copyTo(out)
-                            out.flush()
-                            out.fd.sync()
+                    val hardLinked = runCatching {
+                        android.system.Os.link(file.path, bakTmp.path)
+                        bakTmp.isFile
+                    }.getOrDefault(false)
+                    if (!hardLinked) {
+                        if (bakTmp.exists()) runCatching { bakTmp.delete() }
+                        FileInputStream(file).use { input ->
+                            FileOutputStream(bakTmp).use { out ->
+                                input.copyTo(out)
+                                out.flush()
+                                out.fd.sync()
+                            }
                         }
                     }
                     if (!replaceFile(bakTmp, bak)) {
                         runCatching { bakTmp.delete() }
                         return false
                     }
-                    syncDirectory(dir)
                 }
             }
             if (!replaceFile(tmp, file)) {
+                if (verifiedPath == file.path) {
+                    verifiedPath = null
+                    verifiedLength = -1L
+                    verifiedMtime = -1L
+                }
                 return false
             }
             syncDirectory(dir)
+            if (newIsComplete && file.isFile) {
+                verifiedPath = file.path
+                verifiedLength = file.length()
+                verifiedMtime = file.lastModified()
+            } else if (verifiedPath == file.path) {
+                verifiedPath = null
+                verifiedLength = -1L
+                verifiedMtime = -1L
+            }
             return true
         } catch (e: Throwable) {
             return false
@@ -216,6 +251,13 @@ class HubStateStore(
         }
     }
 
+    internal data class RootInspection(
+        val valid: Boolean,
+        val hasGamesArray: Boolean,
+        val hasBackupHeaderKey: Boolean,
+        val openBraceIndex: Int
+    )
+
     companion object {
         const val FILE_NAME = "hub_state.json"
         const val READ_ERROR = "__DAILES_READ_ERROR__"
@@ -224,6 +266,9 @@ class HubStateStore(
         private const val MAX_JSON_DEPTH = 512
         /** Coordinates reads (including AutoBackup snapshots) and atomic swaps across threads/instances. */
         private val fileLock = Any()
+        @Volatile private var verifiedPath: String? = null
+        @Volatile private var verifiedLength: Long = -1L
+        @Volatile private var verifiedMtime: Long = -1L
 
         private const val ST_OBJ_KEY_OR_END = 0
         private const val ST_OBJ_KEY = 1
@@ -236,7 +281,14 @@ class HubStateStore(
         fun readSnapshot(file: File): String = synchronized(fileLock) {
             val backup = File(file.parentFile, file.name + ".bak")
             val main = readFile(file)
-            if (main != null && looksComplete(main)) return main
+            if (main != null && looksComplete(main)) {
+                if (file.isFile) {
+                    verifiedPath = file.path
+                    verifiedLength = file.length()
+                    verifiedMtime = file.lastModified()
+                }
+                return main
+            }
             val bak = readFile(backup)
             if (bak != null && looksComplete(bak)) return bak
             // Neither looks whole: hand over whatever there is and let the hub decide (it shows the
@@ -254,14 +306,17 @@ class HubStateStore(
          * Rejects truncated/corrupt JSON, NUL bytes, trailing garbage, empty `{}` shells, and non-array
          * top-level `"games"` values, while still accepting minimal valid JSON objects in unit tests.
          */
-        internal fun looksComplete(text: String): Boolean {
-            if (text.indexOf('\u0000') >= 0) return false
+        internal fun looksComplete(text: String): Boolean = inspectRoot(text).valid
+
+        internal fun inspectRoot(text: String): RootInspection {
+            val invalid = RootInspection(valid = false, hasGamesArray = false, hasBackupHeaderKey = false, openBraceIndex = -1)
+            if (text.indexOf('\u0000') >= 0) return invalid
             val len = text.length
             var start = 0
             while (start < len && text[start].isWhitespace()) start++
             var end = len
             while (end > start && text[end - 1].isWhitespace()) end--
-            if (end - start < 2 || text[start] != '{' || text[end - 1] != '}') return false
+            if (end - start < 2 || text[start] != '{' || text[end - 1] != '}') return invalid
 
             var stack = BooleanArray(64)
             stack[0] = true // true = object, false = array
@@ -269,6 +324,8 @@ class HubStateStore(
             var state = ST_OBJ_KEY_OR_END
             var topLevelKeys = 0
             var expectingRootGamesArray = false
+            var hasGamesArray = false
+            var hasBackupHeaderKey = false
             var i = start + 1
 
             while (i < end) {
@@ -282,24 +339,30 @@ class HubStateStore(
                         if (ch == '}' && state == ST_OBJ_KEY_OR_END) {
                             depth--
                             i++
-                            if (depth == 0) return i == end && topLevelKeys > 0
+                            if (depth == 0) {
+                                val ok = i == end && topLevelKeys > 0
+                                return RootInspection(ok, ok && hasGamesArray, hasBackupHeaderKey, start)
+                            }
                             state = ST_AFTER_VALUE
                         } else if (ch == '"') {
                             val keyEnd = scanJsonString(text, i, end)
-                            if (keyEnd < 0) return false
+                            if (keyEnd < 0) return invalid
                             if (depth == 1) {
                                 topLevelKeys++
                                 expectingRootGamesArray = isGamesKeyLiteral(text, i + 1, keyEnd - 1)
+                                if (!hasBackupHeaderKey && isBackupHeaderKeyLiteral(text, i + 1, keyEnd - 1)) {
+                                    hasBackupHeaderKey = true
+                                }
                             }
                             i = keyEnd
                             state = ST_OBJ_COLON
                         } else {
-                            return false
+                            return invalid
                         }
                     }
 
                     ST_OBJ_COLON -> {
-                        if (ch != ':') return false
+                        if (ch != ':') return invalid
                         i++
                         state = ST_VALUE
                     }
@@ -312,19 +375,20 @@ class HubStateStore(
                             continue
                         }
                         if (depth == 1 && expectingRootGamesArray) {
-                            if (ch != '[') return false
+                            if (ch != '[') return invalid
+                            hasGamesArray = true
                             expectingRootGamesArray = false
                         }
                         when (ch) {
                             '{' -> {
-                                if (depth >= MAX_JSON_DEPTH) return false
+                                if (depth >= MAX_JSON_DEPTH) return invalid
                                 if (depth >= stack.size) stack = stack.copyOf(stack.size * 2)
                                 stack[depth++] = true
                                 i++
                                 state = ST_OBJ_KEY_OR_END
                             }
                             '[' -> {
-                                if (depth >= MAX_JSON_DEPTH) return false
+                                if (depth >= MAX_JSON_DEPTH) return invalid
                                 if (depth >= stack.size) stack = stack.copyOf(stack.size * 2)
                                 stack[depth++] = false
                                 i++
@@ -332,35 +396,35 @@ class HubStateStore(
                             }
                             '"' -> {
                                 val strEnd = scanJsonString(text, i, end)
-                                if (strEnd < 0) return false
+                                if (strEnd < 0) return invalid
                                 i = strEnd
                                 state = ST_AFTER_VALUE
                             }
                             't' -> {
-                                if (i + 4 > end || !text.regionMatches(i, "true", 0, 4)) return false
+                                if (i + 4 > end || !text.regionMatches(i, "true", 0, 4)) return invalid
                                 i += 4
-                                if (i < end && !isValueDelimiter(text[i])) return false
+                                if (i < end && !isValueDelimiter(text[i])) return invalid
                                 state = ST_AFTER_VALUE
                             }
                             'f' -> {
-                                if (i + 5 > end || !text.regionMatches(i, "false", 0, 5)) return false
+                                if (i + 5 > end || !text.regionMatches(i, "false", 0, 5)) return invalid
                                 i += 5
-                                if (i < end && !isValueDelimiter(text[i])) return false
+                                if (i < end && !isValueDelimiter(text[i])) return invalid
                                 state = ST_AFTER_VALUE
                             }
                             'n' -> {
-                                if (i + 4 > end || !text.regionMatches(i, "null", 0, 4)) return false
+                                if (i + 4 > end || !text.regionMatches(i, "null", 0, 4)) return invalid
                                 i += 4
-                                if (i < end && !isValueDelimiter(text[i])) return false
+                                if (i < end && !isValueDelimiter(text[i])) return invalid
                                 state = ST_AFTER_VALUE
                             }
                             '-', in '0'..'9' -> {
                                 val numEnd = scanJsonNumber(text, i, end)
-                                if (numEnd < 0) return false
+                                if (numEnd < 0) return invalid
                                 i = numEnd
                                 state = ST_AFTER_VALUE
                             }
-                            else -> return false
+                            else -> return invalid
                         }
                     }
 
@@ -372,22 +436,25 @@ class HubStateStore(
                                 state = if (inObject) ST_OBJ_KEY else ST_VALUE
                             }
                             '}' -> {
-                                if (!inObject) return false
+                                if (!inObject) return invalid
                                 depth--
                                 i++
-                                if (depth == 0) return i == end && topLevelKeys > 0
+                                if (depth == 0) {
+                                    val ok = i == end && topLevelKeys > 0
+                                    return RootInspection(ok, ok && hasGamesArray, hasBackupHeaderKey, start)
+                                }
                             }
                             ']' -> {
-                                if (inObject) return false
+                                if (inObject) return invalid
                                 depth--
                                 i++
                             }
-                            else -> return false
+                            else -> return invalid
                         }
                     }
                 }
             }
-            return false
+            return invalid
         }
 
         private fun isValueDelimiter(c: Char): Boolean =
@@ -454,6 +521,15 @@ class HubStateStore(
             }
             if (i < end && !isValueDelimiter(text[i])) return -1
             return i
+        }
+
+        private fun isBackupHeaderKeyLiteral(text: String, contentStart: Int, contentEnd: Int): Boolean {
+            val len = contentEnd - contentStart
+            return (len == 3 && text.regionMatches(contentStart, "app", 0, 3)) ||
+                (len == 7 && text.regionMatches(contentStart, "version", 0, 7)) ||
+                (len == 10 && text.regionMatches(contentStart, "exportedAt", 0, 10)) ||
+                (len == 15 && text.regionMatches(contentStart, "exportedAtLocal", 0, 15)) ||
+                (len == 9 && text.regionMatches(contentStart, "automatic", 0, 9))
         }
 
         private fun isGamesKeyLiteral(text: String, contentStart: Int, contentEnd: Int): Boolean {

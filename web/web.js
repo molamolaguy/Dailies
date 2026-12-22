@@ -85,6 +85,7 @@
     if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= MIN_AWAY_MS)) returned(p);
   });
   window.addEventListener('pageshow', () => {
+    if (document.visibilityState !== 'visible') return;
     const p = readPending();
     if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= MIN_AWAY_MS)) returned(p);
   });
@@ -94,8 +95,20 @@
   });
   // Opened again after the browser closed the page while the game was on screen (common on iPhone).
   const atStart = readPending();
-  if (atStart && (atStart.left || Date.now() - Number(atStart.openedAt || 0) >= MIN_AWAY_MS)) returned(atStart);
-  else if (atStart) writePending(null);
+  if (atStart) {
+    if (document.visibilityState === 'visible') {
+      if (atStart.left || Date.now() - Number(atStart.openedAt || 0) >= MIN_AWAY_MS) returned(atStart);
+      else writePending(null);
+    } else {
+      const onVisibleStart = () => {
+        if (document.visibilityState !== 'visible') return;
+        document.removeEventListener('visibilitychange', onVisibleStart);
+        const p = readPending();
+        if (p && (p.left || Date.now() - Number(p.openedAt || 0) >= MIN_AWAY_MS)) returned(p);
+      };
+      document.addEventListener('visibilitychange', onVisibleStart);
+    }
+  }
 
   // Keep PWA browser chrome theme-color aligned with the selected theme & light/dark/AMOLED mode.
   function syncThemeColorMeta() {

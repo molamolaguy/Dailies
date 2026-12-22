@@ -59,9 +59,18 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
     @Volatile private var client: Any? = null
     @Volatile private var clientProfileId: String? = null
 
+    internal fun onDeviceProfileId(raw: String?): String {
+        val norm = normalizeProfileId(raw)
+        return if (norm.startsWith("api:")) PROFILE_AUTO else norm
+    }
+
+    init {
+        profileId = onDeviceProfileId(profileId)
+    }
+
     @Synchronized
     fun setProfile(newProfileId: String) {
-        val normalized = normalizeProfileId(newProfileId)
+        val normalized = onDeviceProfileId(newProfileId)
         if (normalized != profileId) {
             close()
             profileId = normalized
@@ -70,7 +79,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun createClientFor(pid: String): GenerativeModel {
-        val norm = normalizeProfileId(pid)
+        val norm = onDeviceProfileId(pid)
         if (norm == PROFILE_AUTO) return Generation.getClient()
         val stage = if (norm.startsWith("preview_")) ModelReleaseStage.PREVIEW else ModelReleaseStage.STABLE
         val pref = if (norm.endsWith("_fast")) ModelPreference.FAST else ModelPreference.FULL
@@ -105,9 +114,10 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private suspend fun checkStatusFor(pid: String): StatusInfo {
-        val useCached = (pid == profileId)
-        val m = runCatching { if (useCached) model() else createClientFor(pid) }.getOrNull()
-            ?: return StatusInfo(Availability.UNAVAILABLE, "", pid)
+        val effectivePid = onDeviceProfileId(pid)
+        val useCached = (effectivePid == profileId)
+        val m = runCatching { if (useCached) model() else createClientFor(effectivePid) }.getOrNull()
+            ?: return StatusInfo(Availability.UNAVAILABLE, "", effectivePid)
         return try {
             val status = try {
                 m.checkStatus()
@@ -232,7 +242,8 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         val user: String,
         val assistant: String,
         val thoughtSignature: String? = null,
-        val modelId: String? = null
+        val modelId: String? = null,
+        val modelLabel: String? = null
     )
 
     /** Warms up Android AICore in the background when the player opens so first inference is fast. */
@@ -253,12 +264,13 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         userRequest: String,
         gameMeta: String = "",
         history: List<ChatTurn> = emptyList(),
-        allowTextOnlyFallback: Boolean = true
+        allowTextOnlyFallback: Boolean = true,
+        onModelUsed: ((String, String) -> Unit)? = null
     ): Flow<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return flow { emit("On-device Agentic Assistance requires Android 8.0 or newer.") }
         }
-        return streamHintApi26(bitmap, pageText, gameName, userRequest, gameMeta, history, allowTextOnlyFallback)
+        return streamHintApi26(bitmap, pageText, gameName, userRequest, gameMeta, history, allowTextOnlyFallback, onModelUsed)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -269,9 +281,13 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         userRequest: String,
         gameMeta: String,
         history: List<ChatTurn>,
-        allowTextOnlyFallback: Boolean
+        allowTextOnlyFallback: Boolean,
+        onModelUsed: ((String, String) -> Unit)?
     ): Flow<String> = flow {
         val m = model()
+        val rawBaseName = runCatching { m.getBaseModelName() }.getOrNull().orEmpty().trim()
+        val formattedName = formatModelName(rawBaseName)
+        onModelUsed?.invoke(rawBaseName.ifEmpty { "gemini-nano" }, formattedName)
         val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val hasImage = validBitmap != null
         val hasPageText = pageText.isNotBlank()
@@ -296,7 +312,9 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         var lastError: Throwable? = null
         for ((idx, attempt) in attempts.withIndex()) {
             val scaled = if (attempt.maxImageEdge > 0 && validBitmap != null) {
-                scaleForInference(validBitmap, attempt.maxImageEdge)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    scaleForInference(validBitmap, attempt.maxImageEdge)
+                }
             } else {
                 null
             }
@@ -366,7 +384,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         private const val MAX_IMAGE_EDGE = 768
         private const val COMPACT_IMAGE_EDGE = 512
         private const val MAX_NANO_PAGE_TEXT_CHARS = 1800
-        private const val MAX_API_PAGE_TEXT_CHARS = 3400
+        private const val MAX_API_PAGE_TEXT_CHARS = 4800
         private const val MAX_NANO_HISTORY_CHARS = 700
 
         private val EXPLICIT_NO_SPOILER_RE = Regex(
@@ -474,7 +492,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
                     hasPageText ->
                         append("Use the extracted DOM/SVG/tile state in <board_context> carefully. ")
                 }
-                append("Cross-check every visible constraint—tile colors/states, eliminated keyboard letters, row/column headers, clue wordplay and exact letter counts, or geographic cues (script, road markings, driving side, architecture, flora, terrain)—and verify your candidate satisfies all constraints before answering. ")
+                append("Cross-check every visible constraint—locked/correct tile positions, yellow/present letters (must appear in a different position), gray/absent keyboard letters (must not appear unless duplicated), row/column headers, clue wordplay and exact letter counts, or geographic cues (script, road markings, driving side, architecture, flora, terrain)—and verify your candidate satisfies all constraints before answering. ")
                 if (hintOnly) {
                     append("Give a brief, helpful hint (1-3 short sentences) that nudges the player forward without revealing the final answer.")
                 } else {
@@ -487,8 +505,8 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
             pageText: String,
             userRequest: String
         ): String {
-            val cleanText = pageText.trim().take(MAX_API_PAGE_TEXT_CHARS)
-            val req = userRequest.trim()
+            val cleanText = GeminiApiClient.safeTruncateUtf16(pageText.trim(), MAX_API_PAGE_TEXT_CHARS)
+            val req = GeminiApiClient.sanitizeJsonText(userRequest.trim())
             return buildString {
                 if (cleanText.isNotEmpty()) {
                     append("<board_context>\n").append(cleanText).append("\n</board_context>\n\n")
@@ -505,7 +523,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
             gameMeta: String = "",
             history: List<ChatTurn> = emptyList()
         ): String {
-            val cleanText = pageText.trim().take(MAX_NANO_PAGE_TEXT_CHARS)
+            val cleanText = GeminiApiClient.safeTruncateUtf16(pageText.trim(), MAX_NANO_PAGE_TEXT_CHARS)
             val sys = buildSystemInstruction(
                 gameName = gameName,
                 gameMeta = gameMeta,
@@ -518,13 +536,14 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
                 val recent = history.takeLast(4)
                 val histSb = StringBuilder()
                 for (turn in recent) {
-                    val u = turn.user.trim().take(120)
-                    val a = turn.assistant.trim().take(180)
+                    val u = GeminiApiClient.safeTruncateUtf16(turn.user.trim(), 120)
+                    val a = GeminiApiClient.safeTruncateUtf16(turn.assistant.trim(), 180)
                     if (u.isNotEmpty() && a.isNotEmpty()) {
                         histSb.append("Player: ").append(u).append("\nAssistant: ").append(a).append("\n")
                     }
                 }
-                val histText = histSb.toString().trim().takeLast(MAX_NANO_HISTORY_CHARS)
+                val rawTail = histSb.toString().trim().takeLast(MAX_NANO_HISTORY_CHARS)
+                val histText = GeminiApiClient.sanitizeJsonText(rawTail)
                 if (histText.isNotEmpty()) {
                     sb.append("\n<recent_conversation>\n").append(histText).append("\n</recent_conversation>\n")
                 }
@@ -532,28 +551,32 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
             if (cleanText.isNotEmpty()) {
                 sb.append("\n<board_context>\n").append(cleanText).append("\n</board_context>\n")
             }
-            sb.append("\nPlayer request: ").append(userRequest.trim())
+            sb.append("\nPlayer request: ").append(GeminiApiClient.sanitizeJsonText(userRequest.trim()))
             return sb.toString()
         }
 
         fun formatModelName(raw: String): String {
-            val s = raw.trim()
+            val s = raw.trim().removePrefix("models/")
             if (s.isEmpty()) return "Gemini Nano"
-            val gemmaMatch = Regex("gemma[-_ ]?([0-9]+[a-z0-9.]*)", RegexOption.IGNORE_CASE).find(s)
-            if (gemmaMatch != null) return "Gemma ${gemmaMatch.groupValues[1]}"
-            val vMatch = Regex("nano[-_ ]?v?(\\d+)", RegexOption.IGNORE_CASE).find(s)
+            if (GeminiApiClient.isApiProfile(s) ||
+                s.startsWith("gemini-helium", ignoreCase = true) ||
+                s.contains("helium", ignoreCase = true) ||
+                s.startsWith("gemini-3.", ignoreCase = true) ||
+                s.startsWith("gemini-4", ignoreCase = true)
+            ) {
+                return GeminiApiClient.displayNameForModelId(s)
+            }
+            val gemmaMatch = Regex("gemma[-_ ]?([0-9]+[a-z0-9.]*(?:[-_][a-z0-9.]+)?)", RegexOption.IGNORE_CASE).find(s)
+            if (gemmaMatch != null) return "Gemma ${gemmaMatch.groupValues[1].replace('_', '-')}"
+            val vMatch = Regex("nano[-_ ]?v?([0-9]+(?:\\.[0-9]+)?)", RegexOption.IGNORE_CASE).find(s)
             if (vMatch != null) return "Gemini Nano ${vMatch.groupValues[1]}"
+            if (s.equals("nano", ignoreCase = true) || s.contains("gemini-nano", ignoreCase = true) || s.contains("gemini_nano", ignoreCase = true)) {
+                return "Gemini Nano"
+            }
             return s
         }
 
-        fun formatShortModelName(raw: String): String {
-            val s = raw.trim()
-            if (s.isEmpty()) return "Nano"
-            if (s.contains("gemma", ignoreCase = true)) return "Gemma"
-            val vMatch = Regex("nano[-_ ]?v?(\\d+)", RegexOption.IGNORE_CASE).find(s)
-            if (vMatch != null) return "Nano ${vMatch.groupValues[1]}"
-            return s
-        }
+        fun formatShortModelName(raw: String): String = formatModelName(raw)
 
         private fun scaleForInference(src: Bitmap, maxEdge: Int = MAX_IMAGE_EDGE): Bitmap {
             val w = src.width

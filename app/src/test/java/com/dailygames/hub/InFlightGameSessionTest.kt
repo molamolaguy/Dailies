@@ -100,4 +100,17 @@ class InFlightGameSessionTest {
         val legacy = fresh.copy(savedAt = 0L)
         assertFalse(legacy.isStale(now))
     }
+
+    @Test
+    fun explicitlyClearedTombstoneBlocksStaleDiskReadUntilNewSave() {
+        val file = tempFile()
+        val snap = InFlightGameSession.Snapshot("wordle", false, 5_000L, 1_000L, "", false, "", savedAt = System.currentTimeMillis())
+        // First consume sets explicitlyCleared = true.
+        assertNull(InFlightGameSession.consumeFromState(file))
+        // Simulate a late disk write racing after clear/consume without a fresh save() clearing the tombstone.
+        assertTrue(InFlightGameSession.saveToFile(file, snap))
+        assertNull(InFlightGameSession.consumeFromState(file))
+        // Once the disk copy is directly read after tombstone reset via saveToFile cleanup, ensure file stays readable by raw reader.
+        assertNotNull(InFlightGameSession.consumeFromFile(file))
+    }
 }

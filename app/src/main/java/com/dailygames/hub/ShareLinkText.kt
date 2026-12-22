@@ -24,7 +24,7 @@ object ShareLinkText {
     )
 
     private val WEB_URL_PARTS = Regex(
-        """^https?://(?:[^/?#@\\]*@)?([^/?#:\\]+)(?::[0-9]+)?([^?#]*)(?:\?(.*))?$""",
+        """^https?://(?:[^/?#@\\]*@)?([^/?#:\\]+)(?::[0-9]+)?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
 
@@ -62,6 +62,12 @@ object ShareLinkText {
             host = m.groupValues[1].lowercase(Locale.US).removePrefix("www.")
             path = m.groupValues[2]
             q = m.groupValues[3].ifEmpty { null }
+            frag = m.groupValues[4].ifEmpty { null }
+            // In unencoded share text like `?text=Queens #540 | 1:42`, `#540...` is part of the query text, not a fragment.
+            if (q != null && frag != null && (frag[0].isDigit() || frag.any { it.isWhitespace() })) {
+                q = "$q#$frag"
+                frag = null
+            }
         }
         if (host.isNullOrBlank() || (q.isNullOrEmpty() && frag.isNullOrEmpty())) return null
         val where = host + path

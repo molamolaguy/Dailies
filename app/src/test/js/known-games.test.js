@@ -148,4 +148,14 @@ test('expanded catalog contains 945+ live games, excludes dead/bogon domains, an
   assert.equal(known.CATALOG.some((e) => /^0\b/.test(String(e.maxTries || '').trim())), false);
   assert.equal(known.find('https://www.nytimes.com/crosswords/game/mini').name, 'Mini Crossword');
   assert.equal(known.find('https://www.nytimes.com/crosswords/game/daily').name, 'The Crossword');
+
+  // Multi-game portal subpath entries must not accept a redirect to the portal root.
+  const wordle = known.CATALOG.find((e) => e.name === 'Wordle');
+  const prevWordleUrl = wordle.url;
+  const rejected = known.applyLinkUpdates({
+    updates: { 'nytimes.com/games/wordle': { status: 'moved', url: 'https://www.nytimes.com/' } }
+  });
+  assert.equal(rejected, 0);
+  assert.equal(wordle.url, prevWordleUrl);
+  known.applyLinkUpdates({ updates: {} });
 });
