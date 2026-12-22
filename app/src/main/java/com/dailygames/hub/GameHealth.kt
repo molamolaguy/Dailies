@@ -32,7 +32,11 @@ object GameHealth {
         "Sec-Fetch-Site" to "none",
         "Sec-Fetch-User" to "?1"
     )
-    private val DEAD_TITLE_RE = Regex("""^(?:404\b|410\b|page not found\b|not found\b|error 404\b)""", RegexOption.IGNORE_CASE)
+    private val DEAD_TITLE_RE = Regex(
+        """^(?:404\b|410\b|page not found\b|not found\b|error 404\b)|domain\b[^.\n]{0,30}\bparked|domain is for sale|this site can'?t be reached|account suspended|suspended domain""",
+        RegexOption.IGNORE_CASE
+    )
+    private val HTML_TITLE_RE = Regex("""<title[^>]*>([\s\S]*?)</title>""", RegexOption.IGNORE_CASE)
 
     data class Game(val id: String, val url: String, val icon: String)
 
@@ -71,14 +75,26 @@ object GameHealth {
     // ---- Dead links ----
 
     /** Pure: what a fetch result means for a game link. */
-    fun classify(originalUrl: String, code: Int?, finalUrl: String?, botCheck: Boolean): Pair<String, String?> {
+    fun classify(
+        originalUrl: String,
+        code: Int?,
+        finalUrl: String?,
+        botCheck: Boolean,
+        allPermanentRedirects: Boolean = true
+    ): Pair<String, String?> {
         if (code == null) return "unreachable" to null
         if (botCheck || code == 401 || code == 403 || code == 429) return "blocked" to null
         if (code == 404 || code == 410) return "dead" to null
         if (code >= 400) return "error" to null
-        val from = siteOf(originalUrl)
-        val to = finalUrl?.let { siteOf(it) }
-        if (to != null && from != null && to != from) return "moved" to finalUrl
+        val fromHost = siteOf(originalUrl)
+        val toHost = finalUrl?.let { siteOf(it) }
+        val fromSite = fromHost?.let { AdBlockEngine.siteOf(it).ifBlank { it } }
+        val toSite = toHost?.let { AdBlockEngine.siteOf(it).ifBlank { it } }
+        if (allPermanentRedirects && finalUrl != null && !CatalogLinkChecker.isAuthOrWallUrl(finalUrl) &&
+            toSite != null && fromSite != null && toSite != fromSite
+        ) {
+            return "moved" to finalUrl
+        }
         return "ok" to null
     }
 
@@ -114,17 +130,27 @@ object GameHealth {
                 maxBytes = 64 * 1024,
                 deadlineMs = 12_000
             )
-            val bot = resp != null && resp.code in 200..299 && WebsiteScraper.looksLikeBotChallenge(String(resp.body, Charsets.UTF_8))
+            val bodyText = if (resp != null && resp.code in 200..299) String(resp.body, Charsets.UTF_8) else ""
+            val bot = bodyText.isNotEmpty() && WebsiteScraper.looksLikeBotChallenge(bodyText)
+            val softDead = !bot && bodyText.isNotEmpty() && run {
+                val title = HTML_TITLE_RE.find(bodyText)?.groupValues?.get(1)?.let { WebsiteScraper.decodeHtmlEntities(it).trim() }.orEmpty()
+                title.isNotEmpty() && DEAD_TITLE_RE.containsMatchIn(title)
+            }
             // A 403/503 from a bot wall still means the site is there.
             val wall = resp != null && resp.code in setOf(403, 503) && (resp.headers["server"].orEmpty().contains("cloudflare", true) || resp.headers.containsKey("cf-ray"))
-            val (status, moved) = classify(g.url, resp?.code, resp?.finalUrl, bot || wall)
+            val (status, moved) = if (softDead) {
+                "dead" to null
+            } else {
+                classify(g.url, resp?.code, resp?.finalUrl, bot || wall, resp?.allPermanentRedirects ?: true)
+            }
             JSONObject().put("id", g.id).put("status", status).put("code", resp?.code ?: 0).apply { if (moved != null) put("finalUrl", moved) }
         }
         val out = JSONArray()
+        val renderDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(24_000L)
         results.forEachIndexed { i, r ->
-            var item = r ?: JSONObject().put("id", games[i].id).put("status", "unreachable").put("code", 0)
+            var item = r ?: JSONObject().put("id", games[i].id).put("status", "skipped").put("code", 0)
             val status = item.optString("status")
-            if (renderFallback != null && (status == "blocked" || status == "unreachable")) {
+            if (renderFallback != null && (status == "blocked" || status == "unreachable") && System.nanoTime() < renderDeadlineNs) {
                 val rendered = runCatching { renderFallback(games[i].url) }.getOrNull()
                 val recovered = classifyRendered(games[i].url, rendered)
                 if (recovered != null) {
@@ -214,24 +240,44 @@ object GameHealth {
         renderFallback: ((String) -> JSONObject?)? = null
     ): String {
         val games = parseGames(json)
-        val results = inParallel(games) { g ->
-            val width = { url: String ->
-                val cachedIcon = cache?.takeIf { it.isCached(url) }?.load(url)
-                if (cachedIcon != null) iconWidth(cachedIcon.bytes, cachedIcon.mimeType)
-                else FaviconCache.download(url)?.let { (b, m) -> iconWidth(b, m) } ?: 0
-            }
+        fun measureAndStore(url: String): Int {
+            val cachedIcon = cache?.takeIf { it.isCached(url) }?.load(url)
+            if (cachedIcon != null) return iconWidth(cachedIcon.bytes, cachedIcon.mimeType)
+            val downloaded = FaviconCache.download(url) ?: return 0
+            val (b, m) = downloaded
+            val w = iconWidth(b, m)
+            if (w > 0) cache?.put(url, b, m)
+            return w
+        }
+        data class PassOne(val game: Game, val currentWidth: Int, val scrapedIcon: String, val ok: Boolean)
+        val firstPass = inParallel(games) { g ->
             val isS2 = isGoogleS2Fallback(g.icon)
-            val current = if (g.icon.startsWith("http", true) && !isS2) width(g.icon) else 0
-            var scrapeRes = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false) }.getOrNull()
+            val current = if (g.icon.startsWith("http", true) && !isS2) measureAndStore(g.icon) else 0
+            val scrapeRes = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false) }.getOrNull()
+            val scraped = scrapeRes?.optJSONObject("parsed")?.optString("faviconUrl").orEmpty()
+            PassOne(g, current, scraped, scrapeRes?.optBoolean("ok", false) == true)
+        }
+        val renderDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(24_000L)
+        val out = JSONArray()
+        firstPass.forEachIndexed { idx, p1 ->
+            val g = p1?.game ?: games[idx]
+            val current = p1?.currentWidth ?: 0
+            var scraped = p1?.scrapedIcon.orEmpty()
             var renderedIconPair: Pair<String, Int>? = null
-            if (renderFallback != null && (scrapeRes == null || !scrapeRes.optBoolean("ok", false))) {
+            if (renderFallback != null && p1?.ok != true && System.nanoTime() < renderDeadlineNs) {
                 val rendered = runCatching { renderFallback(g.url) }.getOrNull()
                 if (rendered != null) {
                     renderedIconPair = cacheRenderedIcon(rendered, cache)
-                    scrapeRes = runCatching { WebsiteScraper.fetchAndScrape(g.url, fetchExtras = false) { rendered } }.getOrNull() ?: scrapeRes
+                    val renderedIcon = rendered.optString("icon").trim()
+                    if (scraped.isBlank() || isGoogleS2Fallback(scraped)) {
+                        if (renderedIcon.startsWith("http://", true) || renderedIcon.startsWith("https://", true)) {
+                            scraped = renderedIcon
+                        } else if (renderedIcon.isNotBlank()) {
+                            WebsiteScraper.resolveUrl(rendered.optString("url").ifBlank { g.url }, renderedIcon)?.let { scraped = it }
+                        }
+                    }
                 }
             }
-            val scraped = scrapeRes?.optJSONObject("parsed")?.optString("faviconUrl").orEmpty()
             val origin = originOf(g.url)
             val candidateUrls = listOfNotNull(
                 renderedIconPair?.first,
@@ -239,16 +285,13 @@ object GameHealth {
                 origin?.let { "$it/apple-touch-icon.png" }
             ).distinct().filter { it != g.icon }
             val candidates = candidateUrls.map { u ->
-                val w = if (renderedIconPair?.first == u) renderedIconPair.second else width(u)
+                val w = if (renderedIconPair?.first == u) renderedIconPair.second else measureAndStore(u)
                 u to w
             }
             val better = pickBetter(current, candidates)
-            // Same address but the cached copy may be an old, smaller one: fetch it again next time.
-            if (better == null && current > 0) cache?.forget(g.icon)
-            JSONObject().put("id", g.id).apply { if (better != null) put("icon", better) }
+            if (better != null && current > 0) cache?.forget(g.icon)
+            out.put(JSONObject().put("id", g.id).apply { if (better != null) put("icon", better) })
         }
-        val out = JSONArray()
-        results.forEach { r -> if (r != null) out.put(r) }
         return out.toString()
     }
 

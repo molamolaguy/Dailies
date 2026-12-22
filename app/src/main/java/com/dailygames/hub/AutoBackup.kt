@@ -110,12 +110,23 @@ object AutoBackup {
 
     /** The backup file's content, in the same format as the hub's Save Backup. */
     fun payload(stateJson: String, appVersion: String, now: Date): String? {
+        val check = HubStateStore.inspectRoot(stateJson)
+        if (check.valid && check.hasGamesArray && !check.hasBackupHeaderKey && check.openBraceIndex >= 0) {
+            val exportedAtLocal = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now)
+            val header = "\"app\":\"Dailies\",\"version\":${JSONObject.quote(appVersion)},\"exportedAt\":${now.time},\"exportedAtLocal\":${JSONObject.quote(exportedAtLocal)},\"automatic\":true,"
+            return StringBuilder(stateJson.length + header.length)
+                .append(stateJson, 0, check.openBraceIndex + 1)
+                .append(header)
+                .append(stateJson, check.openBraceIndex + 1, stateJson.length)
+                .toString()
+        }
         val state = runCatching { JSONObject(stateJson) }.getOrNull() ?: return null
         if (!state.has("games")) return null
         return JSONObject()
             .put("app", "Dailies")
             .put("version", appVersion)
             .put("schemaVersion", state.opt("schemaVersion") ?: JSONObject.NULL)
+            .put("exportedAt", now.time)
             .put("exportedAtLocal", SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(now))
             .put("automatic", true)
             .put("settings", state.opt("settings") ?: JSONObject())
@@ -153,8 +164,9 @@ object AutoBackup {
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
         val content = payload(state, version, now)
         if (content.isNullOrBlank()) {
-            if (force) {
-                val errMsg = if (state == HubStateStore.READ_ERROR || state.isNotBlank()) {
+            val unreadable = state == HubStateStore.READ_ERROR || state.isNotBlank()
+            if (unreadable || force) {
+                val errMsg = if (unreadable) {
                     "Your saved Dailies data couldn't be read for backup."
                 } else {
                     "Nothing to back up yet — add or play a game first."
@@ -183,12 +195,14 @@ object AutoBackup {
                 it.write(bytes)
                 it.flush()
             }
+            val newDocId = runCatching { DocumentsContract.getDocumentId(doc) }.getOrNull()
             createdDoc = null
-            prune(ctx, tree)
+            prune(ctx, tree, newDocId)
             p.edit(commit = true) { putLong(KEY_LAST_AT, nowMs); putString(KEY_LAST_NAME, name); remove(KEY_LAST_ERROR) }
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             createdDoc?.let { doc -> runCatching { DocumentsContract.deleteDocument(resolver, doc) } }
+            if (e is Error) throw e
             val msg = if (e is SecurityException) "Dailies lost access to the backup folder. Choose it again."
             else "The last automatic backup failed. Check the folder still exists."
             p.edit(commit = true) { putString(KEY_LAST_ERROR, msg) }
@@ -196,7 +210,7 @@ object AutoBackup {
         }
     }
 
-    private fun prune(ctx: Context, tree: Uri) {
+    private fun prune(ctx: Context, tree: Uri, excludeDocId: String? = null) {
         val resolver = ctx.contentResolver
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val validEntries = ArrayList<Pair<String, String>>()
@@ -214,6 +228,7 @@ object AutoBackup {
                     val displayName = c.getString(1) ?: continue
                     val mime = c.getString(2)
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    if (docId == excludeDocId) continue
                     val hasZeroSize = !c.isNull(3) && c.getLong(3) <= 0L
                     if (hasZeroSize) {
                         if (BACKUP_NAME_RE.matches(displayName)) emptyOrphans += docId
@@ -226,7 +241,8 @@ object AutoBackup {
         emptyOrphans.forEach { docId ->
             runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, docId)) }
         }
-        entriesToPrune(validEntries).forEach { (_, docId) ->
+        val keepCount = if (excludeDocId != null) (KEEP - 1).coerceAtLeast(0) else KEEP
+        entriesToPrune(validEntries, keep = keepCount).forEach { (_, docId) ->
             runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, docId)) }
         }
     }

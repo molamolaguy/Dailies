@@ -234,8 +234,45 @@ object StreakReminders {
 
     fun setLeadMinutes(ctx: Context, minutes: Int) {
         val m = if (minutes in StreakReminderPlanner.ALLOWED_LEAD_MINUTES) minutes else 0
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putInt(KEY_LEAD, m) }
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prev = prefs.getInt(KEY_LEAD, 0)
+        if (prev == m) return
+        prefs.edit(commit = true) { putInt(KEY_LEAD, m) }
+        if (m in 1 until prev) {
+            synchronized(ScheduleLock) {
+                val nowMs = System.currentTimeMillis()
+                val games = GameStore.load(ctx)
+                val newLeadMs = m * 60_000L
+                val toClear = HashSet<String>()
+                for (i in 0 until games.length()) {
+                    val g = games.optJSONObject(i) ?: continue
+                    val id = g.optString("id")
+                    if (id.isEmpty()) continue
+                    if (g.has("reminderMinutes") && g.optInt("reminderMinutes", -1) >= 0) continue
+                    val time = g.optString("resetTime", "00:00")
+                    val zone = g.optString("resetZone", "local")
+                    val key = GameStore.cycleKey(time, zone, nowMs)
+                    if (g.optString("loggedCycle") == key) continue
+                    if (prefs.getString(REMINDED_PREFIX + id, null) != key) continue
+                    val untilReset = GameStore.msUntilNextReset(time, zone, nowMs)
+                    if (untilReset > newLeadMs + StreakReminderPlanner.SLACK_MS) toClear += id
+                }
+                if (toClear.isNotEmpty()) {
+                    prefs.edit(commit = true) { toClear.forEach { remove(REMINDED_PREFIX + it) } }
+                }
+            }
+        }
         schedule(ctx)
+    }
+
+    /** Clears `reminded_<id>` entries for games whose reset schedule changed. */
+    fun clearReminded(ctx: Context, gameIds: Set<String>) {
+        if (gameIds.isEmpty()) return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existing = gameIds.map { REMINDED_PREFIX + it }.filter { prefs.contains(it) }
+        if (existing.isNotEmpty()) {
+            prefs.edit(commit = true) { existing.forEach { remove(it) } }
+        }
     }
 
     /** Removes `reminded_<id>` entries for games no longer in [activeIds]. */
@@ -400,12 +437,19 @@ object StreakReminders {
         val at = plannerFor(ctx).nextCheck(games, nowMs, leadMs) { prefs.getString(REMINDED_PREFIX + it, null) }
         if (at == null) { runCatching { am.cancel(pendingIntent(ctx)) }; return }
         val targetAt = if (minAtMs > 0L) maxOf(at, minAtMs) else at
-        // A reminder minutes late is fine, so an inexact alarm is enough when exact ones aren't allowed.
+        val exact = ResetAlarms.canScheduleExact(ctx)
+        val triggerAt = if (!exact && targetAt - nowMs > 30 * 60_000L) {
+            ResetAlarms.nextTrigger(targetAt, nowMs, exact = false)
+        } else {
+            targetAt
+        }
+        // A reminder minutes late is fine, so an inexact alarm (staged halfway if >30m out) is enough when exact ones aren't allowed.
         try {
-            if (ResetAlarms.canScheduleExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx))
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent(ctx))
         } catch (_: Exception) {
-            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, targetAt, pendingIntent(ctx)) }
+            val fallbackAt = if (targetAt - nowMs > 30 * 60_000L) ResetAlarms.nextTrigger(targetAt, nowMs, exact = false) else targetAt
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fallbackAt, pendingIntent(ctx)) }
         }
     }
 

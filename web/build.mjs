@@ -57,9 +57,11 @@ const head = [
   `<script src="${v('web.js')}"></script>`
 ].map((l) => `  ${l}`).join('\n');
 
+const csp = /(<meta http-equiv="Content-Security-Policy"[^>]*>\r?\n)/;
 const viewport = /(<meta name="viewport"[^>]*>\r?\n)/;
-if (!viewport.test(html)) throw new Error('index.html: viewport meta not found');
-html = html.replace(viewport, `$1${head}\n`);
+if (csp.test(html)) html = html.replace(csp, `$1${head}\n`);
+else if (viewport.test(html)) html = html.replace(viewport, `$1${head}\n`);
+else throw new Error('index.html: viewport/CSP meta not found');
 for (const name of ['app.css', 'hub-core.js', 'hub-ui-helpers.js', 'known-games.js']) {
   const before = html;
   html = html.replace(new RegExp(`(src|href)="${name.replaceAll('.', '\\.')}"`, 'g'), `$1="${v(name)}"`);
@@ -79,13 +81,17 @@ appCss = appCss.replace(
 );
 writeFileSync(join(out, 'app.css'), appCss);
 
-// The URLs the page really requests: versioned where index.html or app.css links them, plain only for
-// unversioned manifest icons (icon-512.png, maskable-512.png) not already in versioned.
+// The URLs the page really requests: versioned where index.html or app.css links them, plus every
+// unversioned manifest icon (including icons/icon-192.png, icon-512.png, maskable-512.png).
 const fontFiles = copies.map(([, to]) => to).filter((to) => to.startsWith('fonts/') && to.endsWith('.woff2'));
 const versioned = ['app.css', 'hub-core.js', 'hub-ui-helpers.js', 'known-games.js', 'web.js', 'web.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-180.png', ...fontFiles];
+const manifestIcons = JSON.parse(readFileSync(join(web, 'manifest.webmanifest'), 'utf8')).icons.map((i) => i.src);
 const versionedSet = new Set(versioned);
-const plain = copies.map(([, to]) => to).filter((to) => to.startsWith('icons/') && !versionedSet.has(to));
+const plain = [...new Set([
+  ...copies.map(([, to]) => to).filter((to) => to.startsWith('icons/') && !versionedSet.has(to)),
+  ...manifestIcons
+])];
 const files = ['./', 'index.html', ...versioned.map(v), ...plain];
 const sw = swSrc
   .replace('__VERSION__', version)

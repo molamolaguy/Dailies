@@ -120,13 +120,18 @@ class GameRepository(
      * Newly added games or games whose resetTime/resetZone changed are re-anchored to the
      * current cycle key so editing a game's schedule never triggers a false reset notification (K8).
      */
-    fun sync(json: String) = synchronized(ScheduleLock) { syncLocked(json) }
+    fun sync(json: String) {
+        synchronized(ScheduleLock) { syncLocked(json) }
+    }
 
-    private fun syncLocked(json: String) {
+    internal fun syncWithScheduleChanges(json: String): Set<String> =
+        synchronized(ScheduleLock) { syncLocked(json) }
+
+    private fun syncLocked(json: String): Set<String> {
         val games = try {
             JSONArray(json)
         } catch (e: Exception) {
-            return
+            return emptySet()
         }
 
         val previousSchedules = mutableMapOf<String, Pair<String, String>>()
@@ -145,6 +150,7 @@ class GameRepository(
         val knownAnchors = HashSet(existingKeys)
         val now = clock()
         val currentIds = HashSet<String>()
+        val changedScheduleIds = HashSet<String>()
         val puts = LinkedHashMap<String, String>()
         puts[GameStore.KEY_GAMES] = games.toString()
 
@@ -159,6 +165,7 @@ class GameRepository(
             val prevSchedule = previousSchedules[id]
             val scheduleChanged = prevSchedule != null &&
                 (prevSchedule.first != resetTime || !prevSchedule.second.equals(resetZone, ignoreCase = true))
+            if (scheduleChanged) changedScheduleIds += id
             // While alerts were off the anchor may not have moved for days; turning them back on must
             // not announce a puzzle that came out before that.
             val alertsReEnabled = previouslyEnabled[id] == false && g.optBoolean("notifyEnabled", true)
@@ -179,6 +186,7 @@ class GameRepository(
             puts.forEach { (k, v) -> putString(k, v) }
             staleKeys.forEach { remove(it) }
         }
+        return changedScheduleIds
     }
 
     /**
@@ -236,13 +244,20 @@ class GameRepository(
             val last = lastNotifiedKey(id) ?: continue
             if (!CYCLE_KEY_RE.matches(last)) continue
             val current = GameStore.cycleKey(g.optString("resetTime", "00:00"), g.optString("resetZone", "local"), nowMs, localTimeZone)
-            if (current > last) return true
+            if (current > last && (!GameStore.isAlreadyDoneInCycle(g, current) || (includeMutedPreload && GameStore.hasPreloadableUrl(g)))) return true
         }
         return false
     }
 
     fun setNotifiedKey(id: String, key: String) {
         storage.putString(GameStore.NOTIFIED_PREFIX + id, key)
+    }
+
+    fun setNotifiedKeys(updates: Map<String, String>) {
+        if (updates.isEmpty()) return
+        storage.edit {
+            updates.forEach { (id, key) -> putString(GameStore.NOTIFIED_PREFIX + id, key) }
+        }
     }
 
     fun saveGames(games: JSONArray) {
@@ -273,7 +288,7 @@ object GameStore {
 
     /** Saves the list. Newly seen games or schedule changes are anchored to the current cycle. */
     fun sync(ctx: Context, json: String) {
-        repository(ctx).sync(json)
+        val changedScheduleIds = repository(ctx).syncWithScheduleChanges(json)
         runCatching {
             val arr = JSONArray(json)
             val activeIds = HashSet<String>()
@@ -281,6 +296,7 @@ object GameStore {
                 val id = arr.optJSONObject(i)?.optString("id").orEmpty()
                 if (id.isNotEmpty()) activeIds += id
             }
+            if (changedScheduleIds.isNotEmpty()) StreakReminders.clearReminded(ctx, changedScheduleIds)
             StreakReminders.prune(ctx, activeIds)
         }
     }
@@ -298,6 +314,13 @@ object GameStore {
         return u.startsWith("https://", ignoreCase = true) || u.startsWith("http://", ignoreCase = true)
     }
 
+    fun isAlreadyDoneInCycle(g: org.json.JSONObject, cycleKey: String): Boolean {
+        if (g.optString("loggedCycle") == cycleKey) return true
+        val status = g.optString("status")
+        return (status == "completed" || status == "failed" || status == "missed") &&
+            g.optString("lastCycleKey") == cycleKey
+    }
+
     fun hasUnannouncedReset(ctx: Context): Boolean = synchronized(ScheduleLock) { repository(ctx).hasUnannouncedReset() }
 
     fun hasUnprocessedReset(ctx: Context, includeMutedPreload: Boolean = false): Boolean =
@@ -305,6 +328,10 @@ object GameStore {
 
     fun setNotifiedKey(ctx: Context, id: String, key: String) {
         synchronized(ScheduleLock) { repository(ctx).setNotifiedKey(id, key) }
+    }
+
+    fun setNotifiedKeys(ctx: Context, updates: Map<String, String>) {
+        synchronized(ScheduleLock) { repository(ctx).setNotifiedKeys(updates) }
     }
 
     /**

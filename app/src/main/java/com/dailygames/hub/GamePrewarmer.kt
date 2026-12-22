@@ -95,11 +95,17 @@ class GamePrewarmer(
         scheduleWarmup(delayMs = 2500L)
     }
 
+    fun resumeAndSchedule(delayMs: Long = 300L) {
+        paused = false
+        scheduleWarmup(delayMs = delayMs)
+    }
+
     /**
      * Immediately pauses any active warming step when the user touches/scrolls/swipes the Hub and
      * pushes the next warmup out by [TOUCH_COOLDOWN_MS] (4,000ms) after the touch ends.
      */
     fun onUserInteraction(actionMasked: Int = -1) {
+        if (actionMasked == MotionEvent.ACTION_POINTER_UP) return
         val now = SystemClock.elapsedRealtime()
         touchHoldUntilElapsed = now + TOUCH_COOLDOWN_MS
         when (actionMasked) {
@@ -136,9 +142,14 @@ class GamePrewarmer(
         if (activeJob != null) {
             activeJob?.cancel()
             activeJob = null
-            runCatching { webView?.stopLoading() }
+            if (isLoading) {
+                isLoading = false
+                runCatching { webView?.stopLoading() }
+            }
         }
     }
+
+    @Volatile private var isLoading = false
 
     /** Halts any background warming immediately and releases the detached WebView (e.g. when leaving the Hub). */
     fun pauseAndStop() {
@@ -189,7 +200,7 @@ class GamePrewarmer(
                 val ready = collectReadyTargets(games, now)
                 if (ready.isEmpty() || paused || touchActive) return@launch
 
-                val unwarmed = ready.filter { t -> warmedCycles[t.id] != t.cycleKey }.take(MAX_GAMES_PER_PASS)
+                val unwarmed = ready.filter { t -> !isNativelyWarmed(t.id, t.cycleKey, now) }.take(MAX_GAMES_PER_PASS)
                 if (unwarmed.isNotEmpty()) {
                     for (target in unwarmed) {
                         if (paused || touchActive || !PageCache.enabled(appCtx) || !isUnmeteredNetwork()) break
@@ -207,17 +218,22 @@ class GamePrewarmer(
                         }
                         if (origins.isNotEmpty() && !paused && !touchActive) {
                             lastPreconnectAtElapsed = elapsed
-                            val base = origins.first() + "/"
-                            loadHtmlAndAwait(base, buildPreconnectHtml(origins), pageHost = null, timeoutMs = PRECONNECT_SETTLE_MS)
+                            for (origin in origins) {
+                                if (paused || touchActive || !PageCache.enabled(appCtx) || !isUnmeteredNetwork()) break
+                                val base = "$origin/"
+                                val hostOnly = runCatching { java.net.URL(base).host.lowercase(Locale.US) }.getOrNull()
+                                loadHtmlAndAwait(base, buildPreconnectHtml(listOf(origin)), pageHost = hostOnly, timeoutMs = PRECONNECT_SETTLE_MS)
+                            }
                         }
                     }
                 }
             } finally {
                 activeJob = null
-                runCatching {
-                    webView?.stopLoading()
-                    webView?.webViewClient = IDLE_CLIENT
+                if (isLoading) {
+                    isLoading = false
+                    runCatching { webView?.stopLoading() }
                 }
+                runCatching { webView?.webViewClient = IDLE_CLIENT }
             }
         }
     }
@@ -237,13 +253,12 @@ class GamePrewarmer(
             val html = buildWarmerHtml(resources, origins)
             val completed = loadHtmlAndAwait(effectiveUrl, html, pageHost, PER_GAME_TIMEOUT_MS)
             if (completed && !paused && !touchActive) {
-                warmedCycles[target.id] = target.cycleKey
-                warmedExpiry[target.id] = target.expiresAt
+                warmed[target.id] = WarmStamp(target.cycleKey, target.expiresAt)
             }
         } else {
             // Even when static HTTP fetch is challenged (e.g. Cloudflare), preconnect DNS + TLS in Chromium.
             val origin = PageCache.originOf(effectiveUrl) ?: return
-            loadHtmlAndAwait(effectiveUrl, buildPreconnectHtml(listOf(origin)), pageHost, PRECONNECT_SETTLE_MS)
+            loadHtmlAndAwait("$origin/", buildPreconnectHtml(listOf(origin)), pageHost, PRECONNECT_SETTLE_MS)
         }
     }
 
@@ -264,21 +279,45 @@ class GamePrewarmer(
         }
         val token = Any()
         var done = false
+        var pageFinished = false
+        val deadlineUptime = SystemClock.uptimeMillis() + timeoutMs
+        val lastSubresourceUptime = java.util.concurrent.atomic.AtomicLong(0L)
         val hostCache = ConcurrentHashMap<String, Boolean>()
         val blockAds = GamePrefs.blockAds(appCtx) && (pageHost == null || !GamePrefs.isSiteAllowed(appCtx, pageHost))
 
         fun finish(ok: Boolean) {
             if (done) return
             done = true
+            isLoading = false
             main.removeCallbacksAndMessages(token)
             runCatching { wv.stopLoading() }
             if (cont.isActive) cont.resume(ok)
         }
 
+        fun scheduleQuietSettle() {
+            if (done || !pageFinished) return
+            val nowUp = SystemClock.uptimeMillis()
+            val lastSub = lastSubresourceUptime.get()
+            val quietTarget = maxOf(nowUp, lastSub) + QUIET_SETTLE_MS
+            val target = minOf(quietTarget, deadlineUptime)
+            main.postAtTime({
+                if (done) return@postAtTime
+                val cur = SystemClock.uptimeMillis()
+                if (cur >= deadlineUptime || cur - lastSubresourceUptime.get() >= QUIET_SETTLE_MS - 20L) {
+                    finish(true)
+                } else {
+                    scheduleQuietSettle()
+                }
+            }, token, target)
+        }
+
         cont.invokeOnCancellation {
             main.post {
                 main.removeCallbacksAndMessages(token)
-                runCatching { wv.stopLoading() }
+                if (isLoading) {
+                    isLoading = false
+                    runCatching { wv.stopLoading() }
+                }
             }
         }
 
@@ -299,28 +338,34 @@ class GamePrewarmer(
                     val engine = AdBlocker.network(0)
                     val urlStr = u.toString()
                     val headers = req.requestHeaders
+                    val secFetchDest = headers?.get("Sec-Fetch-Dest")
                     val type = AdBlockEngine.inferType(
                         urlStr,
                         headers?.get("Accept"),
                         false,
                         headers?.get("X-Requested-With"),
-                        headers?.get("Sec-Fetch-Dest")
+                        secFetchDest
                     )
-                    if (engine != null && engine.shouldBlock(urlStr, pageHost, type)) return blockedResponse()
+                    if (engine != null && engine.shouldBlock(urlStr, pageHost, type, secFetchDest)) return blockedResponse()
                 }
+                lastSubresourceUptime.set(SystemClock.uptimeMillis())
                 // Returning null lets Chromium fetch over HTTP/2 + Brotli into its native partitioned cache.
                 return null
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                // Brief settle after onload so modulepreload child imports also commit to disk cache.
-                main.postAtTime({ finish(true) }, token, SystemClock.uptimeMillis() + 180L)
+                pageFinished = true
+                if (lastSubresourceUptime.get() == 0L) {
+                    lastSubresourceUptime.set(SystemClock.uptimeMillis())
+                }
+                scheduleQuietSettle()
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 main.post {
                     if (webView === view) {
                         webView = null
+                        isLoading = false
                         runCatching {
                             (view?.parent as? ViewGroup)?.removeView(view)
                             view?.destroy()
@@ -332,12 +377,14 @@ class GamePrewarmer(
             }
         }
 
-        main.postAtTime({ finish(false) }, token, SystemClock.uptimeMillis() + timeoutMs)
+        main.postAtTime({ finish(false) }, token, deadlineUptime)
+        isLoading = true
         runCatching {
             wv.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
         }.onFailure { finish(false) }
     }
 
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun ensureWebView(): WebView? {
         webView?.let { return it }
         // Keep completely detached from the Activity view tree so view traversal, insets, and input never see it.
@@ -348,8 +395,8 @@ class GamePrewarmer(
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             settings.apply {
-                // Never execute JavaScript in the warmer: zero timer starts, zero storage mutations, zero audio.
-                javaScriptEnabled = false
+                // Warmer HTML contains zero <script> tags; JS enabled matches GameActivity's Chromium cache/preload partitioning.
+                javaScriptEnabled = true
                 domStorageEnabled = false
                 allowFileAccess = false
                 allowContentAccess = false
@@ -369,6 +416,7 @@ class GamePrewarmer(
     private fun destroyWebView() {
         val wv = webView ?: return
         webView = null
+        isLoading = false
         runCatching {
             wv.stopLoading()
             wv.webViewClient = IDLE_CLIENT
@@ -389,33 +437,30 @@ class GamePrewarmer(
         private const val MAX_GAMES_PER_PASS = 8
         private const val MAX_PRECONNECT_ORIGINS = 6
         private const val PER_GAME_TIMEOUT_MS = 4_000L
+        private const val QUIET_SETTLE_MS = 220L
         private const val PRECONNECT_SETTLE_MS = 900L
         private const val PRECONNECT_COOLDOWN_MS = 45_000L
         private val IDLE_CLIENT = WebViewClient()
 
-        private val warmedCycles = ConcurrentHashMap<String, String>()
-        private val warmedExpiry = ConcurrentHashMap<String, Long>()
+        private data class WarmStamp(val cycleKey: String, val expiresAt: Long)
+        private val warmed = ConcurrentHashMap<String, WarmStamp>()
 
         /** Whether [gameId] has completed Chromium-native HTTP cache warming for [cycleKey] (or any active unexpired cycle when null). */
         fun isNativelyWarmed(gameId: String, cycleKey: String? = null, nowMs: Long = System.currentTimeMillis()): Boolean {
-            val warmed = warmedCycles[gameId] ?: return false
-            val exp = warmedExpiry[gameId] ?: 0L
-            if (exp > 0L && nowMs >= exp) {
-                warmedCycles.remove(gameId)
-                warmedExpiry.remove(gameId)
+            val stamp = warmed[gameId] ?: return false
+            if (stamp.expiresAt > 0L && nowMs >= stamp.expiresAt) {
+                warmed.remove(gameId, stamp)
                 return false
             }
-            return cycleKey == null || warmed == cycleKey
+            return cycleKey == null || stamp.cycleKey == cycleKey
         }
 
         fun forgetGame(gameId: String) {
-            warmedCycles.remove(gameId)
-            warmedExpiry.remove(gameId)
+            warmed.remove(gameId)
         }
 
         fun clearWarmedState() {
-            warmedCycles.clear()
-            warmedExpiry.clear()
+            warmed.clear()
         }
 
         private fun collectReadyTargets(

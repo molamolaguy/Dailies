@@ -28,9 +28,9 @@
     var z0 = zoomFactor();
     host.style.cssText = 'position:fixed;left:0;right:0;top:0;height:0;z-index:2147483647;pointer-events:none;' + (z0 !== 1 ? 'zoom:' + (1 / z0) + ';' : '');
     var root = host.attachShadow ? host.attachShadow({ mode: 'closed' }) : host;
-    root.innerHTML = '<style>.r{position:absolute;left:50%;top:0;width:40px;height:40px;margin-left:-20px;border-radius:50%;'
+    root.innerHTML = '<style>.r{position:absolute;left:50%;top:calc(env(safe-area-inset-top, 0px) + 36px);width:40px;height:40px;margin-left:-20px;border-radius:50%;'
       + 'background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;'
-      + 'transform:translateY(-48px);opacity:0;transition:none}'
+      + 'transform:translateY(-84px);opacity:0;transition:none}'
       + '.a{width:22px;height:22px;border-radius:50%;border:3px solid ' + COLOR + ';border-top-color:transparent;box-sizing:border-box}'
       + '.r.go .a{border-color:' + COLOR + ';border-top-color:transparent}'
       + '.r.spin .a{animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}</style>'
@@ -76,13 +76,16 @@
     for (var n = el; n && n !== document.documentElement;) {
       if (n.nodeType === 1) {
         var tag = n.tagName;
+        if (tag === 'DAILIES-SELECT-MENU' || (tag === 'DIALOG' && n.hasAttribute('open'))
+          || n.getAttribute('role') === 'dialog' || n.getAttribute('aria-modal') === 'true') return true;
         if (tag === 'CANVAS' || tag === 'SVG' || tag === 'svg' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
           || tag === 'VIDEO' || tag === 'IFRAME' || n.isContentEditable || n.getAttribute('draggable') === 'true') return true;
         var cs = window.getComputedStyle(n);
         if (overscrollDisabled(cs)) return true;
         if (cs.touchAction && cs.touchAction !== 'auto' && cs.touchAction !== 'manipulation' && cs.touchAction.indexOf('pan-y') < 0) return true;
-        // Inside a scrolled list: pulling scrolls the list back up instead.
-        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0) return true;
+        // Inside a scrollable overlay/list (even at scrollTop === 0 when fixed/sticky) or a scrolled list.
+        if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1
+          && (n.scrollTop > 0 || cs.position === 'fixed' || cs.position === 'sticky' || cs.position === 'absolute')) return true;
       }
       n = n.parentElement || (n.parentNode && n.parentNode.host) || (n.getRootNode && n.getRootNode().host) || null;
     }
@@ -99,7 +102,7 @@
     ring.className = 'r' + (d >= TRIGGER ? ' go' : '');
     ring.style.transition = 'none';
     ring.style.opacity = String(Math.min(1, p * 1.4));
-    ring.style.transform = 'translateY(' + (lift * 0.65 - 40) + 'px)';
+    ring.style.transform = 'translateY(' + (lift * 0.65 - 76) + 'px)';
     arrow.style.transform = 'rotate(' + Math.round(p * 300) + 'deg)';
     arrow.style.opacity = String(0.4 + p * 0.6);
   }

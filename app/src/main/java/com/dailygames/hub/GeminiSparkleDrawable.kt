@@ -97,12 +97,40 @@ class GeminiSparkleDrawable(private val sizePx: Int) : Drawable(), Animatable {
     }
 
     private var desiredRunning = false
+    private var burstEndListener: android.animation.Animator.AnimatorListener? = null
+
+    private fun cancelBurstTimer() {
+        burstEndListener?.let { animator.removeListener(it) }
+        burstEndListener = null
+    }
+
+    fun playBurst(durationMs: Long = 1400L) {
+        desiredRunning = false
+        cancelBurstTimer()
+        if (!isVisible) return
+        val loops = ((durationMs + animator.duration - 1L) / animator.duration).toInt().coerceAtLeast(1)
+        animator.cancel()
+        animator.repeatCount = (loops - 1).coerceAtLeast(0)
+        animator.duration = durationMs.coerceAtLeast(400L)
+        val listener = object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                animator.removeListener(this)
+                if (burstEndListener === this) burstEndListener = null
+                animator.duration = 3400L
+                animator.repeatCount = ValueAnimator.INFINITE
+            }
+        }
+        burstEndListener = listener
+        animator.addListener(listener)
+        animator.start()
+    }
 
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
         val changed = super.setVisible(visible, restart)
         if (visible) {
             if (desiredRunning && !animator.isStarted) animator.start()
         } else {
+            cancelBurstTimer()
             if (animator.isStarted) animator.cancel()
         }
         return changed
@@ -110,12 +138,18 @@ class GeminiSparkleDrawable(private val sizePx: Int) : Drawable(), Animatable {
 
     override fun start() {
         desiredRunning = true
+        cancelBurstTimer()
+        animator.duration = 3400L
+        animator.repeatCount = ValueAnimator.INFINITE
         if (isVisible && !animator.isStarted) animator.start()
     }
 
     override fun stop() {
         desiredRunning = false
+        cancelBurstTimer()
         if (animator.isStarted) animator.cancel()
+        animator.duration = 3400L
+        animator.repeatCount = ValueAnimator.INFINITE
     }
 
     override fun isRunning(): Boolean = animator.isRunning
@@ -257,12 +291,39 @@ class GeminiAuroraDrawable(
     }
 
     private var desiredRunning = false
+    private var burstEndListener: android.animation.Animator.AnimatorListener? = null
+
+    private fun cancelBurstTimer() {
+        burstEndListener?.let { animator.removeListener(it) }
+        burstEndListener = null
+    }
+
+    fun playBurst(durationMs: Long = 900L) {
+        desiredRunning = false
+        cancelBurstTimer()
+        if (!isVisible) return
+        animator.cancel()
+        animator.repeatCount = 0
+        animator.duration = durationMs.coerceAtLeast(300L)
+        val listener = object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                animator.removeListener(this)
+                if (burstEndListener === this) burstEndListener = null
+                animator.duration = 7200L
+                animator.repeatCount = ValueAnimator.INFINITE
+            }
+        }
+        burstEndListener = listener
+        animator.addListener(listener)
+        animator.start()
+    }
 
     override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
         val changed = super.setVisible(visible, restart)
         if (visible) {
             if (desiredRunning && !animator.isStarted) animator.start()
         } else {
+            cancelBurstTimer()
             if (animator.isStarted) animator.cancel()
         }
         return changed
@@ -270,12 +331,18 @@ class GeminiAuroraDrawable(
 
     override fun start() {
         desiredRunning = true
+        cancelBurstTimer()
+        animator.duration = 7200L
+        animator.repeatCount = ValueAnimator.INFINITE
         if (isVisible && !animator.isStarted) animator.start()
     }
 
     override fun stop() {
         desiredRunning = false
+        cancelBurstTimer()
         if (animator.isStarted) animator.cancel()
+        animator.duration = 7200L
+        animator.repeatCount = ValueAnimator.INFINITE
     }
 
     override fun isRunning(): Boolean = animator.isRunning

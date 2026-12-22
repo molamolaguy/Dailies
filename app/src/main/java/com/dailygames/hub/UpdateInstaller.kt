@@ -55,13 +55,23 @@ object UpdateInstaller {
         }
         try {
             val release = UpdateCheck.latestRelease() ?: return Result.Failed("Couldn't reach GitHub. Try again later.")
+            val tag = release.optString("tag_name")
             val current = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-            if (!UpdateCheck.isNewer(release.optString("tag_name"), current)) return Result.Failed("You're already on the latest version.")
+            if (!UpdateCheck.isNewer(tag, current)) return Result.Failed("You're already on the latest version.")
             val (url, size) = UpdateCheck.apkAsset(release) ?: return Result.Failed("This release has no APK to install.")
             if (size > MAX_APK_BYTES) return Result.Failed("The update is too large to download.")
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-            dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "Dailies-update.apk")
+            if (file.isFile && (size <= 0L || file.length() == size) && verify(ctx, file) == null) {
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
+                else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+                val cachedVer = runCatching { ctx.packageManager.getPackageArchiveInfo(file.path, flags)?.versionName }.getOrNull()
+                if (!cachedVer.isNullOrBlank() && cachedVer.removePrefix("v").removePrefix("V") == tag.removePrefix("v").removePrefix("V")) {
+                    progress(100)
+                    return Result.Ready(file)
+                }
+            }
+            dir.listFiles()?.forEach { it.delete() }
             val err = fetch(url, file, size, progress)
             if (err != null) { file.delete(); return Result.Failed(err) }
             val problem = verify(ctx, file)

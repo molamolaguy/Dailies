@@ -219,14 +219,16 @@ object UpdateCheck {
         val parsed = runCatching { JSONObject(rawJson) }.getOrNull() ?: return rawJson
         val ok = parsed.optBoolean("ok")
         val newer = parsed.optBoolean("newer")
+        val canInstall = parsed.optBoolean("canInstall", false)
         val latest = parsed.optString("latest").trim()
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         var phoneNotified = false
         if (ok && newer && latest.isNotEmpty()) {
             val lastNotified = prefs.getString(KEY_LAST_NOTIFIED_VERSION, "")
             // When checking on app open (fromStartup = true), the user is already in the app and
-            // sees the Daily Hub update banner — only post a phone notification from background checks.
-            if (!fromStartup && shouldNotifyForResult(ok, newer, latest, lastNotified, forceNotify = false)) {
+            // sees the Daily Hub update banner — only post a phone notification from background checks
+            // once the release actually has an installable APK attached.
+            if (!fromStartup && canInstall && shouldNotifyForResult(ok, newer, latest, lastNotified, forceNotify = false)) {
                 phoneNotified = postUpdateNotification(ctx, latest)
                 if (phoneNotified) {
                     prefs.edit { putString(KEY_LAST_NOTIFIED_VERSION, latest) }

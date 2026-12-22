@@ -133,4 +133,26 @@ class CosmeticFiltersTest {
         }
         println("cosmetic: ${real.ruleCount} rules, page css ${real.pageCss("fe-guess.com").length} chars")
     }
+
+    @Test
+    fun wildcardStemIndexAndNegatedExceptionDomains() {
+        PublicSuffix.load(sequenceOf("com", "uk", "co.uk"))
+        val f = CosmeticFilters(
+            genericLines = sequenceOf(".global-ad", "div.promo-card"),
+            specificLines = sequenceOf("example.*##.entity-box".replace("##", "\t")),
+            exceptionLines = sequenceOf(
+                "example.*\t.entity-box",
+                "~sub.example.com,example.com\tdiv.promo-card",
+                "~keep.com\t.global-ad"
+            )
+        )
+        // example.* exception suppresses example.* specific rule across TLDs.
+        assertFalse(f.pageCss("www.example.co.uk").contains(".entity-box{"))
+        // Negated subdomain on #@# keeps hiding on sub.example.com while exempting example.com.
+        assertFalse(f.pageCss("example.com").contains("div.promo-card{"))
+        assertTrue(f.pageCss("sub.example.com").contains("div.promo-card{"))
+        // Global negated exception exempts everywhere except keep.com.
+        assertEquals("", f.cssForTokens("other.com", listOf(".global-ad")))
+        assertTrue(f.cssForTokens("keep.com", listOf(".global-ad")).contains(".global-ad{"))
+    }
 }

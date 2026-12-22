@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' 'unsafe-inline' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' file: https: http: data: blob:; font-src 'self' file: data:; connect-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'" />
   <title>Dailies</title>
   <link rel="stylesheet" href="app.css" />
-  <link rel="preload" href="fonts/GoogleSansFlex.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/GoogleSansFlex.woff2" as="font" type="font/woff2" />
   <script>
     // Timing probe for device tests (only with the localStorage flag `dailies_test_motion`): every timer, idle
     // task, frame callback, event listener and native call that takes over 8 ms, in window.__probe.
@@ -697,10 +697,9 @@
                   <button id="btnRefreshAgenticModels" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300">Rescan</button>
                 </div>
                 <select id="settingAgenticModel" class="w-full px-2.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                  <option value="auto">Auto · On-Device (Recommended)</option>
+                  <option value="auto">Auto · Recommended</option>
                   <option value="api:gemini-helium">Gemini Helium (API)</option>
                   <option value="api:gemini-3.8-flash">Gemini 3.8 Flash (API)</option>
-                  <option value="api:gemini-4-hydrogen">Gemini 4 Hydrogen (API)</option>
                   <option value="api:gemini-3.6-flash">Gemini 3.6 Flash (API)</option>
                   <option value="api:gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (API)</option>
                 </select>
@@ -718,7 +717,7 @@
                     <button id="btnClearAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold shrink-0">Clear</button>
                     <button id="btnCancelAgenticApiKey" type="button" class="hidden px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold shrink-0">Cancel</button>
                   </div>
-                  <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier includes Gemini Helium, 3.8/3.6 Flash, 4 Hydrogen &amp; 3.5 Flash-Lite.</p>
+                  <p id="agenticApiKeyNote" class="text-[10px] text-slate-400 leading-snug">Saved locally on this phone only (never included in backups). Google AI Studio's free tier runs Gemini Helium by default (plus 3.8/3.6 Flash &amp; 3.5 Flash-Lite).</p>
                 </div>
                 <div id="geminiNanoStatusRow" class="flex items-center justify-between gap-2 text-[11px]">
                   <span id="geminiNanoStatusText" class="text-slate-400">Scanning models...</span>
@@ -873,7 +872,7 @@
 
       <!-- 4. Data & Backup Management -->
       <div data-fold="data" class="glass-card rounded-2xl p-3.5 border border-slate-800">
-        <div>
+        <div class="border-b border-slate-800 pb-3">
           <h3 class="text-base font-bold text-white icon-label" style="justify-content:flex-start"><span class="ico ico-save section-icon" aria-hidden="true"></span>Data &amp; Backup</h3>
           <p class="text-xs text-slate-400">Export or import your backup file.</p>
         </div>
@@ -907,7 +906,7 @@
 
       <!-- Archived games -->
       <div data-fold="archived" id="archivedCard" class="hidden glass-card rounded-2xl p-3.5 border border-slate-800">
-        <div>
+        <div class="border-b border-slate-800 pb-3">
           <h3 class="text-base font-bold text-white">Archived Games</h3>
           <p class="text-xs text-slate-400">Hidden from the hub, with no alerts. Their history and stats are kept.</p>
         </div>
@@ -918,7 +917,7 @@
 
       <!-- 5. About & updates -->
       <div data-fold="about" class="glass-card rounded-2xl p-3.5 border border-slate-800">
-        <div>
+        <div class="border-b border-slate-800 pb-3">
           <h3 class="text-base font-bold text-white icon-label" style="justify-content:flex-start"><span class="ico ico-info section-icon" aria-hidden="true"></span>About</h3>
           <p id="aboutVersion" class="text-xs text-slate-400">Dailies</p>
         </div>
@@ -974,7 +973,7 @@
               <span class="title-search-ico" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14"/></svg>
               </span>
-              <input id="inputGameName" type="text" autocomplete="off" spellcheck="false" required placeholder="e.g. Wordle, Globle, Connections" aria-autocomplete="list" aria-controls="gameTitleSuggestions" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
+              <input id="inputGameName" type="text" role="combobox" aria-expanded="false" autocomplete="off" spellcheck="false" required placeholder="e.g. Wordle, Globle, Connections" aria-autocomplete="list" aria-controls="gameTitleSuggestions" class="modal-input w-full px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500" />
               <button id="btnClearGameName" type="button" class="title-search-clear hidden" aria-label="Clear title"><span class="ico ico-close" aria-hidden="true"></span></button>
             </div>
             <div id="gameTitleSuggestions" class="tsel-menu title-suggest-menu hidden" role="listbox" aria-label="Matching games"></div>
@@ -1690,6 +1689,14 @@
     const CHANGES_KEEP_DAYS = 60;
     let lastPlayerColorsSig = '';
     let lastTextZoom = 0;
+    function getEffectiveCssZoom() {
+      if (window.AndroidBridge) return 1;
+      const z = parseFloat(document.documentElement.style.zoom || '');
+      if (!Number.isFinite(z) || z <= 0 || z === 1) return 1;
+      // Under standardized CSS zoom (Chrome 128+, Safari 17+, Firefox 126+), getBoundingClientRect()
+      // returns post-zoom viewport coordinates while px/dvh inside <html> get multiplied again by zoom.
+      return z;
+    }
     /** Text Size (1.7.0): the app scales text natively; a browser scales the page. */
     function applyTextSize(size) {
       const pct = size === 'larger' ? 130 : size === 'large' ? 115 : 100;
@@ -1698,9 +1705,15 @@
       // The bar's tabs change size with the text: measure them again once it has been applied.
       setTimeout(() => { try { NavIndicator.measure(); NavIndicator.place(activeTab); } catch (e) {} }, 300);
       try {
-        if (window.AndroidBridge && typeof window.AndroidBridge.setTextZoom === 'function') { window.AndroidBridge.setTextZoom(pct); return; }
+        if (window.AndroidBridge && typeof window.AndroidBridge.setTextZoom === 'function') {
+          document.documentElement.style.setProperty('--web-zoom', '1');
+          window.AndroidBridge.setTextZoom(pct);
+          return;
+        }
       } catch (e) {}
-      document.documentElement.style.zoom = pct === 100 ? '' : String(pct / 100);
+      const z = pct === 100 ? '' : String(pct / 100);
+      document.documentElement.style.zoom = z;
+      document.documentElement.style.setProperty('--web-zoom', z || '1');
     }
 
     /** 0-100: how see-through the bottom bar is (1.8.5; 75 by default, it used to be a fixed 60). */
@@ -1739,15 +1752,22 @@
     }
     function normalizeAgenticModelId(raw) {
       const id = String(raw || '').trim().toLowerCase();
-      if (id === 'auto' || id === 'nano' || id === 'gemma') return id;
+      if (
+        id === 'auto' ||
+        id === 'nano' ||
+        id === 'gemma' ||
+        id === 'stable_full' ||
+        id === 'stable_fast' ||
+        id === 'preview_full' ||
+        id === 'preview_fast'
+      ) return id;
       if (
         id === 'api:gemini-helium' ||
         id === 'api:gemini-3.8-flash' ||
-        id === 'api:gemini-4-hydrogen' ||
         id === 'api:gemini-3.6-flash' ||
         id === 'api:gemini-3.5-flash-lite'
       ) return id;
-      if (id.startsWith('api:')) return 'api:gemini-helium';
+      if (id.startsWith('api:') || id.includes('hydrogen') || id.includes('helium')) return 'api:gemini-helium';
       return 'auto';
     }
     function getDefaultSettings() {
@@ -2005,7 +2025,7 @@
           const known = KnownGames.find(norm.url);
           const knownFmt = known && typeof known.maxTries === 'string' ? known.maxTries.trim() : '';
           const curFmt = String(norm.maxTries || '').trim();
-          const isLegacyKnownFmt = (known && known.url === 'https://www.minutecryptic.com' && /^fastest time$/i.test(curFmt))
+          const isLegacyKnownFmt = (known && String(known.url || '').replace(/\/+$/, '') === 'https://www.minutecryptic.com' && /^fastest time$/i.test(curFmt))
             || (/^fewest mistakes$/i.test(knownFmt) && /^4 mistakes$/i.test(curFmt))
             || (/^fewest hints$/i.test(knownFmt) && /^find all theme words$/i.test(curFmt));
           if (knownFmt && !/^daily puzzle$/i.test(knownFmt) && norm.scoreFormatDeclined !== knownFmt
@@ -2353,7 +2373,7 @@
               // Logged anything (solved, failed, or missed) for the current puzzle: no streak reminder needed.
               loggedCycle: (g.status === 'completed' || g.status === 'failed' || g.status === 'missed') && g.lastCycleKey === liveKey
                 ? g.lastCycleKey : '',
-              loggedResultCycle: HubCore.isCompletedWithLoggedResult(g, liveKey, state.historyLogs) ? liveKey : '',
+              loggedResultCycle: (() => { const r = findLogRow(g, liveKey); return (r && r.outcome === 'Completed' && String(r.score || '').trim()) ? liveKey : ''; })(),
               lastLoggedCycle: latestLoggedCycle(g),
               status: g.status || 'ready',
               streak: g.archived ? 0 : (g.streak || 0)
@@ -2402,6 +2422,15 @@
       window.__SYSTEM_DARK__ = Boolean(dark);
       if (state && state.settings && state.settings.themeMode === 'system') applyThemeAndSettings();
     };
+    if (!window.AndroidBridge && typeof window.matchMedia === 'function') {
+      try {
+        const darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+        if (typeof window.__SYSTEM_DARK__ !== 'boolean') window.__SYSTEM_DARK__ = darkMq.matches;
+        const onScheme = (ev) => window.onSystemThemeChanged(ev.matches);
+        if (typeof darkMq.addEventListener === 'function') darkMq.addEventListener('change', onScheme);
+        else if (typeof darkMq.addListener === 'function') darkMq.addListener(onScheme);
+      } catch (e) {}
+    }
 
     // ---- Colour themes: wallpaper colours, 12 presets, Gold/Ruby (when unlocked), Daily Random, or Custom ----
     const COLOR_THEMES = [
@@ -2765,10 +2794,17 @@
       return idx.get(`${game.id}|${date}`) || idx.get(`name:${game.name}|${date}`) || null;
     }
 
-    function appendAutoMissedLog(game, cycleKey) {
+    function cleanTodayScore(s) {
+      const t = String(s || '');
+      return /^auto-marked missed\b/i.test(t) ? '' : t;
+    }
+
+    function appendAutoMissedLog(game, cycleKey, batch) {
+      const rowKey = `${game.id}|${cycleKey}`;
+      if (batch && batch.addedKeys.has(rowKey)) return;
       const alreadyLogged = Boolean(findLogRow(game, cycleKey));
       if (!alreadyLogged) {
-        state.historyLogs.unshift({
+        const row = {
           date: cycleKey,
           localTime: formatLocalResetTime(game.resetTime, game.resetZone),
           gameId: game.id,
@@ -2777,10 +2813,18 @@
           outcome: 'Missed',
           score: 'Auto-marked missed (daily reset occurred before completion)',
           streak: 0
-        });
-        HubCore.recomputeLogStreaks(game, state.historyLogs);
-        HubCore.sortHistoryLogs(state.historyLogs);
-        invalidateLogIndex();
+        };
+        if (batch) {
+          state.historyLogs.push(row);
+          batch.addedKeys.add(rowKey);
+          batch.addedGames.add(game);
+          batch.addedAny = true;
+        } else {
+          state.historyLogs.unshift(row);
+          HubCore.recomputeLogStreaks(game, state.historyLogs);
+          HubCore.sortHistoryLogs(state.historyLogs);
+          invalidateLogIndex();
+        }
       }
     }
 
@@ -2804,6 +2848,8 @@
         saveLaunchPrefs();
       }
 
+      const missedBatch = { addedGames: new Set(), addedKeys: new Set(), addedAny: false };
+      const pendingRolloverToasts = [];
       state.games.forEach((g) => {
         if (!clockMovedBack && g.lastCycleKey) {
           const cached = nextResetCache.get(g.id);
@@ -2825,11 +2871,11 @@
           if (cached) checkedCycleResetAt.set(g, `${g.lastCycleKey}|${cached.sig}|${cached.at}`);
           return;
         }
-        if (g.archived) {
-          // Days while archived aren't tracked: just move to the current puzzle.
+        if (g.archived || g.nonDaily) {
+          // Days while archived (or non-daily games) aren't tracked: just move to the current puzzle.
           g.lastCycleKey = currentKey;
           g.status = (g.dayHistory && g.dayHistory[currentKey]) || 'ready';
-          g.todayScore = (findLogRow(g, currentKey) || {}).score || '';
+          g.todayScore = cleanTodayScore((findLogRow(g, currentKey) || {}).score);
           changed = true;
           return;
         }
@@ -2846,7 +2892,7 @@
           // puzzle's own recorded outcome, never carry the later day's "Done" onto it.
           g.lastCycleKey = currentKey;
           g.status = g.dayHistory[currentKey] || 'ready';
-          g.todayScore = (findLogRow(g, currentKey) || {}).score || '';
+          g.todayScore = cleanTodayScore((findLogRow(g, currentKey) || {}).score);
           recomputeGameStatsFromHistory(g);
           changed = true;
           return;
@@ -2864,7 +2910,7 @@
           // must not start its stats with a "Missed".
         } else {
           g.dayHistory[prevCycleKey] = 'missed';
-          appendAutoMissedLog(g, prevCycleKey); // no-op if that day already has a row
+          appendAutoMissedLog(g, prevCycleKey, missedBatch); // no-op if that day already has a row
         }
 
         // Every skipped day goes into the day history (up to ~10 years); only the most recent 60 also
@@ -2874,25 +2920,34 @@
           const interKey = addDaysToCycleKey(prevCycleKey, step);
           if (!g.dayHistory[interKey]) {
             g.dayHistory[interKey] = 'missed';
-            if (diff - step <= 60) appendAutoMissedLog(g, interKey);
+            if (diff - step <= 60) appendAutoMissedLog(g, interKey, missedBatch);
           }
         }
 
         g.status = g.dayHistory[currentKey] || 'ready';
-        g.todayScore = (findLogRow(g, currentKey) || {}).score || '';
+        g.todayScore = cleanTodayScore((findLogRow(g, currentKey) || {}).score);
         g.lastCycleKey = currentKey;
         recomputeGameStatsFromHistory(g);
         changed = true;
 
         if (!silent && g.notifyEnabled) {
-          const localReset = formatLocalResetTime(g.resetTime, g.resetZone);
-          showToast(
-            `${g.name} — Next Puzzle Ready!`,
-            `Today's new puzzle just reset (${localReset}). Current streak: ${g.streak}d.`,
-            'emerald',
-            () => openGameInPlayer(g.id)
-          );
+          pendingRolloverToasts.push(g);
         }
+      });
+
+      if (missedBatch.addedAny) {
+        HubCore.sortHistoryLogs(state.historyLogs);
+        invalidateLogIndex();
+        missedBatch.addedGames.forEach((ag) => HubCore.recomputeLogStreaks(ag, state.historyLogs));
+      }
+      pendingRolloverToasts.forEach((g) => {
+        const localReset = formatLocalResetTime(g.resetTime, g.resetZone);
+        showToast(
+          `${g.name} — Next Puzzle Ready!`,
+          `Today's new puzzle just reset (${localReset}). Current streak: ${g.streak}d.`,
+          'emerald',
+          () => openGameInPlayer(g.id)
+        );
       });
 
       if (changed) {
@@ -2951,6 +3006,14 @@
       setTimeout(() => { if (toast.parentNode) toast.remove(); }, 210);
     }
 
+    let toastLayoutRaf = 0;
+    function scheduleLayoutToastStack(container) {
+      if (!container || toastLayoutRaf) return;
+      toastLayoutRaf = requestAnimationFrame(() => {
+        toastLayoutRaf = 0;
+        layoutToastStack(container);
+      });
+    }
     function layoutToastStack(container) {
       if (!container) return;
       const active = [...container.children].filter((c) => c.dataset.leaving !== '1');
@@ -3061,9 +3124,19 @@
         dismissToast(toast);
       });
       if (typeof onClick === 'function') {
-        toast.firstElementChild.addEventListener('click', () => {
+        const body = toast.firstElementChild;
+        body.setAttribute('role', 'button');
+        body.tabIndex = 0;
+        body.addEventListener('click', () => {
           onClick();
           dismissToast(toast);
+        });
+        body.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            onClick();
+            dismissToast(toast);
+          }
         });
       }
       if (!REDUCED_MOTION) {
@@ -3077,7 +3150,7 @@
       if (REDUCED_MOTION) {
         layoutToastStack(container);
       } else {
-        requestAnimationFrame(() => layoutToastStack(container));
+        scheduleLayoutToastStack(container);
       }
     }
 
@@ -3087,6 +3160,7 @@
       let dx = 0;
       let dy = 0;
       let dragging = false;
+      let startWidth = 0;
       const detachWindowEnd = () => {
         window.removeEventListener('touchend', end, true);
         window.removeEventListener('touchcancel', cancel, true);
@@ -3106,7 +3180,7 @@
         start = null;
         delete toast.dataset.dragging;
         if (!dragging) { reset(); return; }
-        if (dist > (horizontal ? toast.offsetWidth * 0.3 : 36) || (fast && dist > 48)) {
+        if (dist > (horizontal ? (startWidth || toast.offsetWidth) * 0.3 : 36) || (fast && dist > 48)) {
           haptic('tick');
           const exit = horizontal
             ? `translate3d(${dx > 0 ? '' : '-'}112%, 0, 0)`
@@ -3125,6 +3199,7 @@
       toast.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1 || toast.dataset.depth !== '0') return;
         start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: performance.now() };
+        startWidth = 0;
         dx = 0; dy = 0; dragging = false;
         window.addEventListener('touchend', end, true);
         window.addEventListener('touchcancel', cancel, true);
@@ -3135,6 +3210,7 @@
         dy = e.touches[0].clientY - start.y;
         if (!dragging && (Math.abs(dx) > 8 || dy < -8)) {
           dragging = true;
+          startWidth = toast.offsetWidth || 300;
           toast.dataset.dragging = '1';
           pauseToastExpiry(toast);
           toast.style.transition = 'none';
@@ -3424,7 +3500,7 @@
             if (knownAfterRedirect) {
               resultMeta.name = knownAfterRedirect.name;
               resultMeta.category = knownAfterRedirect.category;
-              resultMeta.maxTries = knownAfterRedirect.maxTries;
+              if (knownAfterRedirect.maxTries) resultMeta.maxTries = knownAfterRedirect.maxTries;
               const liveScheduleBeatsUnverified = !knownAfterRedirect.verified && Boolean(p.timeFound);
               if (!liveScheduleBeatsUnverified) {
                 resultMeta.resetTime = knownAfterRedirect.resetTime;
@@ -3862,12 +3938,20 @@
         return;
       }
       const byId = new Map(state.games.map((g) => [g.id, g]));
-      let shown = 0;
+      const visibleCards = [];
       cards.forEach((card) => {
         const g = byId.get(card.getAttribute('data-card-game-id'));
         const ok = Boolean(g && hubSearchMatches(g));
         card.hidden = !ok;
-        if (ok) shown += 1;
+        card.classList.toggle('hidden', !ok);
+        if (ok) visibleCards.push(card);
+      });
+      const shown = visibleCards.length;
+      visibleCards.forEach((card, i) => {
+        const up = card.querySelector('[data-move="up"]');
+        const down = card.querySelector('[data-move="down"]');
+        if (up) up.disabled = i === 0;
+        if (down) down.disabled = i === visibleCards.length - 1;
       });
       let emptyEl = document.getElementById('hubSearchEmptyCard');
       if (shown === 0) {
@@ -3964,9 +4048,16 @@
       try { res = JSON.parse(window.AndroidBridge.makeGameListShare(JSON.stringify(games)) || '{}'); } catch (e) {}
       if (!res.link) { showToast("Couldn't make the link", 'Sharing a list needs the Android app.', 'indigo'); return; }
       const img = document.getElementById('shareListQr');
-      if (img) img.src = res.qr || '';
+      if (img) {
+        img.src = res.qr || '';
+        img.classList.toggle('hidden', !res.qr);
+      }
       const c = document.getElementById('shareListCount');
-      if (c) c.textContent = `${plural(games.length, 'game')}: ${games.map((g) => g.name).join(', ')}`;
+      if (c) {
+        const shownGames = games.slice(0, 100);
+        const capNote = games.length > 100 ? ` (first 100 of ${games.length}; link only)` : (!res.qr ? ' (link only)' : '');
+        c.textContent = `${plural(shownGames.length, 'game')}${capNote}: ${shownGames.map((g) => g.name).join(', ')}`;
+      }
       shareListPayload = { link: res.link, games };
       openModal('modalShareList');
     }
@@ -4323,25 +4414,26 @@
           // A sorted hub: the order on screen becomes the custom order, then the drag carries on.
           adoptSortAsCustom();
         }
-        update();
       };
 
       const begin = () => {
         if (!press) return;
+        if (isAnyModalOpen() || activeTab !== 'dashboard') { clearPress(); return; }
         const card = press.card;
         const section = card.closest('#doneSection') || grid;
-        const cards = [...section.querySelectorAll(':scope > [data-card-game-id]')];
+        const cards = [...section.querySelectorAll(':scope > [data-card-game-id]:not(.hidden):not([hidden])')];
         const from = cards.indexOf(card);
         clearPress();
         if (from < 0) return;
         // Only one card: a long press can still open its quick actions (1.8.0).
         if (cards.length < 2) { suppressClickUntil = Date.now() + 450; swallowTouchEnd = true; haptic('start'); openGameActions(card.getAttribute('data-card-game-id')); return; }
+        const zoom = getEffectiveCssZoom();
         const scroll0 = window.scrollY;
-        const tops = cards.map((c) => c.getBoundingClientRect().top + scroll0);
-        const heights = cards.map((c) => c.getBoundingClientRect().height);
+        const tops = cards.map((c) => (c.getBoundingClientRect().top / zoom) + scroll0);
+        const heights = cards.map((c) => c.getBoundingClientRect().height / zoom);
         const gap = cards.length > 1 ? Math.max(0, tops[1] - (tops[0] + heights[0])) : 10;
         const ids = cards.map((c) => c.getAttribute('data-card-game-id'));
-        drag = { card, cards, ids, from, to: from, tops, heights, gap, startY: lastTouchY, lastY: lastTouchY, scroll0, raf: 0, moved: false };
+        drag = { card, cards, ids, from, to: from, tops, heights, gap, startY: lastTouchY, lastY: lastTouchY, scroll0, zoom, lastDy: NaN, lastScrollY: NaN, raf: 0, moved: false };
         setGestureDragging(true);
         grid.addEventListener('touchmove', onActiveDragTouchMove, { passive: false });
         grid.classList.add('drag-active');
@@ -4363,7 +4455,11 @@
 
       const update = () => {
         const d = drag;
-        const dy = (d.lastY - d.startY) + (window.scrollY - d.scroll0);
+        const curScrollY = window.scrollY;
+        const dy = ((d.lastY - d.startY) / d.zoom) + (curScrollY - d.scroll0);
+        if (dy === d.lastDy && curScrollY === d.lastScrollY) return;
+        d.lastDy = dy;
+        d.lastScrollY = curScrollY;
         d.card.style.transform = `translateY(${dy}px) scale(1.02)`;
         const center = d.tops[d.from] + d.heights[d.from] / 2 + dy;
         let to = 0;
@@ -4400,7 +4496,6 @@
         suppressClickUntil = Date.now() + 450;
         // Lifted and let go without moving: the game's quick actions (1.8.0).
         if (commit && !moved) {
-          renderGamesGrid();
           openGameActions(card.getAttribute('data-card-game-id'));
           return;
         }
@@ -4459,8 +4554,47 @@
       }, true);
     }
 
-    function updateSingleGameCardOrGrid() {
+    function updateSingleGameCardOrGrid(gameId) {
       renderKPIs();
+      if (gameId) {
+        const grid = document.getElementById('gamesGrid');
+        if (grid && !grid.classList.contains('drag-active')) {
+          const list = hubList();
+          const sections = hubSearch ? { grouped: false, open: list, done: [] } : gameSections(list);
+          const group = !sections.grouped
+            ? list
+            : (sections.open.some((g) => g.id === gameId) ? sections.open : (sections.done.some((g) => g.id === gameId) ? sections.done : null));
+          const container = !sections.grouped
+            ? grid
+            : (sections.open.some((g) => g.id === gameId) ? grid : document.getElementById('doneSection'));
+          if (group && container) {
+            const expectedIds = group.map((g) => g.id);
+            const domCards = [...container.querySelectorAll(':scope > article[data-card-game-id]')];
+            const domIds = domCards.map((c) => c.getAttribute('data-card-game-id'));
+            if (domIds.length === expectedIds.length && domIds.every((id, i) => id === expectedIds[i])) {
+              const idx = expectedIds.indexOf(gameId);
+              const existing = domCards[idx];
+              const g = group[idx];
+              if (existing && g) {
+                const isCompact = Boolean(state.settings && state.settings.compactCards);
+                const tpl = document.createElement('template');
+                tpl.innerHTML = buildGameCardHtml(g, idx, group.length, isCompact).trim();
+                const fresh = tpl.content.firstElementChild;
+                if (fresh) {
+                  existing.replaceWith(fresh);
+                  const cd = fresh.querySelector('.game-countdown');
+                  if (cd && !isCompact) cardTimerElements.set(gameId, cd);
+                  else cardTimerElements.delete(gameId);
+                  renderPlayNext();
+                  renderResetSuggestion();
+                  dashboardRenderedKey = dashboardRenderKey();
+                  return;
+                }
+              }
+            }
+          }
+        }
+      }
       renderGamesGrid();
     }
 
@@ -4518,8 +4652,13 @@
     let titleSuggestCloseTimer = 0;
     function hideTitleSuggestions(instant) {
       const box = document.getElementById('gameTitleSuggestions');
+      const inp = document.getElementById('inputGameName');
       titleSuggestMatches = [];
       titleSuggestActiveIndex = -1;
+      if (inp) {
+        inp.setAttribute('aria-expanded', 'false');
+        inp.removeAttribute('aria-activedescendant');
+      }
       if (!box || box.classList.contains('hidden')) return;
       if (titleSuggestCloseTimer) { clearTimeout(titleSuggestCloseTimer); titleSuggestCloseTimer = 0; }
       const finish = () => {
@@ -4572,13 +4711,21 @@
         const url = catalogUrl(e);
         const added = Boolean(findGameByUrl(url));
         const selected = idx === titleSuggestActiveIndex;
-        return `<button type="button" role="option" aria-selected="${selected}" class="tsel-item${selected ? ' on' : ''}" data-suggest-idx="${idx}">
+        return `<button type="button" id="titleSugOpt_${idx}" role="option" aria-selected="${selected}" class="tsel-item${selected ? ' on' : ''}" data-suggest-idx="${idx}">
           <span class="tsel-label">${escapeHtml(e.name)}</span>
           ${added ? '<span class="tsel-check" aria-hidden="true">✓</span>' : `<span class="tsel-sub">${escapeHtml(e.host || '')}</span>`}
         </button>`;
       }).join('');
       box.classList.add('tsel-waapi');
       box.classList.remove('hidden');
+      inp.setAttribute('aria-expanded', 'true');
+      if (titleSuggestActiveIndex >= 0 && titleSuggestActiveIndex < matches.length) {
+        inp.setAttribute('aria-activedescendant', `titleSugOpt_${titleSuggestActiveIndex}`);
+        const actEl = box.querySelector('.tsel-item.on');
+        if (actEl && typeof actEl.scrollIntoView === 'function') actEl.scrollIntoView({ block: 'nearest' });
+      } else {
+        inp.removeAttribute('aria-activedescendant');
+      }
       if (wasHidden && !REDUCED_MOTION && typeof box.animate === 'function') {
         box.style.transformOrigin = 'top left';
         box.animate(
@@ -4760,9 +4907,11 @@
         }
         // Read trigger geometry BEFORE mutating DOM so appending 400+ options causes only 1 layout pass.
         // Use documentElement.clientHeight/clientWidth so Web CSS zoom (115% / 130%) shares the exact coordinate space of getBoundingClientRect().
-        const r = btn.getBoundingClientRect();
-        const vh = document.documentElement.clientHeight || window.innerHeight;
-        const clientW = document.documentElement.clientWidth || window.innerWidth;
+        const zoom = getEffectiveCssZoom();
+        const rawR = btn.getBoundingClientRect();
+        const r = { left: rawR.left / zoom, right: rawR.right / zoom, top: rawR.top / zoom, bottom: rawR.bottom / zoom, width: rawR.width / zoom };
+        const vh = (document.documentElement.clientHeight || window.innerHeight) / zoom;
+        const clientW = (document.documentElement.clientWidth || window.innerWidth) / zoom;
         const openScrollY = window.scrollY;
         const below = Math.max(0, vh - r.bottom - 12);
         const above = Math.max(0, r.top - 12);
@@ -4786,13 +4935,14 @@
           let html = '';
           const item = (o) => `<button type="button" role="option" class="tsel-item${o.selected ? ' on' : ''}" aria-selected="${o.selected}" data-value="${escapeHtml(o.value)}"${o.disabled ? ' disabled' : ''}>${escapeHtml(o.textContent)}${o.selected ? '<span class="tsel-check" aria-hidden="true">✓</span>' : ''}</button>`;
           [...sel.children].forEach((c) => {
-            if (c.tagName === 'OPTGROUP') html += `<p class="tsel-group">${escapeHtml(c.label)}</p>` + [...c.children].map(item).join('');
+            if (c.tagName === 'OPTGROUP') html += `<p class="tsel-group" role="presentation">${escapeHtml(c.label)}</p>` + [...c.children].map(item).join('');
             else html += item(c);
           });
           return html;
         };
         menu.innerHTML = buildItemsHtml();
-        document.body.appendChild(menu);
+        const modalHost = sel.closest('[role="dialog"].fixed, [role="dialog"].add-game-page');
+        (modalHost || document.body).appendChild(menu);
 
         const placeBelow = below >= Math.min(260, menu.scrollHeight) || below >= above;
         if (placeBelow) menu.style.top = `${r.bottom + 6}px`;
@@ -4801,9 +4951,10 @@
         btn.setAttribute('aria-expanded', 'true');
 
         // Direct scrollTop centering instead of scrollIntoView() so ancestor containers never jump.
-        const on = menu.querySelector('.tsel-item.on');
+        const on = menu.querySelector('.tsel-item.on:not([disabled])') || menu.querySelector('.tsel-item:not([disabled])');
         if (on) {
           menu.scrollTop = Math.max(0, on.offsetTop - (menu.clientHeight - on.offsetHeight) * 0.5);
+          try { on.focus({ preventScroll: true }); } catch (e) {}
         }
         if (useWaapi) {
           bumpMotionBusy(200);
@@ -4819,7 +4970,7 @@
 
         let closed = false;
         const openedAt = performance.now();
-        const close = (instant) => {
+        const close = (instant, restoreFocus) => {
           if (closed) return;
           closed = true;
           btn.setAttribute('aria-expanded', 'false');
@@ -4827,6 +4978,7 @@
           window.removeEventListener('scroll', onScroll, true);
           if (themedSelectOpen && themedSelectOpen.close === close) themedSelectOpen = null;
           syncBackInterceptState();
+          if (restoreFocus) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
           if (instant || !useWaapi || !menu.isConnected) {
             menu.remove();
             return;
@@ -4853,13 +5005,37 @@
             && performance.now() - openedAt < 180 && Math.abs(window.scrollY - openScrollY) < 6) {
             return;
           }
-          close(false);
+          close(false, false);
         };
-        const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(false); };
+        const outside = (e) => { if (!menu.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(false, false); };
+        menu.addEventListener('keydown', (e) => {
+          const items = [...menu.querySelectorAll('.tsel-item:not([disabled])')];
+          if (!items.length) return;
+          const curIdx = items.indexOf(document.activeElement);
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            items[(curIdx + 1) % items.length].focus();
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            items[(curIdx - 1 + items.length) % items.length].focus();
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            items[0].focus();
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            items[items.length - 1].focus();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            close(false, true);
+          } else if (e.key === 'Tab') {
+            close(true, true);
+          }
+        });
         menu.addEventListener('click', (e) => {
           const it = e.target.closest('.tsel-item');
           if (!it || it.disabled) return;
-          close(false);
+          close(false, true);
           if (sel.value !== it.dataset.value) {
             sel.value = it.dataset.value;
             sel.dispatchEvent(new Event('change', { bubbles: true }));
@@ -4918,9 +5094,10 @@
       return now < scrollActiveUntil || now < motionActiveUntil || gestureDragActive || tabAnimating || Boolean(Pager.neighbour);
     };
     const interactionBusy = () => performance.now() < touchActiveUntil || motionInFlight();
-    const whenIdle = (fn, timeout) => {
+    const whenIdle = (fn, timeout, _tries) => {
+      const tries = Number(_tries) || 0;
       const run = (deadline) => {
-        if (interactionBusy()) { setTimeout(() => whenIdle(fn, timeout), 250); return; }
+        if (interactionBusy() && tries < 40) { setTimeout(() => whenIdle(fn, timeout, tries + 1), 250); return; }
         fn(deadline);
       };
       return window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: timeout || 800 }) : setTimeout(run, 60);
@@ -5011,7 +5188,7 @@
               // and keep all warmed off-screen pages parked and marked drawn for 120Hz Pager.prime() on frame 1.
               TAB_ORDER.forEach((tab) => {
                 const el = document.getElementById(TAB_VIEW_IDS[tab]);
-                if (el && el.inert) el.inert = false;
+                if (el) el.inert = (tab !== activeTab);
               });
               tabs.forEach((tab) => {
                 const el = document.getElementById(TAB_VIEW_IDS[tab]);
@@ -5888,7 +6065,7 @@
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
       '1.16.9': [
-        ['sparkle', 'Gemini Helium + High/Medium Thinking AI Overhaul', 'Added free-tier Gemini Helium, upgraded all Gemini API models to High/Medium thinking with multi-turn thought signatures and puzzle constraint cross-checking, and fixed Gemini 4 Hydrogen timeouts with a smart two-stage SSE watchdog and automatic Cloud fallback chain (Helium → 3.8 Flash → 4 Hydrogen → 3.6 Flash → 3.5 Flash-Lite).'],
+        ['sparkle', 'Gemini Helium Upgrade & No-Fallback AI Helper', 'Upgraded all Gemini 4 Hydrogen profiles to free-tier Gemini Helium (gemini-helium) with a 65,536-token unified output budget, Auto → Gemini Helium routing when an API key is saved, exact served model names across the card and multi-turn chat, and in-place self-healing retries so Helium never falls back to weaker models.'],
         ['swipe', 'Stutter-Free First Launch, Swiping & Scrolling', 'Eliminated cold-start worker contention, removed touchstart animation churn and off-screen viewport overlays, preloaded Google Sans Flex, added chained tab swiping with per-tab scroll memory, and kept Calendar & Score History previews independent.'],
         ['wrench', 'NYT Sync, Game Player & UI Polish', 'Fixed late-night Spelling Bee, weekend 6 PM ET Crosswords, and historical NYT Sudoku difficulty syncing; made the in-game top bar responsive on narrow screens; preserved leading spaces in ASCII/emoji grids; and excluded API keys from cloud backups.']
       ],
@@ -6223,7 +6400,8 @@
     }
 
     // ---- Links & icons (1.8.0): dead-link checker and icon refresher (Android) ----
-    let healthRequest = 0;
+    let linkCheckReqId = 0;
+    let iconRefreshReqId = 0;
     function openGameHealth() {
       document.getElementById('gameHealthStatus').textContent = '';
       document.getElementById('gameHealthList').innerHTML = '';
@@ -6235,27 +6413,30 @@
     function startLinkCheck() {
       const games = healthGames();
       if (!games.length) { document.getElementById('gameHealthStatus').textContent = 'No games to check.'; return; }
-      healthRequest += 1;
+      const reqId = ++linkCheckReqId;
       document.getElementById('gameHealthStatus').textContent = `Checking ${plural(games.length, 'link')}…`;
       document.getElementById('gameHealthList').innerHTML = '';
       document.getElementById('btnCheckLinks').disabled = true;
-      try { window.AndroidBridge.checkLinks(healthRequest, JSON.stringify(games)); } catch (e) { window.onLinksChecked(healthRequest, '[]'); }
+      try { window.AndroidBridge.checkLinks(reqId, JSON.stringify(games)); } catch (e) { window.onLinksChecked(reqId, '[]'); }
     }
     const LINK_PROBLEMS = {
       dead: 'Not found (the page is gone)',
       error: 'The site returned an error',
       unreachable: "Couldn't reach the site",
       moved: 'Moved to a new address',
-      blocked: 'The site blocked the check (it may still work)'
+      blocked: 'The site blocked the check (it may still work)',
+      skipped: 'Not checked before time limit (try again)'
     };
     window.onLinksChecked = function (requestId, json) {
-      if (requestId !== healthRequest) return;
+      if (requestId !== linkCheckReqId) return;
       document.getElementById('btnCheckLinks').disabled = false;
       let res = [];
       try { res = JSON.parse(json || '[]'); } catch (e) { res = []; }
-      const bad = res.filter((r) => r && r.status !== 'ok');
-      document.getElementById('gameHealthStatus').textContent = bad.length
-        ? `${plural(bad.length, 'game')} of ${res.length} need a look.` : `All ${plural(res.length, 'link')} work. ✓`;
+      const skippedCount = res.filter((r) => r && r.status === 'skipped').length;
+      const bad = res.filter((r) => r && r.status !== 'ok' && r.status !== 'skipped');
+      const skippedNote = skippedCount > 0 ? ` (${plural(skippedCount, 'game')} not checked before time limit)` : '';
+      document.getElementById('gameHealthStatus').textContent = (bad.length
+        ? `${plural(bad.length, 'game')} of ${res.length} need a look.` : `All ${plural(res.length - skippedCount, 'link')} work. ✓`) + skippedNote;
       document.getElementById('gameHealthList').innerHTML = bad.map((r) => {
         const g = state.games.find((x) => x.id === r.id);
         if (!g) return '';
@@ -6277,14 +6458,14 @@
     function startIconRefresh() {
       const games = healthGames();
       if (!games.length) return;
-      healthRequest += 1;
+      const reqId = ++iconRefreshReqId;
       document.getElementById('gameHealthStatus').textContent = `Looking for sharper icons for ${plural(games.length, 'game')}…`;
       document.getElementById('gameHealthList').innerHTML = '';
       document.getElementById('btnRefreshIcons').disabled = true;
-      try { window.AndroidBridge.refreshIcons(healthRequest, JSON.stringify(games)); } catch (e) { window.onIconsRefreshed(healthRequest, '[]'); }
+      try { window.AndroidBridge.refreshIcons(reqId, JSON.stringify(games)); } catch (e) { window.onIconsRefreshed(reqId, '[]'); }
     }
     window.onIconsRefreshed = function (requestId, json) {
-      if (requestId !== healthRequest) return;
+      if (requestId !== iconRefreshReqId) return;
       document.getElementById('btnRefreshIcons').disabled = false;
       let res = [];
       try { res = JSON.parse(json || '[]'); } catch (e) { res = []; }
@@ -6360,10 +6541,35 @@
     // ---- Reset times (1.8.0): check every game, and optionally fix them without asking ----
     /** Checks the games one per idle moment (each reads that game's whole log), stopping at the first suggestion. */
     function checkAllResetSuggestions() {
+      const byId = new Map();
+      const byName = new Map();
+      for (let i = 0; i < state.historyLogs.length; i++) {
+        const l = state.historyLogs[i];
+        if (!l) continue;
+        if (l.gameId) {
+          let arr = byId.get(l.gameId);
+          if (!arr) { arr = []; byId.set(l.gameId, arr); }
+          arr.push(l);
+        } else if (l.gameName) {
+          let arr = byName.get(l.gameName);
+          if (!arr) { arr = []; byName.set(l.gameName, arr); }
+          arr.push(l);
+        }
+      }
       const ids = visibleGames().map((g) => g.id);
       const step = (i) => {
         if (resetSuggestion || i >= ids.length) return;
-        checkResetSuggestion(state.games.find((g) => g.id === ids[i]));
+        const g = state.games.find((x) => x.id === ids[i]);
+        if (g && !g.archived) {
+          const rows = (byId.get(g.id) || []).concat(byName.get(g.name) || []);
+          const sug = HubCore.suggestResetTime(rows, { resetTime: g.resetTime, resetZone: HubCore.normalizeZone(g.resetZone) });
+          if (sug && g.dismissedResetSuggestion !== `${sug.resetTime}|${sug.resetZone}`) {
+            resetSuggestion = { gameId: g.id, resetTime: sug.resetTime, resetZone: sug.resetZone,
+              fromTime: g.resetTime, fromZone: HubCore.normalizeZone(g.resetZone) };
+            if (state.settings && state.settings.autoFixReset) autoApplyResetSuggestion();
+            else renderResetSuggestion();
+          }
+        }
         whenIdle(() => step(i + 1), 1000);
       };
       step(0);
@@ -6510,7 +6716,7 @@
               name: String(g.name || '').slice(0, 80),
               url: String(g.url || '').slice(0, 2000),
               done: g.status !== 'ready',
-              loggedResult: HubCore.isCompletedWithLoggedResult(g, cKey, state.historyLogs),
+              loggedResult: (() => { const r = findLogRow(g, cKey); return Boolean(r && r.outcome === 'Completed' && String(r.score || '').trim()); })(),
               category: String(g.category || '').slice(0, 60),
               maxTries: String(g.maxTries || '').slice(0, 60),
               desc: String(g.desc || '').slice(0, 200)
@@ -6592,7 +6798,7 @@
       if (isCurrentCycle) {
         if (hasScoreContent) {
           game.todayScore = rawFormattedScore;
-        } else if ((validStatus === 'missed' || validStatus === 'failed') && !hasScoreContent) {
+        } else if ((validStatus === 'missed' || validStatus === 'failed' || (opts && opts.clearScoreWhenEmpty)) && !hasScoreContent) {
           game.todayScore = '';
         }
         rowScore = game.todayScore;
@@ -6605,7 +6811,7 @@
       const outcomeLabel = validStatus === 'completed' ? 'Completed' : (validStatus === 'failed' ? 'Failed' : 'Missed');
       // No placeholder text: the row's Completed / Failed / Missed badge already says it.
       const displayScore = validStatus === 'completed'
-        ? (rowScore || '')
+        ? ((opts && opts.clearScoreWhenEmpty && !hasScoreContent) ? '' : (rowScore || ''))
         : (hasScoreContent ? rawFormattedScore : '');
 
       const playedMs = game.playTime && game.playTime.key === todayKey ? Number(game.playTime.ms) || 0 : 0;
@@ -7091,7 +7297,7 @@
         const key = getCycleDateKey(resetTime, resetZone);
         g.lastCycleKey = key;
         g.status = (g.dayHistory && g.dayHistory[key]) || 'ready';
-        g.todayScore = (findLogRow(g, key) || {}).score || '';
+        g.todayScore = cleanTodayScore((findLogRow(g, key) || {}).score);
         recomputeGameStatsFromHistory(g);
       } else return false;
       return true;
@@ -7391,8 +7597,9 @@
 
       const totalPlays = Math.max(game.totalPlayed || 0, monthCompletedCount + monthFailedCount + monthMissedCount);
       const totalWon = game.totalWon || 0;
-      const histCounts = HubCore.historyCounts(game.dayHistory);
-      const totalFailed = histCounts.failed || 0;
+      let totalFailed = 0;
+      const dh = game.dayHistory || {};
+      for (const dk in dh) { if (Object.prototype.hasOwnProperty.call(dh, dk) && dh[dk] === 'failed') totalFailed += 1; }
       const totalMissed = Math.max(0, totalPlays - totalWon - totalFailed);
       const totalNotWon = totalFailed + totalMissed;
       const monthNotWonCount = monthFailedCount + monthMissedCount;
@@ -7438,7 +7645,11 @@
         return new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
       } catch (e) { return key; }
     }
+    const recapCache = new Map();
     function recapDataFor(period, weekOffset, year, month) {
+      const ck = `${stateRev}|${period}|${weekOffset}|${year}|${month}|${localTodayKey()}`;
+      if (recapCache.has(ck)) return recapCache.get(ck);
+      let res;
       if (period === 'month') {
         const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
         const py = month === 0 ? year - 1 : year;
@@ -7449,16 +7660,20 @@
         catch (e) { label = prefix.slice(0, 7); }
         const r = HubCore.periodRecap(state.historyLogs, `${prefix}01`, `${prefix}31`);
         const prev = HubCore.periodRecap(state.historyLogs, `${prevPrefix}01`, `${prevPrefix}31`);
-        return { r, prev, change: HubCore.recapChange(r, prev), label, title: `My ${label}`, vs: 'last month', range: label };
+        res = { r, prev, change: HubCore.recapChange(r, prev), label, title: `My ${label}`, vs: 'last month', range: label };
+      } else {
+        const base = HubCore.addDaysToCycleKey(localTodayKey(), weekOffset * 7);
+        const w = HubCore.weekBounds(base);
+        const pw = HubCore.weekBounds(HubCore.addDaysToCycleKey(w.from, -7));
+        const r = HubCore.periodRecap(state.historyLogs, w.from, w.to);
+        const prev = HubCore.periodRecap(state.historyLogs, pw.from, pw.to);
+        const range = `${shortDayLabel(w.from)} – ${shortDayLabel(w.to)}`;
+        const label = weekOffset === 0 ? 'This week' : weekOffset === -1 ? 'Last week' : range;
+        res = { r, prev, change: HubCore.recapChange(r, prev), label, title: weekOffset === 0 ? 'My week' : `My week of ${shortDayLabel(w.from)}`, vs: 'the week before', range };
       }
-      const base = HubCore.addDaysToCycleKey(localTodayKey(), weekOffset * 7);
-      const w = HubCore.weekBounds(base);
-      const pw = HubCore.weekBounds(HubCore.addDaysToCycleKey(w.from, -7));
-      const r = HubCore.periodRecap(state.historyLogs, w.from, w.to);
-      const prev = HubCore.periodRecap(state.historyLogs, pw.from, pw.to);
-      const range = `${shortDayLabel(w.from)} – ${shortDayLabel(w.to)}`;
-      const label = weekOffset === 0 ? 'This week' : weekOffset === -1 ? 'Last week' : range;
-      return { r, prev, change: HubCore.recapChange(r, prev), label, title: weekOffset === 0 ? 'My week' : `My week of ${shortDayLabel(w.from)}`, vs: 'the week before', range };
+      if (recapCache.size >= 12) recapCache.delete(recapCache.keys().next().value);
+      recapCache.set(ck, res);
+      return res;
     }
     function recapData() {
       return recapDataFor(recapPeriod, recapWeekOffset, calendarYear, calendarMonth);
@@ -7846,7 +8061,7 @@
       const el = document.getElementById('gameScoreStats');
       if (!el) return;
       const rows = state.historyLogs.filter((l) => l && (l.gameId === game.id || (!l.gameId && l.gameName === game.name)));
-      const st = HubCore.scoreStats(rows);
+      const { stats: st, bests: pb } = HubCore.scoreStatsAndBests(rows, Math.max(Number(game.bestStreak) || 0, Number(game.streak) || 0));
       if (!st.played) {
         el.innerHTML = '<p class="text-xs text-slate-400">Log a few results to see your win rate and personal bests here.</p>';
         return;
@@ -7856,7 +8071,6 @@
       else if (st.avgText) head.splice(1, 0, `<span><strong>${escapeHtml(formatScoreLabel(st.avgText))}</strong> ${st.scoreKind === 'time' ? 'average time' : 'average'}</span>`);
       // The fastest time is the ⚡ chip below; only the average is listed here (1.8.3).
       if (st.fastestMs) head.push(`<span>average <strong>${HubCore.formatDuration(st.avgMs)}</strong></span>`);
-      const pb = HubCore.personalBests(rows, Math.max(Number(game.bestStreak) || 0, Number(game.streak) || 0));
       const bests = [];
       if (pb.bestScore) bests.push(`<span class="pb-chip">★ Best ${escapeHtml(formatScoreLabel(pb.bestScore))}</span>`);
       if (pb.fastestMs) bests.push(`<span class="pb-chip">⚡ ${escapeHtml(HubCore.formatDuration(pb.fastestMs))}</span>`);
@@ -7874,8 +8088,9 @@
       openConfirmModal(`Forget ${snap.name}?`,
         `This deletes the kept streaks, calendar and score log of "${snap.name}". It stays in the Trash for 30 days in case you change your mind.`,
         'Forget', () => {
+          const matchesRemoved = (l) => Boolean(l && (l.gameId === id || (!l.gameId && l.gameName === snap.name)));
           addToTrash({ kind: 'forgot', name: snap.name, snap: JSON.parse(JSON.stringify(snap)),
-            logs: state.historyLogs.filter((l) => l && l.gameId === id).map((l) => Object.assign({}, l)) });
+            logs: state.historyLogs.filter(matchesRemoved).map((l) => Object.assign({}, l)) });
           if (Array.isArray(state.trash)) {
             state.trash = state.trash.filter((t) => !(t && t.kind === 'game' && t.game && t.game.id === id));
             updateTrashButton();
@@ -7886,7 +8101,7 @@
             });
           }
           Object.keys(retained).forEach((k) => { if (retained[k] && retained[k].id === id) delete retained[k]; });
-          state.historyLogs = state.historyLogs.filter((l) => !(l && l.gameId === id));
+          state.historyLogs = state.historyLogs.filter((l) => !matchesRemoved(l));
           invalidateLogIndex();
           selectedCalendarGameId = state.games[0] ? state.games[0].id : '';
           historyPage = 0;
@@ -7925,34 +8140,48 @@
     }
     const historyRowGameKey = (l) => (l.gameId ? `id:${l.gameId}` : `name:${l.gameName || ''}`);
     function filteredHistoryLogs() {
+      const ck = `${stateRev}|${state.historyLogs.length}|${historyFilter.game}|${historyFilter.outcome}|${historyFilter.query}`;
+      if (ck === histFilterCacheKey) return histFilteredCache;
       const words = historyQueryWords();
       const nameById = words.length ? new Map(state.games.map((g) => [g.id, g.name || ''])) : null;
-      return state.historyLogs.filter((l) => l
+      histFilteredCache = state.historyLogs.filter((l) => l
         && (!historyFilter.game || historyRowGameKey(l) === historyFilter.game)
         && (historyFilter.outcome === 'all' || l.outcome === historyFilter.outcome)
         && historyRowMatches(l, words, nameById));
+      histFilterCacheKey = ck;
+      return histFilteredCache;
     }
     /** One option per game that has results (current names first, then removed games), newest name wins. */
+    let histFilterOptsRev = -1;
+    let histFilterOptsKeys = null;
+    let histFilterCacheKey = '';
+    let histFilteredCache = [];
+    let histDayTotalsCache = null;
+    let histDayTotalsCacheKey = '';
     function renderHistoryFilterOptions() {
       const sel = document.getElementById('historyFilterGame');
       if (!sel) return;
-      const nameById = new Map(state.games.map((g) => [g.id, g.name]));
-      const seen = new Map();
-      state.historyLogs.forEach((l) => {
-        if (!l) return;
-        const key = historyRowGameKey(l);
-        if (!seen.has(key)) {
-          const liveName = l.gameId ? nameById.get(l.gameId) : '';
-          seen.set(key, liveName || l.gameName || 'Game');
+      if (histFilterOptsRev !== stateRev || !histFilterOptsKeys) {
+        const nameById = new Map(state.games.map((g) => [g.id, g.name]));
+        const seen = new Map();
+        state.historyLogs.forEach((l) => {
+          if (!l) return;
+          const key = historyRowGameKey(l);
+          if (!seen.has(key)) {
+            const liveName = l.gameId ? nameById.get(l.gameId) : '';
+            seen.set(key, liveName || l.gameName || 'Game');
+          }
+        });
+        histFilterOptsKeys = seen;
+        histFilterOptsRev = stateRev;
+        const opts = [['', 'All games'], ...[...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]))];
+        const sig = JSON.stringify(opts);
+        if (sel.dataset.sig !== sig) {
+          sel.innerHTML = opts.map(([v, label]) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`).join('');
+          sel.dataset.sig = sig;
         }
-      });
-      if (historyFilter.game && !seen.has(historyFilter.game)) historyFilter.game = '';
-      const opts = [['', 'All games'], ...[...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]))];
-      const sig = JSON.stringify(opts);
-      if (sel.dataset.sig !== sig) {
-        sel.innerHTML = opts.map(([v, label]) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`).join('');
-        sel.dataset.sig = sig;
       }
+      if (historyFilter.game && !histFilterOptsKeys.has(historyFilter.game)) historyFilter.game = '';
       sel.value = historyFilter.game;
       document.querySelectorAll('[data-hist-outcome]').forEach((b) => {
         const on = b.getAttribute('data-hist-outcome') === historyFilter.outcome;
@@ -7988,15 +8217,20 @@
     function buildHistoryPageHtml(pageRows, qWords, gameFilter) {
       // Solved / logged per day, from all of that day's results (the game filter applies; the
       // outcome filter and search don't, so "Missed only" still shows how the day went overall).
-      const pageDates = new Set(pageRows.map((l) => l.date));
-      const dayTotals = new Map();
-      state.historyLogs.forEach((l) => {
-        if (!l || !pageDates.has(l.date) || (gameFilter && historyRowGameKey(l) !== gameFilter)) return;
-        const t = dayTotals.get(l.date) || { won: 0, all: 0 };
-        t.all += 1;
-        if (l.outcome === 'Completed') t.won += 1;
-        dayTotals.set(l.date, t);
-      });
+      const dtKey = `${stateRev}|${state.historyLogs.length}|${gameFilter || ''}`;
+      if (dtKey !== histDayTotalsCacheKey || !histDayTotalsCache) {
+        const dt = new Map();
+        state.historyLogs.forEach((l) => {
+          if (!l || (gameFilter && historyRowGameKey(l) !== gameFilter)) return;
+          const t = dt.get(l.date) || { won: 0, all: 0 };
+          t.all += 1;
+          if (l.outcome === 'Completed') t.won += 1;
+          dt.set(l.date, t);
+        });
+        histDayTotalsCache = dt;
+        histDayTotalsCacheKey = dtKey;
+      }
+      const dayTotals = histDayTotalsCache;
       let html = '';
       let lastDate = null;
       pageRows.forEach((item) => {
@@ -8147,11 +8381,17 @@
       }
     })();
     /** "2026-11-06" -> "Fri, Nov 6, 2026" (the key is a calendar date, so format it in UTC to avoid shifts). */
+    const cycleDateLabelCache = new Map();
     function formatCycleDateLabel(key) {
-      if (!HubCore.DATE_KEY_RE.test(String(key || ''))) return String(key || '');
-      const p = key.split('-').map(Number);
+      const s = String(key || '');
+      if (cycleDateLabelCache.has(s)) return cycleDateLabelCache.get(s);
+      if (!HubCore.DATE_KEY_RE.test(s)) return s;
+      const p = s.split('-').map(Number);
       const d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
-      return CYCLE_DATE_FMT ? CYCLE_DATE_FMT.format(d) : key;
+      const out = CYCLE_DATE_FMT ? CYCLE_DATE_FMT.format(d) : s;
+      if (cycleDateLabelCache.size >= 1500) cycleDateLabelCache.clear();
+      cycleDateLabelCache.set(s, out);
+      return out;
     }
 
     /** {enabled} from Android (app notifications on + reset channel not blocked), or the browser API. */
@@ -8417,30 +8657,34 @@
         btn.disabled = false;
         btn.classList.add('hidden');
       }
-      if (isApiAgenticModel(selected)) {
+      const effective = normalizeAgenticModelId(data.effective || (selected === 'auto' && hasApiKey ? 'api:gemini-helium' : selected));
+      const cleanModel = model.replace(/\s*\(API\)\s*$/i, '');
+      if (isApiAgenticModel(effective)) {
         if (status === 'available') {
-          txt.textContent = `Ready via Gemini API (${model})`;
+          txt.textContent = selected === 'auto'
+            ? `Ready via Gemini API (${cleanModel} · Auto)`
+            : `Ready via Gemini API (${cleanModel})`;
         } else {
-          txt.textContent = `Paste a Google AI Studio API key above to use ${model}`;
+          txt.textContent = `Paste a Google AI Studio API key above to use ${cleanModel}`;
         }
       } else if (status === 'available') {
-        txt.textContent = hasApiKey ? `Ready on-device (${model}) · Cloud fallback ready` : `Ready on-device (${model})`;
+        txt.textContent = hasApiKey ? `Ready on-device (${cleanModel}) · Gemini Helium ready` : `Ready on-device (${cleanModel})`;
       } else if (status === 'downloadable') {
         if (data.error) {
           txt.textContent = `Download failed: ${data.error}`;
         } else {
           txt.textContent = hasApiKey
-            ? 'Supported on this phone — ready to download via AICore (using Gemini Helium cloud fallback meanwhile)'
+            ? 'Supported on this phone — ready to download via AICore (using Gemini Helium meanwhile)'
             : 'Supported on this phone — ready to download via AICore';
         }
         if (btn) btn.classList.remove('hidden');
       } else if (status === 'downloading') {
         const mb = Math.max(0, Math.round((Number(data.bytes) || 0) / (1024 * 1024)));
         const base = mb > 0 ? `Downloading on-device model (${mb} MB)...` : 'Downloading on-device model via AICore...';
-        txt.textContent = hasApiKey ? `${base} Using Gemini Helium cloud fallback meanwhile.` : base;
+        txt.textContent = hasApiKey ? `${base} Using Gemini Helium meanwhile.` : base;
       } else {
         txt.textContent = hasApiKey
-          ? 'Using Gemini Helium cloud fallback (on-device AICore unavailable)'
+          ? 'Ready via Gemini API (Gemini Helium)'
           : 'On-device AICore not available (you can pick a Gemini API model above)';
       }
     };
@@ -8509,10 +8753,18 @@
             'emerald'
           );
         } else if ((source === 'manual' || source === 'pull' || source === 'resume') && res.updatedTodayGames.length > 0) {
+          const outcomes = Array.isArray(res.updatedTodayOutcomes) && res.updatedTodayOutcomes.length
+            ? res.updatedTodayOutcomes
+            : res.updatedTodayGames.map((n) => ({ name: n, outcome: 'completed' }));
+          const won = outcomes.filter((o) => o.outcome !== 'failed').map((o) => o.name);
+          const failed = outcomes.filter((o) => o.outcome === 'failed').map((o) => o.name);
+          const parts = [];
+          if (won.length) parts.push(`${won.join(', ')} marked completed for today.`);
+          if (failed.length) parts.push(`${failed.join(', ')} marked failed for today.`);
           showToast(
             'Synced from NYT Games',
-            `${res.updatedTodayGames.join(', ')} marked completed for today.`,
-            'emerald'
+            parts.join(' '),
+            won.length ? 'emerald' : 'indigo'
           );
         } else if (source === 'manual') {
           showToast(
@@ -8546,10 +8798,15 @@
       if (Number(raw.lastSyncAt) >= 0) nytSyncUiState.lastSyncAt = Number(raw.lastSyncAt) || 0;
       if (typeof raw.lastSummary === 'string') nytSyncUiState.lastSummary = raw.lastSummary;
       if (typeof raw.importRunning === 'boolean') nytSyncUiState.importing = raw.importRunning;
+      if (typeof raw.syncRunning === 'boolean') nytSyncUiState.nativeSyncRunning = raw.syncRunning;
       nytSyncUiState.loaded = true;
       if (Array.isArray(raw.pendingResults) && raw.pendingResults.length > 0) {
         const keys = raw.pendingResults
-          .map((r) => (r && r.key && r.date) ? `${String(r.key).toLowerCase()}|${String(r.date)}` : '')
+          .map((r) => {
+            const rk = r && (r.nytKey || r.key);
+            const rd = r && (r.printDate || r.date);
+            return (rk && rd) ? `${String(rk).toLowerCase()}|${String(rd)}` : '';
+          })
           .filter(Boolean);
         try {
           if (window.AndroidBridge && typeof window.AndroidBridge.consumeNytPendingResults === 'function') {
@@ -8787,6 +9044,10 @@
           });
         }
 
+        if (newGame.dayHistory && newGame.dayHistory[liveKey]) {
+          newGame.status = newGame.dayHistory[liveKey];
+          newGame.todayScore = cleanTodayScore((findLogRow(newGame, liveKey) || {}).score);
+        }
         recomputeGameStatsFromHistory(newGame);
         state.games.push(newGame);
         if (!selectedCalendarGameId) selectedCalendarGameId = newGame.id;
@@ -8889,10 +9150,20 @@
 
     window.onNytSyncResult = function (payload) {
       if (payload && payload.alreadyRunning) {
-        nytSyncUiState.syncing = true;
-        renderNytSyncCard();
-        if (typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onNytDone) {
-          HubPullRefresh.onNytDone({ ok: true, alreadyRunning: true }, null);
+        const stillRunning = payload.status && typeof payload.status.syncRunning === 'boolean'
+          ? payload.status.syncRunning
+          : Boolean(nytSyncUiState.nativeSyncRunning);
+        if (payload.status) ingestNytStatusPayload(payload.status, 'background');
+        if (!stillRunning) {
+          nytSyncUiState.syncing = false;
+          nytSyncPendingSource = '';
+          renderNytSyncCard();
+          if (typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onNytDone) {
+            HubPullRefresh.onNytDone({ ok: true, alreadyRunning: false }, null);
+          }
+        } else {
+          nytSyncUiState.syncing = true;
+          renderNytSyncCard();
         }
         return;
       }
@@ -8924,7 +9195,16 @@
       nytSyncUiState.importPct = Number(pct) || 0;
       const prefix = gameTitle ? `Checking ${gameTitle}… ` : '';
       nytSyncUiState.importText = `${prefix}${nytSyncUiState.importPct}% · ${plural(Number(found) || 0, 'solved puzzle')} found`;
-      renderNytSyncCard();
+      const progWrap = document.getElementById('nytImportProgressWrap');
+      const progFill = document.getElementById('nytImportProgressFill');
+      const progText = document.getElementById('nytImportStatusText');
+      if (progWrap && progFill && progText) {
+        progWrap.classList.remove('hidden');
+        progFill.style.width = `${Math.max(0, Math.min(100, nytSyncUiState.importPct))}%`;
+        progText.textContent = nytSyncUiState.importText;
+      } else {
+        renderNytSyncCard();
+      }
     };
 
     window.onNytImportDone = function (payload) {
@@ -9014,7 +9294,7 @@
 
       schedList.innerHTML = noticeHtml + games.map((g) => {
         const localResetStr = formatLocalResetTime(g.resetTime, g.resetZone);
-        const nextIn = formatDurationHMS(getMsUntilNextReset(g.resetTime, g.resetZone));
+        const nextIn = formatDurationHMS(msUntilNextResetCached(g, new Date()));
         const silencedByNytApp = nytMutedByApp && isAnyNytGameUrlJs(g.url);
         const effectiveOn = Boolean(g.notifyEnabled) && !silencedByNytApp;
         const subHtml = silencedByNytApp
@@ -9094,12 +9374,15 @@
     let autoBackupBusy = false;
 
     // ---- Opt-in update check (Settings → About) ----
-    let updateCheckManual = false;
-    let updateCheckFromPull = false;
+    let updateCheckReqSeq = 0;
+    let updateCheckManualId = 0;
+    let updateCheckPullId = 0;
+    const isEditorModalOpen = () => ['modalAddGame', 'modalLogScore', 'modalIconEditor', 'modalDayEntry'].some(isModalOpen);
     function runUpdateCheck(manual, opts) {
       const fromPull = Boolean(opts && opts.fromPull);
-      updateCheckManual = Boolean(manual);
-      updateCheckFromPull = fromPull;
+      const reqId = ++updateCheckReqSeq;
+      if (manual) updateCheckManualId = reqId;
+      if (fromPull) updateCheckPullId = reqId;
       const out = document.getElementById('updateCheckResult');
       if (!(window.AndroidBridge && typeof window.AndroidBridge.checkForUpdate === 'function')) {
         if (out && manual) out.textContent = 'Update checks need the Android app.';
@@ -9118,11 +9401,11 @@
       const res = r && typeof r === 'object' ? r : {};
       if (!state.settings) state.settings = getDefaultSettings();
       const out = document.getElementById('updateCheckResult');
-      const manual = updateCheckManual && !res.fromStartup;
-      const fromPull = updateCheckFromPull && !res.fromStartup;
+      const manual = updateCheckManualId > 0 && !res.fromStartup;
+      const fromPull = updateCheckPullId > 0 && !res.fromStartup;
       if (!res.fromStartup) {
-        updateCheckManual = false;
-        updateCheckFromPull = false;
+        updateCheckManualId = 0;
+        updateCheckPullId = 0;
       }
       if (res.ok) {
         state.settings.lastUpdateCheckAt = Date.now();
@@ -9138,12 +9421,15 @@
         if (t) t.textContent = `Dailies ${res.latest} is available`;
         const b = document.getElementById('updateBanner');
         if (b) { b.classList.remove('hidden'); b.dataset.version = res.latest; }
-        // "Check now": offer to download and install it straight away.
-        // For startup and pull-to-refresh checks, the Daily Hub update banner alone is shown (no extra in-app toast).
+        // "Check now": offer to download and install it straight away (defer with toast if editing).
         if (manual) {
-          openConfirmModal(`Update to Dailies ${res.latest}?`,
-            'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
-            'Download & install', () => startInAppUpdate(), 'primary');
+          if (isEditorModalOpen()) {
+            showToast(`Dailies ${res.latest} is available`, 'Tap to download and install.', 'indigo', () => startInAppUpdate());
+          } else {
+            openConfirmModal(`Update to Dailies ${res.latest}?`,
+              'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
+              'Download & install', () => startInAppUpdate(), 'primary');
+          }
         }
       }
       if (fromPull && typeof HubPullRefresh !== 'undefined' && HubPullRefresh.onUpdateDone) {
@@ -9151,13 +9437,18 @@
       }
     };
 
-    window.onOpenUpdateNotification = function (latestVersion) {
+    window.onOpenUpdateNotification = function (latestVersion, canInstall) {
       const ver = String(latestVersion || '').trim();
       if (!ver) return;
+      if (typeof canInstall === 'boolean') updateCanInstall = canInstall;
       const t = document.getElementById('updateBannerTitle');
       if (t) t.textContent = `Dailies ${ver} is available`;
       const b = document.getElementById('updateBanner');
       if (b) { b.classList.remove('hidden'); b.dataset.version = ver; }
+      if (isEditorModalOpen()) {
+        showToast(`Dailies ${ver} is available`, 'Tap to download and install.', 'indigo', () => startInAppUpdate());
+        return;
+      }
       openConfirmModal(`Update to Dailies ${ver}?`,
         'It downloads from GitHub and installs over this version. Your games, streaks and history are kept.',
         'Download & install', () => startInAppUpdate(), 'primary');
@@ -9403,6 +9694,7 @@
           el.classList.remove('hidden');
           el.__parked = null;
         }
+        el.inert = false;
         this.neighbour = { tab, el, dir, scroll, dy };
         return this.neighbour;
       },
@@ -9412,6 +9704,7 @@
         const n = this.neighbour;
         this.neighbour = null;
         if (!n || n.tab === activeTab) return;
+        n.el.inert = true;
         if (n.el.classList.contains('parked')) { this.park(n.tab, false); return; }
         n.el.classList.add('hidden'); n.el.style.cssText = '';
       },
@@ -9965,6 +10258,11 @@
         if (Pager._activeFinish) Pager.finishNow();
       }
       const previous = activeTab;
+      if (previous === normalized && !(anim && anim.settled) && typeof Pager !== 'undefined') {
+        Pager.stopDrag();
+        Pager.detach();
+        setGestureDragging(false);
+      }
       if (previous && previous !== normalized) {
         tabScrollPositions[previous] = Math.max(0, Math.round(window.scrollY || 0));
       }
@@ -10022,10 +10320,11 @@
           }
           const el = views[k];
           if (!off) {
-            if (el.inert) el.inert = false;
+            el.inert = false;
             el.setAttribute('aria-hidden', 'false');
           } else {
             if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+            el.inert = true;
             el.setAttribute('aria-hidden', 'true');
           }
         }
@@ -10127,12 +10426,18 @@
       clearAddPageTimers();
       const open = MODAL_IDS.filter(isModalOpen);
       const topId = open.length ? open[open.length - 1] : '';
-      if (themedSelectOpen || !FULLSCREEN_PAGE_IDS.has(topId)) {
+      if (themedSelectOpen) {
+        themedSelectOpen.close(true);
         backGestureState.active = false;
         backGestureState.pageId = '';
         return;
       }
-      if (topId === 'modalAddGame') hideTitleSuggestions();
+      if (!FULLSCREEN_PAGE_IDS.has(topId)) {
+        backGestureState.active = false;
+        backGestureState.pageId = '';
+        return;
+      }
+      if (topId === 'modalAddGame') hideTitleSuggestions(true);
       const el = document.getElementById(topId);
       if (!el || REDUCED_MOTION) return;
       backGestureState.active = true;
@@ -10380,6 +10685,10 @@
 
     function openDeleteConfirmModal(game) {
       if (!game) return;
+      pendingConfirmAction = null;
+      pendingConfirmCancel = null;
+      document.getElementById('btnConfirmDeleteModal').textContent = 'Remove';
+      document.getElementById('btnConfirmDeleteModal').className = CONFIRM_BTN_DANGER;
       document.getElementById('deleteGameId').value = game.id;
       document.getElementById('modalDeleteTitle').textContent = `Remove ${game.name}?`;
       document.getElementById('modalDeleteMessage').textContent =
@@ -10449,6 +10758,7 @@
       state.games = state.games.filter((g) => g.id !== game.id);
       nativeGameFinished(game.id);
       closeDeleteConfirmModal();
+      if (isModalOpen('modalAddGame')) closeAddModal();
       saveState();
       renderVisibleTab();
       showToast('Game Removed', `${game.name} is in the Trash for 30 days, with its streaks and history.`, 'indigo', null,
@@ -10553,7 +10863,12 @@
       if (target.dayHistory[targetCycleKey] === 'completed' || target.dayHistory[targetCycleKey] === 'failed' || target.dayHistory[targetCycleKey] === 'missed') {
         target.status = target.dayHistory[targetCycleKey];
         target.lastCycleKey = targetCycleKey;
-        if (todayRow && todayRow.score && !target.todayScore) target.todayScore = todayRow.score;
+        const cleanedToday = cleanTodayScore(todayRow && todayRow.score);
+        if (cleanedToday) target.todayScore = cleanedToday;
+        else target.todayScore = cleanTodayScore(target.todayScore);
+      }
+      if (Array.isArray(state.recentChanges)) {
+        state.recentChanges.forEach((c) => { if (c && c.gameId === dup.id) c.gameId = target.id; });
       }
       if (!target.playTime && dup.playTime && dup.playTime.key === targetCycleKey) {
         target.playTime = { key: targetCycleKey, ms: dup.playTime.ms };
@@ -10960,6 +11275,7 @@
     function hideReturnPrompt() {
       returnPromptGameId = '';
       returnPromptCycles = null;
+      returnPromptShareText = '';
       const el = document.getElementById('returnPrompt');
       if (el) el.classList.add('hidden');
     }
@@ -11256,16 +11572,22 @@
     };
 
     window.handleBackPress = function () {
-      if (themedSelectOpen) { themedSelectOpen.close(); return true; }
+      const cancelBackIfOther = (closingId) => {
+        if (backGestureState.active && backGestureState.pageId !== closingId) window.onBackGestureCancel();
+      };
+      if (themedSelectOpen) { cancelBackIfOther(''); themedSelectOpen.close(); return true; }
       const tsMenu = document.getElementById('gameTitleSuggestions');
-      if (isModalOpen('modalAddGame') && tsMenu && !tsMenu.classList.contains('hidden')) {
+      if (isModalOpen('modalAddGame') && tsMenu && !tsMenu.classList.contains('hidden') && !tsMenu.dataset.closing) {
+        cancelBackIfOther('');
         hideTitleSuggestions();
         return true;
       }
       // The visible top layer first: an open modal, then the "Finished?" sheet, then hub search, then the tab.
       const open = MODAL_IDS.filter(isModalOpen);
       if (open.length) {
-        closeModal(open[open.length - 1]);
+        const top = open[open.length - 1];
+        cancelBackIfOther(top);
+        closeModal(top);
         return true;
       }
       if (returnPromptGameId) {
@@ -11342,9 +11664,19 @@
             if (importedLogs && norm.id && norm.id !== dupInBackup.game.id) {
               importedLogs.forEach((l) => { if (l && l.gameId === norm.id) l.gameId = dupInBackup.game.id; });
             }
+            const dayRank = (s) => (s === 'completed' ? 3 : (s === 'failed' ? 2 : (s === 'missed' ? 1 : 0)));
+            if (!dupInBackup.game.dayHistory || typeof dupInBackup.game.dayHistory !== 'object') dupInBackup.game.dayHistory = {};
+            Object.entries(norm.dayHistory || {}).forEach(([dk, st]) => {
+              if (dayRank(st) > dayRank(dupInBackup.game.dayHistory[dk])) dupInBackup.game.dayHistory[dk] = st;
+            });
+            recomputeGameStatsFromHistory(dupInBackup.game);
             return;
           }
+          const origId = norm.id;
           norm.id = HubCore.uniqueId(norm.id, seenIds);
+          if (importedLogs && origId && norm.id !== origId) {
+            importedLogs.forEach((l) => { if (l && l.gameId === origId && (!l.gameName || l.gameName === norm.name)) l.gameId = norm.id; });
+          }
           seenIds.add(norm.id);
           if (backupIsLegacy) migrateLegacyFlattenedUtc(norm, importedLogs || []);
           // Keep the backup's cycle anchor (if not in the future) so the days between the backup and
@@ -11354,6 +11686,7 @@
             ? norm.lastCycleKey : todayKey;
           norm.lastCycleKey = anchor;
           if (anchor !== todayKey && (norm.status === 'completed' || norm.status === 'failed') && norm.dayHistory[anchor] !== norm.status) norm.status = 'ready';
+          norm.todayScore = norm.status === 'ready' ? '' : cleanTodayScore(norm.todayScore);
           recomputeGameStatsFromHistory(norm);
           validatedGames.push(norm);
         });
@@ -11420,6 +11753,7 @@
             if (urlKey) state.retainedGameStats[urlKey] = snap;
           });
           pruneRetainedMap(state.retainedGameStats);
+          state.historyLogs = HubUiHelpers.dedupeHistoryLogs(state.historyLogs);
           validatedGames.forEach((g) => HubCore.recomputeLogStreaks(g, state.historyLogs));
           HubCore.sortHistoryLogs(state.historyLogs);
           invalidateLogIndex();
@@ -11701,6 +12035,7 @@
         }
       };
       historyBlock.addEventListener('touchstart', (e) => {
+        if (hs && hs.locked && e.touches && e.touches.length > 1) { histEnd({ type: 'touchcancel' }); return; }
         if (histRaf) { cancelAnimationFrame(histRaf); histRaf = 0; }
         if (e.target && e.target.closest && e.target.closest('.hist-score, input, select')) { hs = null; return; }
         const w = historyBlock.offsetWidth || 320;
@@ -11847,6 +12182,9 @@
       };
       historyBlock.addEventListener('touchend', histEnd, { passive: true });
       historyBlock.addEventListener('touchcancel', histEnd, { passive: true });
+      const cancelHist = () => { if (hs && hs.locked) histEnd({ type: 'touchcancel' }); };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) cancelHist(); });
+      window.addEventListener('pagehide', cancelHist);
 
       const zoneSelect = document.getElementById('inputResetZone');
       const timeInput = document.getElementById('inputResetTime');
@@ -11927,6 +12265,7 @@
         Pager.follow(swipe.dx);
       };
       document.addEventListener('touchstart', (e) => {
+        if (swipe && swipe.locked && e.touches && e.touches.length > 1) { endSwipe(e, true); return; }
         if (swipeRaf) { cancelAnimationFrame(swipeRaf); swipeRaf = 0; }
         swipe = null;
         if (!e.touches || e.touches.length !== 1 || isAnyModalOpen() || themedSelectOpen) return;
@@ -12008,6 +12347,9 @@
       };
       document.addEventListener('touchend', (e) => endSwipe(e, false), { passive: true });
       document.addEventListener('touchcancel', (e) => endSwipe(e, true), { passive: true });
+      const cancelPageSwipe = () => { if (swipe && swipe.locked) endSwipe(null, true); };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) cancelPageSwipe(); });
+      window.addEventListener('pagehide', cancelPageSwipe);
 
       // Pull down from the top of the Daily Hub (Android app) to check for app updates and sync NYT results.
       // Passive-first: we observe touchmove passively until a real downward pull at scrollY <= 0 locks,
@@ -12041,6 +12383,7 @@
       }
       if (!IS_WEB) {
         document.addEventListener('touchstart', (e) => {
+          if (hubPull && hubPull.active && e.touches && e.touches.length > 1) { endHubPull(true); return; }
           hubPull = null;
           detachHubPullMove();
           if (HubPullRefresh.busy || activeTab !== 'dashboard') return;
@@ -12091,6 +12434,8 @@
         };
         document.addEventListener('touchend', () => endHubPull(false), { passive: true });
         document.addEventListener('touchcancel', () => endHubPull(true), { passive: true });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) endHubPull(true); });
+        window.addEventListener('pagehide', () => endHubPull(true));
       }
 
       document.getElementById('btnOpenAddModal').addEventListener('click', () => {
@@ -12781,6 +13126,7 @@
           }
         };
         calArea.addEventListener('touchstart', (e) => {
+          if (cs && cs.locked && e.touches && e.touches.length > 1) { calEnd({ type: 'touchcancel' }); return; }
           if (calRaf) { cancelAnimationFrame(calRaf); calRaf = 0; }
           const w = calArea.offsetWidth || 320;
           cs = e.touches && e.touches.length === 1
@@ -12917,6 +13263,9 @@
         };
         calArea.addEventListener('touchend', calEnd, { passive: true });
         calArea.addEventListener('touchcancel', calEnd, { passive: true });
+        const cancelCal = () => { if (cs && cs.locked) calEnd({ type: 'touchcancel' }); };
+        document.addEventListener('visibilitychange', () => { if (document.hidden) cancelCal(); });
+        window.addEventListener('pagehide', cancelCal);
       }
 
       // Recap (1.8.3+): live 1:1 two-panel swipe for the three big boxes (outgoing and incoming periods track
@@ -13049,6 +13398,7 @@
           }
         };
         recapCardEl.addEventListener('touchstart', (e) => {
+          if (rs && rs.locked && e.touches && e.touches.length > 1) { recapEnd({ type: 'touchcancel' }); return; }
           if (recapRaf) { cancelAnimationFrame(recapRaf); recapRaf = 0; }
           const onBoxes = e.target && e.target.closest && e.target.closest('.recap-swipe');
           const w = recapCardEl.offsetWidth || 320;
@@ -13135,6 +13485,9 @@
         };
         recapCardEl.addEventListener('touchend', recapEnd, { passive: true });
         recapCardEl.addEventListener('touchcancel', recapEnd, { passive: true });
+        const cancelRecap = () => { if (rs && rs.locked) recapEnd({ type: 'touchcancel' }); };
+        document.addEventListener('visibilitychange', () => { if (document.hidden) cancelRecap(); });
+        window.addEventListener('pagehide', cancelRecap);
       }
       const btnCalToday = document.getElementById('btnCalToday');
       if (btnCalToday) {
@@ -13479,6 +13832,12 @@
           if (Number.isInteger(idx) && titleSuggestMatches[idx]) pickTitleSuggestion(titleSuggestMatches[idx]);
         });
       }
+      const addModalScrollEl = document.getElementById('modalAddGame');
+      if (addModalScrollEl) {
+        addModalScrollEl.addEventListener('scroll', () => {
+          if (suggestMenuEl && !suggestMenuEl.classList.contains('hidden')) hideTitleSuggestions(true);
+        }, { passive: true });
+      }
       document.addEventListener('click', (e) => {
         if (!suggestMenuEl || suggestMenuEl.classList.contains('hidden')) return;
         const wrap = e.target && e.target.closest ? e.target.closest('.title-search-wrap') : null;
@@ -13555,7 +13914,6 @@
       });
       document.getElementById('btnRemoveFromEdit').addEventListener('click', () => {
         const game = state.games.find((g) => g.id === document.getElementById('editGameId').value);
-        closeAddModal();
         if (game) openDeleteConfirmModal(game);
       });
 
@@ -13769,7 +14127,7 @@
             existing.reminderMinutes = reminderMinutes;
             existing.lastCycleKey = newCycleKey;
             existing.status = (existing.dayHistory && existing.dayHistory[newCycleKey]) || 'ready';
-            existing.todayScore = (findLogRow(existing, newCycleKey) || {}).score || '';
+            existing.todayScore = cleanTodayScore((findLogRow(existing, newCycleKey) || {}).score);
             recomputeGameStatsFromHistory(existing);
           }
           showToast(`${name} Updated`, (existing && alertsWillReach(existing))
@@ -13882,6 +14240,10 @@
               if (k === urlKey || k === canonKey || (r && r.id === retained.id)) delete state.retainedGameStats[k];
             });
           }
+          if (newGame.dayHistory && newGame.dayHistory[newCycleKey]) {
+            newGame.status = newGame.dayHistory[newCycleKey];
+            newGame.todayScore = cleanTodayScore((findLogRow(newGame, newCycleKey) || {}).score);
+          }
           recomputeGameStatsFromHistory(newGame);
           state.games.unshift(newGame);
           selectedCalendarGameId = newGame.id;
@@ -13947,7 +14309,7 @@
         e.preventDefault();
         const gId = document.getElementById('logGameId').value;
         const scoreVal = document.getElementById('inputLogScoreText').value;
-        recordGameOutcome(gId, selectedLogStatus, scoreVal, logModalCycleKey ? { cycleKey: logModalCycleKey } : undefined);
+        recordGameOutcome(gId, selectedLogStatus, scoreVal, logModalCycleKey ? { cycleKey: logModalCycleKey, clearScoreWhenEmpty: true } : { clearScoreWhenEmpty: true });
         const fromPlayer = logOpenedFromPlayer;
         closeModal('modalLogScore');
         if (fromPlayer) setTimeout(() => offerNextGame(gId), 250);

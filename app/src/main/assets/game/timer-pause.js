@@ -8,7 +8,7 @@
   if (window.__dailiesTimerPause) return;
   window.__dailiesTimerPause = true;
 
-  var IDLE_DELAY_MS = 500;
+  var IDLE_DELAY_MS = 2200;
   var INITIAL_GRACE_MS = 2800;
   var POST_LOAD_GRACE_MS = 600;
   var MAX_INITIAL_GRACE_MS = 6000;
@@ -203,7 +203,7 @@
     }, wait);
   }
 
-  function noteActivity(holdOpen, fromMove) {
+  function noteActivity(holdOpen, fromMove, fromPeer) {
     resumeClock();
     if (holdOpen) {
       if (idleTimerId !== null) {
@@ -214,6 +214,26 @@
     } else {
       scheduleIdlePause(IDLE_DELAY_MS);
     }
+    if (!fromPeer) {
+      try {
+        if (window.top && window.top !== window && window.top.__dailiesTimerNoteActivity) {
+          window.top.__dailiesTimerNoteActivity(holdOpen, fromMove, true);
+        }
+      } catch (_) {}
+      try {
+        for (var fi = 0; window.frames && fi < window.frames.length; fi++) {
+          var fr = window.frames[fi];
+          if (fr && fr !== window && fr.__dailiesTimerNoteActivity) {
+            fr.__dailiesTimerNoteActivity(holdOpen, fromMove, true);
+          }
+        }
+      } catch (_) {}
+    }
+  }
+  try {
+    Object.defineProperty(window, '__dailiesTimerNoteActivity', { value: noteActivity, configurable: true });
+  } catch (_) {
+    window.__dailiesTimerNoteActivity = noteActivity;
   }
 
   function onLoadComplete() {
@@ -327,11 +347,11 @@
     window.Date = VirtualDate;
   } catch (_) {}
 
-  // Hook setInterval / clearInterval (pauses puzzle clock intervals >= MIN_PAUSABLE_INTERVAL_MS when idle)
+  // Hook setInterval / clearInterval (pauses puzzle clock intervals MIN_PAUSABLE_INTERVAL_MS..2500ms when idle)
   window.setInterval = function (fn, delay) {
     var ms = Number(delay) || 0;
     var args = Array.prototype.slice.call(arguments, 2);
-    if (ms < MIN_PAUSABLE_INTERVAL_MS) {
+    if (ms < MIN_PAUSABLE_INTERVAL_MS || ms > 2500) {
       return realSetInterval.apply(window, arguments);
     }
     var id = ++nextVirtualId;
@@ -359,7 +379,7 @@
       return realSetTimeout.apply(window, arguments);
     }
     var args = Array.prototype.slice.call(arguments, 2);
-    if (oneSecTimeoutDepth > 0 || !isActive) {
+    if (oneSecTimeoutDepth > 0) {
       var id = ++nextVirtualId;
       var entry = {
         fn: fn,

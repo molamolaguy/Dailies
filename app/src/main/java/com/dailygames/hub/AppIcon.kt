@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.edit
+import java.util.concurrent.Executors
 
 /**
  * Picks which launcher entry (activity-alias in the manifest) is enabled, so the home-screen icon is
@@ -99,7 +100,18 @@ object AppIcon {
 
     private const val NAMESPACE = "com.dailygames.hub"
 
+    private val iconExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "app-icon-apply").apply { isDaemon = true }
+    }
+
+    /** Queues [apply] on a single background daemon thread so leaving an activity never stalls UI. */
+    fun applyAsync(ctx: Context) {
+        val app = ctx.applicationContext
+        runCatching { iconExecutor.execute { apply(app) } }
+    }
+
     /** Enables the wanted entry first, then disables the rest (so there's always one). Call when leaving the app. */
+    @Synchronized
     fun apply(ctx: Context) {
         val target = chosenEntry(ctx)
         val pm = ctx.packageManager

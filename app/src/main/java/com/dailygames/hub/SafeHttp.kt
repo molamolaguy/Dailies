@@ -78,49 +78,72 @@ object SafeHttp {
             }
             val remaining = deadline - System.currentTimeMillis()
             if (remaining <= 0) return null
-            var conn: HttpURLConnection? = null
-            try {
-                val timeoutMs = remaining.coerceAtMost(6000).toInt()
-                conn = (if (proxy != null) u.openConnection(proxy) as HttpURLConnection else open(u, pinned, timeoutMs)).apply {
-                    instanceFollowRedirects = false
-                    connectTimeout = timeoutMs
-                    readTimeout = timeoutMs
-                    activeHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
-                }
-                val code = conn.responseCode
-                if (code in REDIRECT_CODES) {
-                    if (code !in PERMANENT_REDIRECT_CODES) allPermanent = false
-                    val loc = conn.getHeaderField("Location")?.trim()?.replace(" ", "%20") ?: return null
-                    val nextUrl = runCatching { URL(u, loc) }.getOrNull() ?: return null
-                    val nextOrigin = originKey(nextUrl)
-                    if (nextOrigin != currentOrigin || (scheme == "https" && nextUrl.protocol.equals("http", true))) {
-                        activeHeaders = activeHeaders.filterKeys { it.lowercase(Locale.US) !in SENSITIVE_HEADERS }
-                    }
-                    current = nextUrl.toString()
-                    return@repeat
-                }
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val out = ByteArrayOutputStream()
-                stream?.use { input ->
-                    val buf = ByteArray(8192)
-                    while (true) {
-                        if (System.currentTimeMillis() > deadline) return null
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        if (out.size() >= maxBytes) break
-                    }
-                }
-                val hdrs = HashMap<String, String>()
-                conn.headerFields?.forEach { (k, v) -> if (k != null && !v.isNullOrEmpty()) hdrs[k.lowercase(Locale.US)] = v.joinToString(", ") }
-                // A body cut off at maxBytes isn't the whole file.
-                if (out.size() >= maxBytes) hdrs["x-dailies-truncated"] = "1"
-                return Response(code, current, conn.contentType, out.toByteArray(), hdrs, allPermanent)
-            } catch (e: Exception) {
-                return null
-            } finally {
-                conn?.disconnect()
+            val httpCandidates: List<InetAddress?> = if (proxy == null && pinned != null && scheme == "http") {
+                pinned.sortedBy { if (it is Inet4Address) 0 else 1 }
+            } else {
+                listOf(null)
             }
+            var redirected = false
+            var lastErr: IOException? = null
+            for (cand in httpCandidates) {
+                val attemptRemaining = deadline - System.currentTimeMillis()
+                if (attemptRemaining <= 0) return null
+                var conn: HttpURLConnection? = null
+                try {
+                    val timeoutMs = attemptRemaining.coerceAtMost(6000).toInt()
+                    conn = (when {
+                        proxy != null -> u.openConnection(proxy) as HttpURLConnection
+                        cand != null -> (pinnedHttpUrl(u, cand).openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
+                            setRequestProperty("Host", if (u.port == -1 || u.port == u.defaultPort) u.host else "${u.host}:${u.port}")
+                        }
+                        else -> open(u, pinned, timeoutMs)
+                    }).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = timeoutMs
+                        readTimeout = timeoutMs
+                        activeHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+                    }
+                    val code = conn.responseCode
+                    if (code in REDIRECT_CODES) {
+                        if (code !in PERMANENT_REDIRECT_CODES) allPermanent = false
+                        val loc = conn.getHeaderField("Location")?.trim()?.replace(" ", "%20") ?: return null
+                        val nextUrl = runCatching { URL(u, loc) }.getOrNull() ?: return null
+                        val nextOrigin = originKey(nextUrl)
+                        if (nextOrigin != currentOrigin || (scheme == "https" && nextUrl.protocol.equals("http", true))) {
+                            activeHeaders = activeHeaders.filterKeys { it.lowercase(Locale.US) !in SENSITIVE_HEADERS }
+                        }
+                        current = nextUrl.toString()
+                        redirected = true
+                        break
+                    }
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val out = ByteArrayOutputStream()
+                    stream?.use { input ->
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            if (System.currentTimeMillis() > deadline) return null
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            if (out.size() >= maxBytes) break
+                        }
+                    }
+                    val hdrs = HashMap<String, String>()
+                    conn.headerFields?.forEach { (k, v) -> if (k != null && !v.isNullOrEmpty()) hdrs[k.lowercase(Locale.US)] = v.joinToString(", ") }
+                    // A body cut off at maxBytes isn't the whole file.
+                    if (out.size() >= maxBytes) hdrs["x-dailies-truncated"] = "1"
+                    return Response(code, current, conn.contentType, out.toByteArray(), hdrs, allPermanent)
+                } catch (e: IOException) {
+                    lastErr = e
+                    if (cand == null) return null
+                } catch (e: Exception) {
+                    return null
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+            if (redirected) return@repeat
+            if (lastErr != null) return null
         }
         return null
     }
@@ -245,6 +268,22 @@ object SafeHttp {
                 throw IOException("Refused connection to an unpinned or non-public address")
             }
             return s
+        }
+
+        override fun createSocket(): Socket = object : Socket() {
+            override fun connect(endpoint: java.net.SocketAddress?) {
+                connect(endpoint, timeoutMs.coerceAtLeast(1))
+            }
+
+            override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) {
+                val target = endpoint as? InetSocketAddress
+                    ?: throw IOException("Refused non-inet socket destination")
+                val addr = target.address
+                if (addr == null || addr !in allowed || !isPublicAddress(addr)) {
+                    throw IOException("Refused connection to an unpinned or non-public address")
+                }
+                super.connect(InetSocketAddress(addr, target.port), if (timeout > 0) timeout else timeoutMs.coerceAtLeast(1))
+            }
         }
 
         private fun withSni(sock: Socket, host: String): Socket {

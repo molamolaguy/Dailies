@@ -134,10 +134,15 @@
     return `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
   }
 
-  function resetInstantOnKey(key, resetTime, tz) {
+  const namedResetInstantMemo = memo((k) => {
+    const [tz, key, hhmm] = k.split('|');
     const [y, m, d] = key.split('-').map(Number);
-    const { h, m: mi } = parseHHMM(resetTime);
-    return zonedWallTimeToDate(y, m, d, h, mi, tz);
+    const { h, m: mi } = parseHHMM(hhmm);
+    return zonedWallTimeToDate(y, m, d, h, mi, tz).getTime();
+  }, 4000);
+
+  function resetInstantOnKey(key, resetTime, tz) {
+    return new Date(namedResetInstantMemo(`${tz}|${key}|${resetTime}`));
   }
 
   /** Short human label for a zone, e.g. 'America/New_York' -> 'New York time'. */
@@ -386,7 +391,9 @@
     const at = now || new Date();
     const shift = scheduleKeyShift(from, to, at);
     const todayKey = getCycleDateKey(to.resetTime, to.resetZone, at);
-    const clamp = (k) => (k > todayKey ? todayKey : k);
+    const tomorrowKey = addDaysToCycleKey(todayKey, 1);
+    const maxAllowedKey = (dayHistory && dayHistory[tomorrowKey]) ? tomorrowKey : todayKey;
+    const clamp = (k) => (k > maxAllowedKey ? maxAllowedKey : k);
     const moved = new Map();
     const dates = (Array.isArray(rows) ? rows : []).map((r) => {
       const old = r && DATE_KEY_RE.test(String(r.date || '')) ? r.date : null;
@@ -490,6 +497,7 @@
     if (!game.dayHistory || typeof game.dayHistory !== 'object') game.dayHistory = {};
 
     const todayKey = getCycleDateKey(game.resetTime, game.resetZone, refDate);
+    const tomorrowKey = addDaysToCycleKey(todayKey, 1);
     const todayOutcome = game.dayHistory[todayKey];
     if (todayOutcome === 'completed' || todayOutcome === 'failed' || todayOutcome === 'missed') {
       game.status = todayOutcome;
@@ -499,7 +507,9 @@
 
     let currentStreak = 0;
     if (todayOutcome !== 'missed' && todayOutcome !== 'failed') {
-      let cursor = todayOutcome === 'completed' ? todayKey : addDaysToCycleKey(todayKey, -1);
+      let cursor = todayOutcome === 'completed'
+        ? (game.dayHistory[tomorrowKey] === 'completed' ? tomorrowKey : todayKey)
+        : addDaysToCycleKey(todayKey, -1);
       while (game.dayHistory[cursor] === 'completed') {
         currentStreak += 1;
         cursor = addDaysToCycleKey(cursor, -1);
@@ -657,7 +667,9 @@
     try {
       const u = new URL(String(url || ''));
       if (!/^https?:$/.test(u.protocol) || u.hostname.startsWith('[')) return { host: '', path: '' };
-      return { host: asciiLower(u.hostname).replace(/^www\./, ''), path: asciiLower(u.pathname).replace(/\/+$/, '') };
+      let pathname = u.pathname || '';
+      try { pathname = decodeURIComponent(pathname); } catch (e) {}
+      return { host: asciiLower(u.hostname).replace(/^www\./, ''), path: asciiLower(pathname).replace(/\/+$/, '') };
     } catch (e) { return { host: '', path: '' }; }
   }
 
@@ -723,7 +735,7 @@
   }
 
   const STRICT_NON_DAILY_RE = /(?<![a-z0-9_\/.-])(unlimited|practice|replay|unranked|free[ \t\u00A0]+play|training[ \t\u00A0]+mode|custom[ \t\u00A0]+(?:puzzle|game|grid)|archive)(?![a-z0-9_\/.-])/g;
-  const STRICT_INFINITY_ROUND_RE = /(?:^|[ \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\n|$)/;
+  const STRICT_INFINITY_ROUND_RE = /(?:^|[\r\n \t\u00A0#])\u221E(?:[ \t\u00A0·:\-]|\r|\n|$)/;
 
   function isNonDailyResult(t, lower, name, url) {
     const cleaned = String(t || '').replace(STRICT_INF_FRACTION_RE, '');
@@ -1429,6 +1441,60 @@
    * the scores are "N/M" guesses (Wordle-style), the average for the most common M. Solved rows with
    * a play time give the fastest and average time.
    */
+  function scoreStatsAndBests(rows, bestStreak) {
+    const list = Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
+    const solvedRows = [];
+    let won = 0;
+    let failed = 0;
+    let missed = 0;
+    const parsed = [];
+    const times = [];
+    for (const r of list) {
+      const ok = r.outcome === 'Completed';
+      if (ok) {
+        won += 1;
+        solvedRows.push(r);
+      } else if (r.outcome === 'Failed') {
+        failed += 1;
+      } else if (r.outcome === 'Missed') {
+        missed += 1;
+      } else {
+        continue;
+      }
+      if (ok && Number(r.timeMs) > 0 && Number.isFinite(Number(r.timeMs))) times.push(Number(r.timeMs));
+      const sc = parseScore(r.score);
+      if (!sc || isHigherFractionResult(r.score, sc.n, sc.max)) continue;
+      parsed.push({ max: sc.max, n: sc.fail || !ok ? null : sc.n });
+    }
+    const played = won + failed + missed;
+    const fastestMs = times.length ? minOf(times, Infinity) : null;
+    const stats = {
+      won, failed, missed, played, winRate: played ? Math.round((won / played) * 100) : null, avg: null, max: null, avgText: null,
+      fastestMs,
+      avgMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
+      timed: times.length
+    };
+    // Times, points and counts: compute dominantScores once for both stats and personal bests.
+    const dom = dominantScores(solvedRows);
+    stats.scoreKind = dom.values.length ? dom.values[0].kind : null;
+    if (stats.scoreKind && stats.scoreKind !== 'guesses' && dom.values.length >= 2) stats.avgText = averageLabel(dom.values);
+    if (!(parsed.length < 2 || (stats.avgText && stats.scoreKind !== 'guesses'))) {
+      const counts = new Map();
+      parsed.forEach((p) => counts.set(p.max, (counts.get(p.max) || 0) + 1));
+      let max = 0;
+      let bestCount = -1;
+      counts.forEach((c, k) => { if (c > bestCount || (c === bestCount && k < max)) { bestCount = c; max = k; } });
+      const same = parsed.filter((p) => p.max === max);
+      const solved = same.filter((p) => p.n !== null);
+      stats.max = max;
+      stats.avg = solved.length ? Math.round((solved.reduce((a, p) => a + p.n, 0) / solved.length) * 10) / 10 : null;
+    }
+    let best = null;
+    dom.values.forEach((v) => { if (!best || v.rank < best.rank) best = v; });
+    const bests = { bestScore: best ? best.label : null, bestKind: best ? best.kind : null, fastestMs, bestStreak: Number(bestStreak) || 0 };
+    return { stats, bests };
+  }
+
   function scoreStats(rows) {
     const list = Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
     let won = 0;
@@ -1514,13 +1580,7 @@
 
   /** A game's personal bests from its rows: { bestScore: "2/6" / "1:42" / "2,450 pts", bestKind, fastestMs, bestStreak }. */
   function personalBests(rows, bestStreak) {
-    const solved = (Array.isArray(rows) ? rows : []).filter((r) => r && r.outcome === 'Completed');
-    // The best of the kind of score this game mostly uses (guesses, game time, points or a count).
-    const dom = dominantScores(solved);
-    let best = null;
-    dom.values.forEach((v) => { if (!best || v.rank < best.rank) best = v; });
-    const times = solved.map((r) => Number(r.timeMs)).filter((x) => x > 0 && Number.isFinite(x));
-    return { bestScore: best ? best.label : null, bestKind: best ? best.kind : null, fastestMs: times.length ? minOf(times, Infinity) : null, bestStreak: Number(bestStreak) || 0 };
+    return scoreStatsAndBests(rows, bestStreak).bests;
   }
 
   // ---- Achievements (1.5.0: two tiers each) ----
@@ -1604,18 +1664,48 @@
   ];
   const SECRET_KEYS = SECRET_ACHIEVEMENTS.map((a) => `secret:${a.id}`);
 
+  function localDayKeyFromMs(atMs) {
+    const d = new Date(atMs);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function buildGameNameToId(gs) {
+    const map = new Map();
+    for (const g of gs) {
+      if (g && g.id && g.name && !map.has(g.name)) map.set(g.name, g.id);
+    }
+    return map;
+  }
+
   /** What the secret achievements measure. Times of day are the phone's local time when a result was logged. */
   function secretMetrics(games, logs) {
     const gs = Array.isArray(games) ? games.filter((g) => g && typeof g === 'object') : [];
     const byId = new Map(gs.map((g) => [g.id, g]));
-    const solved = (Array.isArray(logs) ? logs : []).filter((r) => r && r.outcome === 'Completed');
+    const nameToId = buildGameNameToId(gs);
+    const allRows = (Array.isArray(logs) ? logs : []).filter((r) => r && typeof r === 'object');
+    const solved = allRows.filter((r) => r.outcome === 'Completed');
     let firstInLine = 0;
     let nightShift = 0;
     const dawn = new Map();
     const playByDay = new Map();
+    const seenPlayToday = new Set();
+    for (const r of allRows) {
+      const tm = Number(r.timeMs);
+      if (tm > 0 && Number.isFinite(tm)) {
+        const at = Number(r.loggedAt);
+        const dayKey = (at > 0 && Number.isFinite(at)) ? localDayKeyFromMs(at) : (typeof r.date === 'string' ? r.date : '');
+        if (dayKey) playByDay.set(dayKey, (playByDay.get(dayKey) || 0) + tm);
+        if (r.gameId && typeof r.date === 'string') seenPlayToday.add(`${r.gameId}|${r.date}`);
+      }
+    }
+    for (const g of gs) {
+      const pt = g.playTime;
+      if (pt && Number(pt.ms) > 0 && Number.isFinite(Number(pt.ms)) && typeof pt.key === 'string' && !seenPlayToday.has(`${g.id}|${pt.key}`)) {
+        playByDay.set(pt.key, (playByDay.get(pt.key) || 0) + Number(pt.ms));
+      }
+    }
     solved.forEach((r) => {
       const at = Number(r.loggedAt);
-      if (Number(r.timeMs) > 0 && typeof r.date === 'string') playByDay.set(r.date, (playByDay.get(r.date) || 0) + Number(r.timeMs));
       if (!(at > 0) || !Number.isFinite(at)) return;
       const d = new Date(at);
       const h = d.getHours();
@@ -1623,9 +1713,9 @@
       if (h < 8) {
         const day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
         if (!dawn.has(day)) dawn.set(day, new Set());
-        dawn.get(day).add(r.gameId || r.gameName || '');
+        dawn.get(day).add(r.gameId || nameToId.get(r.gameName) || r.gameName || '');
       }
-      const g = byId.get(r.gameId);
+      const g = byId.get(r.gameId || nameToId.get(r.gameName));
       if (!g) return;
       try {
         const start = latestResetAtOrBefore(g.resetTime, g.resetZone, at);
@@ -1686,20 +1776,46 @@
   /** Each tracked day (sorted) with whether every game eligible that day was solved, and how many were eligible. */
   function trackedDays(games) {
     const list = (Array.isArray(games) ? games : []).filter((g) => g && !g.nonDaily && g.dayHistory && typeof g.dayHistory === 'object');
-    const first = new Map();
-    const done = new Map();
+    const entries = [];
+    const allDays = new Set();
     list.forEach((g) => {
       const dates = Object.keys(g.dayHistory).filter((d) => DATE_KEY_RE.test(d)).sort();
       if (!dates.length) return;
-      first.set(g, cycleKeyToDay(dates[0]));
-      done.set(g, new Set(dates.filter((d) => g.dayHistory[d] === 'completed').map(cycleKeyToDay)));
+      const recorded = new Set();
+      const done = new Set();
+      let firstDay = Infinity;
+      for (const dk of dates) {
+        const dNum = cycleKeyToDay(dk);
+        if (dNum < firstDay) firstDay = dNum;
+        const v = g.dayHistory[dk];
+        if (v === 'completed' || v === 'failed' || v === 'missed') {
+          recorded.add(dNum);
+          if (v === 'completed') {
+            done.add(dNum);
+            allDays.add(dNum);
+          }
+        }
+      }
+      if (recorded.size) entries.push({ firstDay, recorded, done });
     });
-    const allDays = new Set();
-    done.forEach((set) => set.forEach((d) => allDays.add(d)));
-    return [...allDays].sort((a, b) => a - b).map((d) => {
-      const eligible = [...first.keys()].filter((g) => first.get(g) <= d);
-      return { day: d, eligible: eligible.length, ok: eligible.length > 0 && eligible.every((g) => done.get(g).has(d)) };
-    });
+    const sortedEntries = entries.sort((a, b) => a.firstDay - b.firstDay);
+    const sortedDays = [...allDays].sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i < sortedDays.length; i++) {
+      const d = sortedDays[i];
+      let eligible = 0;
+      let ok = true;
+      for (let j = 0; j < sortedEntries.length; j++) {
+        const e = sortedEntries[j];
+        if (e.firstDay > d) break;
+        // Skip days with no outcome recorded for a game if it has a gap (e.g. while archived/removed).
+        if (!e.recorded.has(d)) continue;
+        eligible += 1;
+        if (!e.done.has(d)) ok = false;
+      }
+      out.push({ day: d, eligible, ok: eligible > 0 && ok });
+    }
+    return out;
   }
 
   /** Longest run of consecutive dates on which every eligible game was solved. */
@@ -1720,24 +1836,42 @@
     const gs = Array.isArray(games) ? games.filter((g) => g && typeof g === 'object') : [];
     const rows = Array.isArray(logs) ? logs.filter((l) => l && typeof l === 'object') : [];
     const solvedRows = rows.filter((r) => r.outcome === 'Completed');
-    const gameKey = (r) => r.gameId || r.gameName || '';
+    const nameToId = buildGameNameToId(gs);
+    const gameKey = (r) => r.gameId || nameToId.get(r.gameName) || r.gameName || '';
     const byId = new Map(gs.map((g) => [g.id, g]));
     const byDay = new Map();
     solvedRows.forEach((r) => {
-      if (!byDay.has(r.date)) byDay.set(r.date, new Set());
-      byDay.get(r.date).add(gameKey(r));
+      const at = Number(r.loggedAt);
+      const dk = (at > 0 && Number.isFinite(at)) ? localDayKeyFromMs(at) : r.date;
+      if (!byDay.has(dk)) byDay.set(dk, new Set());
+      byDay.get(dk).add(gameKey(r));
     });
     const guess = solvedRows.map((r) => {
       const p = parseScore(r.score);
       return p && !p.fail && !isHigherFractionResult(r.score, p.n, p.max) ? p : null;
     }).filter(Boolean);
     const times = solvedRows.map((r) => Number(r.timeMs)).filter((x) => x > 0 && Number.isFinite(x));
+    let totalPlayMs = 0;
+    const seenPlayKeys = new Set();
+    for (const r of rows) {
+      const tm = Number(r.timeMs);
+      if (tm > 0 && Number.isFinite(tm)) {
+        totalPlayMs += tm;
+        if (r.gameId && typeof r.date === 'string') seenPlayKeys.add(`${r.gameId}|${r.date}`);
+      }
+    }
+    for (const g of gs) {
+      const pt = g.playTime;
+      if (pt && Number(pt.ms) > 0 && Number.isFinite(Number(pt.ms)) && typeof pt.key === 'string' && !seenPlayKeys.has(`${g.id}|${pt.key}`)) {
+        totalPlayMs += Number(pt.ms);
+      }
+    }
     // Early bird / night owl: results logged within an hour after / before the game's reset.
     let early = 0;
     let late = 0;
     solvedRows.forEach((r) => {
       const at = Number(r.loggedAt);
-      const g = byId.get(r.gameId);
+      const g = byId.get(r.gameId || nameToId.get(r.gameName));
       if (!g || !(at > 0) || !Number.isFinite(at)) return;
       try {
         const next = getNextResetDate(g.resetTime, g.resetZone, new Date(at)).getTime();
@@ -1771,13 +1905,18 @@
     // Days with a solve (from the log and the games' histories), weekends with both days solved.
     const solvedDays = new Set(solvedRows.map((r) => r.date).filter((d) => DATE_KEY_RE.test(String(d))));
     let bounces = 0;
+    let historySolvesPlusBase = 0;
     gs.forEach((g) => {
       const h = g.dayHistory && typeof g.dayHistory === 'object' ? g.dayHistory : {};
       Object.keys(h).forEach((k) => {
         if (!DATE_KEY_RE.test(k)) return;
-        if (h[k] === 'completed') solvedDays.add(k);
+        if (h[k] === 'completed') {
+          solvedDays.add(k);
+          historySolvesPlusBase += 1;
+        }
         if ((h[k] === 'missed' || h[k] === 'failed') && h[addDaysToCycleKey(k, 1)] === 'completed') bounces += 1;
       });
+      if (g.statsBaseline && Number(g.statsBaseline.won) > 0) historySolvesPlusBase += Number(g.statsBaseline.won);
     });
     let weekends = 0;
     solvedDays.forEach((k) => {
@@ -1798,7 +1937,7 @@
     let variety = 0;
     for (const set of byDay.values()) { if (set.size > variety) variety = set.size; }
     return {
-      solves: solvedRows.length,
+      solves: Math.max(solvedRows.length, historySolvesPlusBase),
       gamesSolved: new Set(solvedRows.map(gameKey)).size,
       streak: maxStreak,
       perfectDays: perfectRun(active, activeDays),
@@ -1806,14 +1945,14 @@
       lucky: guess.filter((p) => p.max >= 5 && p.n <= 2).length,
       holeInOne: guess.filter((p) => p.max >= 3 && p.n === 1).length,
       fastest: times.length ? minOf(times, Infinity) : Infinity,
-      games: gs.length,
+      games: gs.filter((g) => !g.archived).length,
       early,
       late,
       records,
       sweeps: activeDays.filter((d) => d.ok && d.eligible >= 3).length,
       bounces,
       days: solvedDays.size,
-      playMs: times.reduce((a, b) => a + b, 0),
+      playMs: totalPlayMs,
       weekends
     };
   }
@@ -2826,7 +2965,25 @@
 
     const logs = Array.isArray(historyLogs) ? historyLogs : [];
     const maxScoredLogs = Number.isFinite(o.maxScoredLogs) ? o.maxScoredLogs : 3;
-    const ownScoredCount = logs.filter((l) => l && l.gameId === game.id && String(l.score || '').trim().length >= 6).length;
+    let ownScoredCount = 0;
+    const scoredByGameId = new Map();
+    const scoredByName = new Map();
+    for (let i = 0; i < logs.length; i++) {
+      const l = logs[i];
+      if (!l) continue;
+      const sc = String(l.score || '').trim();
+      if (!sc) continue;
+      if (l.gameId === game.id && sc.length >= 6) ownScoredCount += 1;
+      if (l.gameId) {
+        let arr = scoredByGameId.get(l.gameId);
+        if (!arr) { arr = []; scoredByGameId.set(l.gameId, arr); }
+        if (arr.length < 6) arr.push(l);
+      } else if (l.gameName) {
+        let arr = scoredByName.get(l.gameName);
+        if (!arr) { arr = []; scoredByName.set(l.gameName, arr); }
+        if (arr.length < 6) arr.push(l);
+      }
+    }
     if (ownScoredCount > maxScoredLogs) return null;
 
     const excluded = new Set(Array.isArray(game.notDuplicateOf) ? game.notDuplicateOf : []);
@@ -2847,9 +3004,9 @@
       const otherMode = otherModeMatch ? otherModeMatch[1].toLowerCase() : '';
       if (sig.modeKey && otherMode && sig.modeKey !== otherMode) continue;
 
-      const otherRows = logs
-        .filter((l) => l && (l.gameId ? l.gameId === other.id : l.gameName === other.name) && String(l.score || '').trim())
-        .slice(0, 6);
+      const byIdRows = scoredByGameId.get(other.id) || [];
+      const byNameRows = scoredByName.get(other.name) || [];
+      const otherRows = byIdRows.length >= 6 ? byIdRows : byIdRows.concat(byNameRows).slice(0, 6);
       const otherSigs = otherRows.map((r) => shareResultSignature(r.score, r.date)).filter(Boolean);
 
       // 1. Embedded URL inside the result matches `other` or one of `other`'s logged results (unless brand/mode explicitly conflicts).
@@ -3049,9 +3206,11 @@
 
     const MIN_VALID_EPOCH_MS = 946684800000; // 2000-01-01T00:00:00Z
     const isCrosswordKey = (k) => k === 'crossword' || k === 'mini' || k === 'midi';
+    const isEarlyRolloverKey = (k) => isCrosswordKey(k) || k === 'sudoku';
     const isAutoMissed = (s) => !s || /^auto-marked missed\b/i.test(String(s).trim());
     const touchedGames = new Set();
     const updatedTodayGameNames = [];
+    const updatedTodayOutcomes = [];
     const updatedTodaySeen = new Set();
     let addedCount = 0;
 
@@ -3071,8 +3230,8 @@
         const g = matched[m];
         const liveCycleKey = getCycleDateKey(g.resetTime, g.resetZone, refDate);
         const cycleKey = nytPrintDateToCycleKey(nytKey, printDate, g.resetTime, g.resetZone);
-        const isEarlyWeekendCrossword = isCrosswordKey(nytKey) && cycleKey === addDaysToCycleKey(liveCycleKey, 1);
-        if (!DATE_KEY_RE.test(cycleKey) || (cycleKey > liveCycleKey && !isEarlyWeekendCrossword)) continue;
+        const isEarlyRollover = isEarlyRolloverKey(nytKey) && cycleKey === addDaysToCycleKey(liveCycleKey, 1);
+        if (!DATE_KEY_RE.test(cycleKey) || (cycleKey > liveCycleKey && !isEarlyRollover)) continue;
 
         if (!g.dayHistory || typeof g.dayHistory !== 'object') g.dayHistory = {};
         const curDay = g.dayHistory[cycleKey];
@@ -3142,9 +3301,10 @@
 
         addedCount += 1;
         touchedGames.add(g);
-        if ((isCurrentCycle || isEarlyWeekendCrossword) && !updatedTodaySeen.has(g.id)) {
+        if (isCurrentCycle && !updatedTodaySeen.has(g.id)) {
           updatedTodaySeen.add(g.id);
           updatedTodayGameNames.push(g.name);
+          updatedTodayOutcomes.push({ name: g.name, outcome: outcomeLabel });
         }
       }
     }
@@ -3160,6 +3320,7 @@
     return {
       addedCount,
       updatedTodayGames: updatedTodayGameNames,
+      updatedTodayOutcomes,
       touchedGameIds: [...touchedGames].map((g) => g.id)
     };
   }
@@ -3196,6 +3357,7 @@
     hexToOklch,
     oklchToHex,
     scoreStats,
+    scoreStatsAndBests,
     dominantScores,
     parseResultValue,
     formatClock,

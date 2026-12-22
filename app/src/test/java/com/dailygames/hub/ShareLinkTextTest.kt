@@ -75,5 +75,21 @@ class ShareLinkTextTest {
             ShareLinkText.extract("https://x.com/intent/tweet#text=$enc")
         )
     }
+
+    @Test
+    fun unencodedShareLinksKeepHashNumbersWhileStrippingTrailingTextFragments() {
+        assertEquals(
+            "Mini #1234 | 0:42",
+            ShareLinkText.extract("https://x.com/intent/post?text=Mini #1234 | 0:42")
+        )
+        assertEquals(
+            "Solved 3/6",
+            ShareLinkText.extract("https://x.com/intent/post?text=Solved+3%2F6&utm_source=app#section")
+        )
+        assertEquals(
+            "Nerdle 4/6",
+            ShareLinkText.extract("intent://send?text=Nerdle+4%2F6#Intent;scheme=whatsapp;package=com.whatsapp;end")
+        )
+    }
 }
 

@@ -34,6 +34,7 @@
 7daystodie-servers.com	.ad-container
 7daystodie-servers.com	.ad-sidebar
 7daystodie-servers.com	.ad-slot
+82-0.com	.md\:max-w-\[480px\]
 85tube.com	.ads-iframe
 9l.pl	.boxAds
 a2zupload.com	.showads
@@ -213,6 +214,7 @@ babycenter.com	.cnx-player-wrapper
 backcar.fr	.ad-content
 badoinkvr.com	a[href^="https://badoinkvr.com/"]
 bambusmann.de	#adSense
+bandle.app,fortnitetracker.com	body > div[style^="background:"][style*="position: fixed; display: flex;"][style*="z-index:"]
 barboflacmusic.com	#adSense
 basinnow.com	#advertise
 bavaria86.com	.adverts
@@ -1778,6 +1780,7 @@ nypost.com	[class^="s2nPlayer"]
 nyteknik.se	#ad-content
 nytid.no	.td-a-rec
 nytimes.com	#bottom-wrapper
+nytimes.com	#top-wrapper
 nytimes.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
 nytimesn7cgmftshazwhfgzm37qxb44r64ytbb2dj3x62d2lljsciiyd.onion	#bottom-wrapper
 o2.pl	#ad-column
@@ -2703,6 +2706,7 @@ warszawa.in	.ad
 warszawa.in	.ads
 warszawa.in	.google-ad
 warzywa.pl	[class$="-ads"]
+washingtonpost.com	#leaderboard-wrapper
 watchadsontape.com	.google-ad
 watchadsontape.com	.skyscraper.ad
 waterloochronicle.ca	.adBanner

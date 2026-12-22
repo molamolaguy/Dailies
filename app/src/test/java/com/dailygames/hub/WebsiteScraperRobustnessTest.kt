@@ -357,6 +357,35 @@ class WebsiteScraperRobustnessTest {
         assertEquals("Word", sq.category)
         assertTrue(sq.description.startsWith("Swipe letters in the grid"))
     }
+
+    @Test
+    fun reverseOrderMeta_manifestUrlResolution_scheduleDetected_andUmbrellaTitles() {
+        // Reverse attribute order meta tag still counts as real page metadata (not a bot challenge).
+        val reverseMetaHtml = """<html><head><meta content="Daily Trivia Puzzle Game" property="og:title" /><script src="/cdn-cgi/challenge-platform/foo"></script></head></html>"""
+        assertFalse(WebsiteScraper.looksLikeBotChallenge(reverseMetaHtml))
+
+        // Relative manifest icon resolves against PageExtras.manifestUrl.
+        val manifest = org.json.JSONObject().put("icons", org.json.JSONArray().put(org.json.JSONObject().put("src", "icons/192.png").put("sizes", "192x192")))
+        val extras = PageExtras(manifest = manifest, manifestUrl = "https://cdn.example.com/pwa/manifest.json")
+        val manifestMeta = WebsiteScraper.parseHtmlMetadata("<html><head><title>Puzzle</title></head></html>", "https://example.com/game", extras)
+        assertEquals("https://cdn.example.com/pwa/icons/192.png", manifestMeta.faviconUrl)
+        assertFalse(manifestMeta.toJson().getBoolean("scheduleDetected"))
+        assertTrue(manifestMeta.copy(zoneFound = true).toJson().getBoolean("scheduleDetected"))
+        assertTrue(manifestMeta.copy(timeFound = true).toJson().getBoolean("scheduleDetected"))
+
+        // Umbrella site title yields game name while Worldle & Map keeps og:site_name.
+        val puzzmo = WebsiteScraper.parseHtmlMetadata(
+            """<html><head><meta property="og:site_name" content="Puzzmo" /><title>Pile-Up Poker | Puzzmo</title></head></html>""",
+            "https://www.puzzmo.com/play/pile-up-poker"
+        )
+        assertEquals("Pile-Up Poker", puzzmo.name)
+
+        val worldle = WebsiteScraper.parseHtmlMetadata(
+            """<html><head><meta property="og:site_name" content="Worldle &amp; Map" /><title>Worldle - Guess the Country</title></head></html>""",
+            "https://worldle.teuteuf.fr/"
+        )
+        assertEquals("Worldle & Map", worldle.name)
+    }
 }
 
 

@@ -96,5 +96,25 @@ class SharedLinkParserTest {
             )
         )
     }
+
+    @Test
+    fun extractSharedUrl_stripsSmartQuotesAndGuillemets() {
+        assertEquals(
+            "https://example.com/play",
+            SharedLinkParser.extractSharedUrl(
+                "android.intent.action.SEND",
+                "text/plain",
+                "Try \u201Chttps://example.com/play\u201D today!"
+            )
+        )
+        assertEquals(
+            "https://example.com/play",
+            SharedLinkParser.extractSharedUrl(
+                "android.intent.action.SEND",
+                "text/plain",
+                "Try \u00ABhttps://example.com/play\u00BB"
+            )
+        )
+    }
 }
 
