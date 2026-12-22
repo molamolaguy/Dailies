@@ -41,7 +41,7 @@ object ShareResultDetector {
     private val NAME_SPLIT = Regex("""[·:|–—]| - """)
     private val GENERIC_WORDS = setOf("the", "daily", "game", "games", "puzzle", "puzzles", "play", "today", "www", "html", "index")
     private val NON_DAILY_WORD = Regex("""(?<![a-z0-9_/.-])(unlimited|practice|replay|unranked|free[ \t\x{00A0}]+play|training[ \t\x{00A0}]+mode|custom[ \t\x{00A0}]+(?:puzzle|game|grid)|archive)(?![a-z0-9_/.-])""")
-    private val INFINITY_ROUND = Regex("""(?:^|[ \t\x{00A0}#])\x{221E}(?:[ \t\x{00A0}·:\-]|\n|\z)""")
+    private val INFINITY_ROUND = Regex("""(?:^|[ \t\x{00A0}#])\x{221E}(?:[ \t\x{00A0}·:\-]|\r?\n|\z)""")
 
     private fun strictTrim(s: String?): String = TRIM.replace(s.orEmpty(), "")
     private fun asciiLower(s: String): String = buildString(s.length) { s.forEach { append(if (it in 'A'..'Z') it + 32 else it) } }
@@ -159,7 +159,8 @@ object ShareResultDetector {
         val clean = raw.substringBefore('#').substringBefore('?').replace('\\', '/')
         if (clean.isEmpty() || clean == "/") return ""
         val segs = mutableListOf<String>()
-        for (seg in clean.split('/')) {
+        for (rawSeg in clean.split('/')) {
+            val seg = runCatching { java.net.URLDecoder.decode(rawSeg.replace("+", "%2B"), "UTF-8") }.getOrDefault(rawSeg)
             when (seg) {
                 "", "." -> {}
                 ".." -> if (segs.isNotEmpty()) segs.removeAt(segs.size - 1)

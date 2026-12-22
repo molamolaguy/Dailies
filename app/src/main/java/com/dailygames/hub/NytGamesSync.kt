@@ -30,6 +30,7 @@ object NytGamesSync {
     private const val KEY_PENDING_RESULTS = "pending_results"
     private const val KEY_MUTE_ALERTS_WITH_NYT_APP = "mute_alerts_with_nyt_app"
     private const val KEY_OPEN_IN_NYT_APP = "open_in_nyt_app"
+    private const val KEY_EVER_SIGNED_IN = "ever_signed_in"
 
     const val LOGIN_URL =
         "https://myaccount.nytimes.com/auth/enter-email?redirect_uri=https%3A%2F%2Fwww.nytimes.com%2Fcrosswords&response_type=cookie&client_id=games&application=crosswords"
@@ -1198,7 +1199,7 @@ if(!isLire){
   var isTop=true;
   try{isTop=window===window.top;}catch(e){isTop=false;}
   var extId='dailies-ext-sso-theme';
-  var mediaSel='video,canvas,img:not([id*="logo" i]):not([class*="logo" i]):not([alt*="logo" i]):not([alt*="New York Times" i]):not([src$=".svg" i])';
+  var mediaSel='video,canvas,img:not([id*="logo" i]):not([class*="logo" i]):not([alt*="logo" i]):not([alt*="New York Times" i]):not([src*=".svg" i])';
   var parseRgba=function(str){
     var m=/rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([0-9.]+))?\s*\)/i.exec(String(str||''));
     if(!m)return null;
@@ -1263,6 +1264,7 @@ if(!isLire){
       setExtCss(mediaSel+'{filter:invert(1) hue-rotate(180deg)!important;}');
       return;
     }
+    if(document.readyState==='loading'&&!document.body)return;
     if(hasNativeDark()){
       setExtCss(':root,html{color-scheme:dark;background-color:'+darkSurface+';}');
     }else{
@@ -1511,7 +1513,37 @@ if(!window.__dailiesNytThemeObs){
     }
 
     private val DATE_RE = Regex("""^\d{4}-\d{2}-\d{2}$""")
-    private val WINDOW_GAME_DATA_RE = Regex("""window\.gameData\s*=\s*(\{.*?\})\s*</script>""", RegexOption.DOT_MATCHES_ALL)
+    private val WINDOW_GAME_DATA_PREFIX_RE = Regex("""window\.gameData\s*=\s*\{""")
+
+    internal fun extractWindowGameDataJson(html: String): String? {
+        val m = WINDOW_GAME_DATA_PREFIX_RE.find(html) ?: return null
+        val start = m.range.last
+        var depth = 0
+        var quote: Char? = null
+        var escaped = false
+        for (i in start until html.length) {
+            val ch = html[i]
+            if (quote != null) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == quote) {
+                    quote = null
+                }
+                continue
+            }
+            when (ch) {
+                '"', '\'' -> quote = ch
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return html.substring(start, i + 1)
+                }
+            }
+        }
+        return null
+    }
 
     /** Matches a game URL against the 7 account-synced NYT games. */
     fun matchGameUrl(rawUrl: String?): NytGame? {
@@ -1556,10 +1588,16 @@ if(!window.__dailiesNytThemeObs){
 
     fun isSignedIn(): Boolean = currentNytSCookie() != null
 
+    fun hasSavedNytSessionHint(ctx: Context): Boolean {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(KEY_EVER_SIGNED_IN, false) || p.getLong(KEY_LAST_SYNC_AT, 0L) > 0L
+    }
+
     fun markSignedIn(ctx: Context) {
         runCatching { CookieManager.getInstance().flush() }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
             putBoolean(KEY_SESSION_EXPIRED, false)
+            putBoolean(KEY_EVER_SIGNED_IN, true)
         }
     }
 
@@ -1568,13 +1606,20 @@ if(!window.__dailiesNytThemeObs){
         runCatching {
             val cm = CookieManager.getInstance()
             val names = listOf("NYT-S", "NYT-MPS", "nyt-a", "SIDNY", "NYT-BCET", "nyt-jkidd", "b2b_uid")
-            val domains = listOf(".nytimes.com", "www.nytimes.com", "myaccount.nytimes.com", "nytimes.com")
-            for (d in domains) {
+            val origins = listOf(
+                "https://www.nytimes.com",
+                "https://myaccount.nytimes.com",
+                "https://nytimes.com",
+                "https://sso.nytimes.com"
+            )
+            for (origin in origins) {
                 for (n in names) {
-                    cm.setCookie("https://$d", "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
-                    if (d.startsWith(".")) {
-                        cm.setCookie("https://www.nytimes.com", "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Domain=$d; Path=/")
-                    }
+                    cm.setCookie(origin, "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/")
+                }
+            }
+            for (origin in listOf("https://www.nytimes.com", "https://nytimes.com")) {
+                for (n in names) {
+                    cm.setCookie(origin, "$n=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Domain=.nytimes.com; Path=/")
                 }
             }
             cm.flush()
@@ -1582,6 +1627,7 @@ if(!window.__dailiesNytThemeObs){
         synchronized(pendingLock) {
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
                 putBoolean(KEY_SESSION_EXPIRED, false)
+                remove(KEY_EVER_SIGNED_IN)
                 remove(KEY_PENDING_RESULTS)
                 putString(KEY_LAST_SUMMARY, "Signed out")
             }
@@ -1723,6 +1769,7 @@ if(!window.__dailiesNytThemeObs){
             .put("selectedGames", selected)
             .put("lastSyncAt", prefs.getLong(KEY_LAST_SYNC_AT, 0L))
             .put("lastSummary", prefs.getString(KEY_LAST_SUMMARY, "").orEmpty())
+            .put("syncRunning", syncInFlight.get())
             .put("importRunning", importInFlight.get())
             .put("pendingResults", pending)
             .put("nytAppInstalled", isNytAppInstalled(ctx))
@@ -1900,12 +1947,10 @@ if(!window.__dailiesNytThemeObs){
                 val resetTime = g.optString("resetTime", "00:00")
                 val resetZone = g.optString("resetZone", "local")
                 val currentCycle = GameStore.cycleKey(resetTime, resetZone, nowMs)
-                val nextCycle = addDaysIso(currentCycle, 1)
-                val isEarlyCrossword = nyt == NytGame.CROSSWORD || nyt == NytGame.MINI || nyt == NytGame.MIDI
                 val hit = outcome.records.firstOrNull { r ->
                     if (r.nytKey != nyt.key) return@firstOrNull false
                     val mapped = cycleKeyForPrintDate(nyt, r.printDate, resetTime, resetZone)
-                    mapped == currentCycle || (isEarlyCrossword && mapped == nextCycle)
+                    mapped == currentCycle
                 } ?: continue
                 if (g.optString("loggedCycle") != currentCycle) {
                     g.put("loggedCycle", currentCycle)
@@ -2240,9 +2285,17 @@ if(!window.__dailiesNytThemeObs){
 
         val collected = LinkedHashMap<String, SyncedRecord>()
         val sudokuBuckets = LinkedHashMap<String, MutableList<Pair<String, JSONObject>>>()
-        var delayMs = 90L
+        val baseDelayMs = 90L
+        var delayMs = baseDelayMs
+        var cleanStreak = 0
 
         for ((idx, task) in tasks.withIndex()) {
+            var rateLimitedThisTask = false
+            val onRateLimit = {
+                rateLimitedThisTask = true
+                cleanStreak = 0
+                delayMs = (delayMs * 2).coerceAtMost(2_500L)
+            }
             if (isCancelled()) {
                 return SyncOutcome(
                     ok = false,
@@ -2265,7 +2318,7 @@ if(!window.__dailiesNytThemeObs){
                         isRecentWindow = false,
                         perCallDeadlineMs = 9_000L,
                         fetcher = fetcher,
-                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                        onRateLimited = onRateLimit
                     )
                     if (res.authExpired) {
                         return SyncOutcome(
@@ -2285,7 +2338,7 @@ if(!window.__dailiesNytThemeObs){
                         puzzleIds = task.idBatch,
                         deadlineMs = 9_000L,
                         fetcher = fetcher,
-                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                        onRateLimited = onRateLimit
                     )
                     if (stateRes.authExpired) {
                         return SyncOutcome(
@@ -2318,7 +2371,7 @@ if(!window.__dailiesNytThemeObs){
                         puzzleIds = task.idBatch,
                         deadlineMs = 9_000L,
                         fetcher = fetcher,
-                        onRateLimited = { delayMs = (delayMs * 2).coerceAtMost(2_500L) }
+                        onRateLimited = onRateLimit
                     )
                     if (stateRes.authExpired) {
                         return SyncOutcome(
@@ -2336,6 +2389,13 @@ if(!window.__dailiesNytThemeObs){
                         val knownDiff = sudokuDiffById[pid].orEmpty().ifEmpty { inferSudokuDifficulty(st) }
                         sudokuBuckets.getOrPut(printDate) { ArrayList() }.add(knownDiff to st)
                     }
+                }
+            }
+            if (!rateLimitedThisTask) {
+                cleanStreak++
+                if (cleanStreak >= 3 && delayMs > baseDelayMs) {
+                    delayMs = maxOf(baseDelayMs, (delayMs * 3) / 4)
+                    cleanStreak = 0
                 }
             }
             if (idx + 1 < tasks.size && delayMs > 0L) {
@@ -2408,8 +2468,15 @@ if(!window.__dailiesNytThemeObs){
                 if (pid > 0 && DATE_RE.matches(pd)) idToDiff[pid] = label to pd
             }
             if (idToDiff.isEmpty()) return SyncOutcome(ok = true, authenticatedOk = false)
+            val queryIds = LinkedHashSet<Int>(idToDiff.keys)
+            val minToday = idToDiff.keys.minOrNull() ?: 0
+            if (minToday > 1) {
+                for (extra in (minToday - 1) downTo maxOf(1, minToday - 9)) {
+                    queryIds += extra
+                }
+            }
             val stateRes = fetchMoogleStatesWithRetry(
-                token, game.moogleGame, idToDiff.keys.toList(), perCallDeadlineMs, fetcher, onRateLimited
+                token, game.moogleGame, queryIds.toList(), perCallDeadlineMs, fetcher, onRateLimited
             )
             if (stateRes.authExpired) return SyncOutcome(ok = false, authExpired = true)
             if (!stateRes.ok) return SyncOutcome(ok = false)
@@ -2423,7 +2490,8 @@ if(!window.__dailiesNytThemeObs){
                 val diff = info?.first.orEmpty().ifEmpty { inferSudokuDifficulty(st) }
                 byDate.getOrPut(pd) { ArrayList() }.add(diff to st)
             }
-            val out = byDate.mapNotNull { (pd, list) -> parseSudokuStates(pd, list) }
+            val idOrder = idToDiff.entries.sortedBy { it.key }.map { it.value.first }
+            val out = byDate.mapNotNull { (pd, list) -> parseSudokuStates(pd, resolveHistoricalSudokuDifficulties(list, idOrder)) }
             return SyncOutcome(ok = true, authenticatedOk = true, records = out)
         }
 
@@ -2573,8 +2641,8 @@ if(!window.__dailiesNytThemeObs){
             deadlineMs = deadlineMs
         ) ?: return null
         if (reply.code != 200) return null
-        val match = WINDOW_GAME_DATA_RE.find(reply.body) ?: return null
-        return runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
+        val rawJson = extractWindowGameDataJson(reply.body) ?: return null
+        return runCatching { JSONObject(rawJson) }.getOrNull()
     }
 
     private fun collectSpellingBeeGameData(gd: JSONObject, out: MutableMap<Int, JSONObject>) {

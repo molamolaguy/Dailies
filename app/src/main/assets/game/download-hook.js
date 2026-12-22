@@ -19,9 +19,10 @@
 
   var KEEP_AFTER_REVOKE_MS = 15000;
   var MAX_BLOBS = 12;
-  var MAX_BLOB_BYTES = 8 * 1024 * 1024;
+  var MAX_BLOB_BYTES = 25 * 1024 * 1024;
   var MAX_BLOB_TTL_MS = 300000;
   var blobs = new Map();
+  var oversizedUrls = typeof Set === 'function' ? new Set() : null;
   var greeted = false;
   var origCreate = U.createObjectURL;
   var origRevoke = U.revokeObjectURL;
@@ -52,7 +53,13 @@
     try {
       if (isBlobLike(obj) && typeof url === 'string') {
         if (!greeted) { greeted = true; post({ t: 'hi' }); }
-        if (typeof obj.size === 'number' && obj.size > MAX_BLOB_BYTES) return url;
+        if (typeof obj.size === 'number' && obj.size > MAX_BLOB_BYTES) {
+          if (oversizedUrls) {
+            if (oversizedUrls.size >= 32) oversizedUrls.delete(oversizedUrls.values().next().value);
+            oversizedUrls.add(url.split('#')[0]);
+          }
+          return url;
+        }
         if (blobs.has(url)) deleteBlob(url);
         while (blobs.size >= MAX_BLOBS) {
           var oldest = blobs.keys().next().value;
@@ -71,6 +78,7 @@
       try {
         var key = typeof url === 'string' ? url.split('#')[0] : url;
         if (blobs.has(key)) scheduleEvict(key, KEEP_AFTER_REVOKE_MS);
+        if (oversizedUrls && oversizedUrls.has(key)) setTimeout(function () { oversizedUrls.delete(key); }, KEEP_AFTER_REVOKE_MS);
       } catch (e) {}
       return r;
     };
@@ -81,6 +89,10 @@
     try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (!m || m.t !== 'get' || typeof m.url !== 'string' || typeof m.token !== 'string') return;
     var cleanUrl = m.url.split('#')[0];
+    if (oversizedUrls && (oversizedUrls.has(m.url) || oversizedUrls.has(cleanUrl))) {
+      post({ token: m.token, error: 'size' });
+      return;
+    }
     var entry = blobs.get(m.url) || blobs.get(cleanUrl);
     var blob = entry && entry.blob;
     var found;
@@ -98,8 +110,7 @@
       fr.onabort = function () { post({ token: m.token, error: 'read' }); };
       fr.readAsDataURL(b);
     }, function () {
-      // Not readable here; another frame of this origin may still hold it (the app times out otherwise).
-      if (blob) post({ token: m.token, error: 'fetch' });
+      if (blob || window.top === window) post({ token: m.token, error: 'fetch' });
     });
   };
 })();

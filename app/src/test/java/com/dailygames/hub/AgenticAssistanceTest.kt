@@ -79,78 +79,113 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun normalizeProfileId_migratesRemovedPaidModelsToFreeTierHelium() {
+    fun normalizeProfileId_migratesHydrogenAndRemovedPaidModelsToFreeTierHelium() {
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-4-hydrogen"))
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-hydrogen"))
+        assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:hydrogen"))
         assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-4-neon"))
         assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-4-carbon"))
         assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:unknown-paid-model"))
         assertEquals("api:gemini-helium", GeminiNanoHelper.normalizeProfileId("api:gemini-helium"))
         assertEquals("api:gemini-3.8-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.8-flash"))
-        assertEquals("api:gemini-4-hydrogen", GeminiNanoHelper.normalizeProfileId("api:gemini-4-hydrogen"))
         assertEquals("api:gemini-3.6-flash", GeminiNanoHelper.normalizeProfileId("api:gemini-3.6-flash"))
         assertEquals("api:gemini-3.5-flash-lite", GeminiNanoHelper.normalizeProfileId("api:gemini-3.5-flash-lite"))
         assertEquals(GeminiNanoHelper.PROFILE_AUTO, GeminiNanoHelper.normalizeProfileId("unknown_profile"))
     }
 
     @Test
-    fun modelsLineup_containsOnlyFreeTierModelsWithHeliumFirst() {
+    fun modelsLineup_containsOnlyFreeTierModelsWithHeliumFirstAndNoHydrogen() {
         val ids = GeminiApiClient.MODELS.map { it.profileId }
         assertEquals(
             listOf(
                 "api:gemini-helium",
                 "api:gemini-3.8-flash",
-                "api:gemini-4-hydrogen",
                 "api:gemini-3.6-flash",
                 "api:gemini-3.5-flash-lite"
             ),
             ids
         )
-        assertFalse(ids.any { it.contains("neon") || it.contains("carbon") })
+        assertFalse(ids.any { it.contains("hydrogen") || it.contains("neon") || it.contains("carbon") })
         assertEquals("api:gemini-helium", GeminiApiClient.FALLBACK_PROFILE_ID)
         assertEquals("Helium", GeminiApiClient.shortNameForProfile("api:gemini-helium"))
+        assertEquals("Gemini Helium", GeminiApiClient.displayNameForProfile("api:gemini-helium"))
+        assertEquals("Gemini Helium", GeminiApiClient.displayNameForProfile("api:gemini-4-hydrogen"))
     }
 
     @Test
-    fun fallbackChainFor_cascadesThroughSmartFreeTierModels() {
-        val hydrogen = GeminiApiClient.specForProfile("api:gemini-4-hydrogen")!!
-        assertEquals(
-            listOf(
-                "api:gemini-4-hydrogen",
-                "api:gemini-helium",
-                "api:gemini-3.8-flash",
-                "api:gemini-3.6-flash",
-                "api:gemini-3.5-flash-lite"
-            ),
-            GeminiApiClient.fallbackChainFor(hydrogen).map { it.profileId }
-        )
+    fun effectiveProfileId_routesAutoDirectlyToHeliumWheneverApiKeyIsSaved() {
+        assertEquals("api:gemini-helium", GeminiApiClient.effectiveProfileId("auto", hasApiKey = true))
+        assertEquals("auto", GeminiApiClient.effectiveProfileId("auto", hasApiKey = false))
+        assertEquals("api:gemini-helium", GeminiApiClient.effectiveProfileId("api:gemini-4-hydrogen", hasApiKey = true))
+        assertEquals("stable_full", GeminiApiClient.effectiveProfileId("stable_full", hasApiKey = true))
+        assertEquals("api:gemini-3.8-flash", GeminiApiClient.effectiveProfileId("api:gemini-3.8-flash", hasApiKey = true))
+    }
 
+    @Test
+    fun fallbackChainFor_neverFallsBackAwayFromHeliumAndUpgradesNonHeliumToHelium() {
         val helium = GeminiApiClient.specForProfile("api:gemini-helium")!!
         assertEquals(
-            listOf(
-                "api:gemini-helium",
-                "api:gemini-3.8-flash",
-                "api:gemini-3.6-flash",
-                "api:gemini-3.5-flash-lite"
-            ),
+            listOf("api:gemini-helium"),
             GeminiApiClient.fallbackChainFor(helium).map { it.profileId }
         )
+        assertEquals(null, GeminiApiClient.fallbackSpecFor(helium))
 
-        val flash38 = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
+        // Legacy Hydrogen profile maps directly to Helium and also never falls back to other models
+        val migratedHydrogen = GeminiApiClient.specForProfile("api:gemini-4-hydrogen")!!
+        assertEquals("api:gemini-helium", migratedHydrogen.profileId)
         assertEquals(
-            listOf("api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
-            GeminiApiClient.fallbackChainFor(flash38).map { it.profileId }
+            listOf("api:gemini-helium"),
+            GeminiApiClient.fallbackChainFor(migratedHydrogen).map { it.profileId }
         )
 
-        val flash36 = GeminiApiClient.specForProfile("api:gemini-3.6-flash")!!
-        assertEquals(
-            listOf("api:gemini-3.6-flash", "api:gemini-3.5-flash-lite"),
-            GeminiApiClient.fallbackChainFor(flash36).map { it.profileId }
-        )
+        // Non-Helium manual selections fail over upward to Gemini Helium and stay there
+        for (id in listOf("api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite")) {
+            val spec = GeminiApiClient.specForProfile(id)!!
+            assertEquals(
+                listOf(id, "api:gemini-helium"),
+                GeminiApiClient.fallbackChainFor(spec).map { it.profileId }
+            )
+        }
+    }
 
-        val lite = GeminiApiClient.specForProfile("api:gemini-3.5-flash-lite")!!
+    @Test
+    fun buildGenerationConfigJson_uses64kOutputAndOmitsTemperatureOnHelium() {
+        val helium = GeminiApiClient.HELIUM_SPEC
+        val heliumHigh = GeminiApiClient.buildGenerationConfigJson(helium, "HIGH")
+        assertEquals(65_536, heliumHigh.getInt("maxOutputTokens"))
+        assertEquals("HIGH", heliumHigh.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertFalse(heliumHigh.has("temperature"))
+
+        val heliumDefault = GeminiApiClient.buildGenerationConfigJson(helium, null)
+        assertEquals(65_536, heliumDefault.getInt("maxOutputTokens"))
+        assertFalse(heliumDefault.has("thinkingConfig"))
+        assertFalse(heliumDefault.has("temperature"))
+
+        val flash = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
+        val flashNoThinking = GeminiApiClient.buildGenerationConfigJson(flash, null)
+        assertEquals(16_384, flashNoThinking.getInt("maxOutputTokens"))
+        assertTrue(flashNoThinking.has("temperature"))
+
+        assertEquals("MEDIUM", GeminiApiClient.stepDownThinkingLevel("HIGH", isHelium = true))
+        assertEquals("LOW", GeminiApiClient.stepDownThinkingLevel("MEDIUM", isHelium = true))
+        assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevel("LOW", isHelium = true))
+        assertEquals(null, GeminiApiClient.stepDownThinkingLevel("MINIMAL", isHelium = true))
+    }
+
+    @Test
+    fun parseRetryDelayMs_honorsRetryAfterHeaderAndRpcRetryDelay() {
+        assertEquals(3_000L, GeminiApiClient.parseRetryDelayMs("3", "", 429, 0))
         assertEquals(
-            listOf("api:gemini-3.5-flash-lite"),
-            GeminiApiClient.fallbackChainFor(lite).map { it.profileId }
+            1_500L,
+            GeminiApiClient.parseRetryDelayMs(
+                null,
+                """{"error":{"code":429,"details":[{"retryDelay":"1.5s"}]}}""",
+                429,
+                0
+            )
         )
+        assertEquals(1_100L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
+        assertEquals(500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
     }
 
     @Test
@@ -204,9 +239,10 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun thoughtSignature_isExtractedFromSseAndPreservedInMultiTurnContents() {
+    fun thoughtSignatureAndModelVersion_areExtractedFromSseAndFormattedToExactModelNames() {
         val thoughtChunk = """
             {
+              "modelVersion": "models/gemini-helium-001",
               "candidates": [{
                 "content": {
                   "role": "model",
@@ -219,14 +255,18 @@ class AgenticAssistanceTest {
               }]
             }
         """.trimIndent()
-        val parsedThought = GeminiApiClient.parseSseChunk(thoughtChunk, "Gemini Helium (API)")
+        val parsedThought = GeminiApiClient.parseSseChunk(thoughtChunk, "Gemini Helium")
         assertEquals("", parsedThought.visibleText)
         assertTrue(parsedThought.hasActivity)
         assertEquals("sig_abc_123", parsedThought.thoughtSignature)
+        assertEquals("gemini-helium-001", parsedThought.modelVersion)
+        assertEquals("Gemini Helium", GeminiApiClient.displayNameForModelId(parsedThought.modelVersion))
 
         val snakeCaseAnswerChunk = """
             {
+              "modelVersion": "gemini-helium",
               "candidates": [{
+                "finishReason": "STOP",
                 "content": {
                   "role": "model",
                   "parts": [{
@@ -237,20 +277,34 @@ class AgenticAssistanceTest {
               }]
             }
         """.trimIndent()
-        val parsedAnswer = GeminiApiClient.parseSseChunk(snakeCaseAnswerChunk, "Gemini Helium (API)")
+        val parsedAnswer = GeminiApiClient.parseSseChunk(snakeCaseAnswerChunk, "Gemini Helium")
         assertEquals("Christchurch, New Zealand.", parsedAnswer.visibleText)
         assertEquals("sig_xyz_789", parsedAnswer.thoughtSignature)
+        assertEquals("gemini-helium", parsedAnswer.modelVersion)
+        assertEquals("STOP", parsedAnswer.finishReason)
+
+        assertEquals("Gemini Helium", GeminiNanoHelper.formatModelName("gemini-helium-001"))
+        assertEquals("Gemini 3.8 Flash", GeminiNanoHelper.formatModelName("models/gemini-3.8-flash-001"))
+        assertEquals("Gemini Nano 3", GeminiNanoHelper.formatModelName("nano-v3-it"))
+        assertEquals("Gemma 3n-e2b", GeminiNanoHelper.formatModelName("gemma-3n-e2b"))
+        assertEquals("Gemini Nano", GeminiNanoHelper.formatModelName(""))
 
         val history = listOf(
             GeminiNanoHelper.ChatTurn(
                 user = "Where is this?",
                 assistant = "Christchurch, New Zealand.",
                 thoughtSignature = "sig_xyz_789",
-                modelId = "gemini-helium"
+                modelId = "gemini-helium-001",
+                modelLabel = "Gemini Helium"
             )
         )
         val currentParts = org.json.JSONArray().put(org.json.JSONObject().put("text", "Are you sure?"))
-        val withSigs = GeminiApiClient.buildContentsJson(history, currentParts, includeThoughtSignatures = true)
+        val withSigs = GeminiApiClient.buildContentsJson(
+            history,
+            currentParts,
+            includeThoughtSignatures = true,
+            targetModelId = "gemini-helium"
+        )
         assertEquals(3, withSigs.length())
         val modelPartWithSig = withSigs.getJSONObject(1).getJSONArray("parts").getJSONObject(0)
         assertEquals("Christchurch, New Zealand.", modelPartWithSig.getString("text"))
@@ -266,11 +320,467 @@ class AgenticAssistanceTest {
         val err404 = """{"error":{"code":404,"message":"Model not found"}}"""
         var threwRetriable = false
         try {
-            GeminiApiClient.parseSseChunk(err404, "Gemini Helium (API)")
+            GeminiApiClient.parseSseChunk(err404, "Gemini Helium")
         } catch (e: GeminiApiClient.RetriableApiException) {
             threwRetriable = true
             assertEquals(404, e.httpCode)
         }
         assertTrue(threwRetriable)
+    }
+
+    @Test
+    fun onDeviceProfileId_sanitizesCloudIds_andTargetModelIdFiltersThoughtSignatures() {
+        val helper = GeminiNanoHelper("api:gemini-helium")
+        assertEquals(GeminiNanoHelper.PROFILE_AUTO, helper.onDeviceProfileId("api:gemini-helium"))
+        assertEquals(GeminiNanoHelper.PROFILE_AUTO, helper.onDeviceProfileId("api:gemini-4-neon"))
+
+        val history = listOf(
+            GeminiNanoHelper.ChatTurn(
+                user = "Hint?",
+                assistant = "Try north.",
+                thoughtSignature = "sig_model_a",
+                modelId = "gemini-model-a"
+            )
+        )
+        val current = org.json.JSONArray().put(org.json.JSONObject().put("text", "Next?"))
+        val sameModel = GeminiApiClient.buildContentsJson(history, current, includeThoughtSignatures = true, targetModelId = "gemini-model-a")
+        assertEquals("sig_model_a", sameModel.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("thoughtSignature"))
+
+        val otherModel = GeminiApiClient.buildContentsJson(history, current, includeThoughtSignatures = true, targetModelId = "gemini-model-b")
+        assertFalse(otherModel.getJSONObject(1).getJSONArray("parts").getJSONObject(0).has("thoughtSignature"))
+    }
+
+    @Test
+    fun sanitizeApiKey_and_sanitizeJsonText_preventHeaderCrashesAndUnpairedSurrogate400s() {
+        assertEquals(
+            "AIzaSyTest1234567890",
+            GeminiApiClient.sanitizeApiKey("  \"export GEMINI_API_KEY='AIzaSyTest1234\r\n5678\u200B\uFEFF90'\"  ")
+        )
+        assertEquals(
+            "AIzaSyBearerKey999",
+            GeminiApiClient.sanitizeApiKey("Bearer AIzaSyBearerKey999")
+        )
+
+        val heliumCfg = GeminiApiClient.buildGenerationConfigJson(GeminiApiClient.HELIUM_SPEC, "HIGH")
+        assertTrue(heliumCfg.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
+
+        // '🟩' is a 2-char UTF-16 surrogate pair (\uD83D\uDFE9) at indices 3..4; truncating to 4 must not leave lone \uD83D
+        val truncated = GeminiApiClient.safeTruncateUtf16("abc🟩def", 4)
+        assertEquals("abc", truncated)
+        for (ch in truncated) {
+            assertFalse(Character.isSurrogate(ch))
+        }
+
+        val dirtyBoard = "Row 1\u0000: \uD83D lone-high and \uDFE9 lone-low but keep 🟩🟨!"
+        val cleanBoard = GeminiApiClient.sanitizeJsonText(dirtyBoard)
+        assertEquals("Row 1:  lone-high and  lone-low but keep 🟩🟨!", cleanBoard)
+
+        // Unspecified enum sentinels must never trigger false safety-block errors
+        val unspecChunk = """
+            {
+              "promptFeedback": {"blockReason": "BLOCK_REASON_UNSPECIFIED"},
+              "candidates": [{
+                "finishReason": "FINISH_REASON_UNSPECIFIED",
+                "content": {"role": "model", "parts": [{"text": "Safe puzzle clue"}]}
+              }]
+            }
+        """.trimIndent()
+        val parsed = GeminiApiClient.parseSseChunk(unspecChunk, "Gemini Helium")
+        assertEquals("Safe puzzle clue", parsed.visibleText)
+        assertEquals("", parsed.finishReason)
+
+        // 12s server retryDelay must be honored (up to 16s cap) instead of firing prematurely at 4.8s
+        assertEquals(
+            12_000L,
+            GeminiApiClient.parseRetryDelayMs(
+                null,
+                """{"error":{"code":429,"details":[{"retryDelay":"12s"}]}}""",
+                429,
+                0
+            )
+        )
+        assertTrue(GeminiApiClient.isDailyQuotaExhausted("""{"error":{"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}"""))
+        assertFalse(GeminiApiClient.isDailyQuotaExhausted("""{"error":{"message":"Quota exceeded for metric: GenerateContentInputTokensPerModelPerMinute"}}"""))
+    }
+
+    @Test
+    fun liveHttp_heliumStreamsWithThoughtHeartbeatsSurvivesLongThinkingAndReportsExactModel() = kotlinx.coroutines.runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val requestedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val capturedHeaders = java.util.concurrent.atomic.AtomicReference<String>("")
+        val capturedBody = java.util.concurrent.atomic.AtomicReference<String>("")
+        server.createContext("/") { ex ->
+            requestedPaths.add(ex.requestURI.toString())
+            capturedHeaders.set(ex.requestHeaders.getFirst("x-goog-api-key").orEmpty())
+            val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            capturedBody.set(reqBody)
+            ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.use { os ->
+                // Stream 4 thought chunks spaced 90ms apart (total 360ms > 150ms Stage-1 timeout) to prove
+                // includeThoughts keep-alive heartbeats prevent timeouts during extended HIGH thinking!
+                for (step in 1..4) {
+                    Thread.sleep(90)
+                    val thoughtEvt = """data: {"modelVersion":"models/gemini-helium-001","candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Checking clue $step..."}]}}]}""" + "\n\n"
+                    os.write(thoughtEvt.toByteArray(Charsets.UTF_8))
+                    os.flush()
+                }
+                val part1 = """data: {"modelVersion":"models/gemini-helium-001","candidates":[{"content":{"role":"model","parts":[{"text":"CRANE"}]}}]}""" + "\n\n"
+                val part2 = """data: {"modelVersion":"models/gemini-helium-001","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":" is optimal.","thoughtSignature":"sig_helium_ok"}]}}]}""" + "\n\n"
+                os.write(part1.toByteArray(Charsets.UTF_8))
+                os.flush()
+                os.write(part2.toByteArray(Charsets.UTF_8))
+                os.flush()
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.heliumStage1ConnectTimeoutMs = 150L
+            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 240L
+            GeminiApiClient.heliumMaxThinkingDurationMs = 2_000L
+
+            var reasoningCalled = false
+            var fallbackCalled = false
+            var usedModelId = ""
+            var usedDisplayName = ""
+            var savedSig = ""
+
+            val chunks = mutableListOf<String>()
+            GeminiApiClient.streamHint(
+                apiKey = "  \"GEMINI_API_KEY=AIzaSyCleanKey12345\n\u200B\"  ",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Board: 🟩🟨⬛\uD83D",
+                gameName = "Connections",
+                userRequest = "Solve the remaining words",
+                onFallback = { fallbackCalled = true },
+                onReasoning = { reasoningCalled = true },
+                onThoughtSignature = { sig, _ -> savedSig = sig },
+                onModelUsed = { id, name ->
+                    usedModelId = id
+                    usedDisplayName = name
+                }
+            ).collect { chunks.add(it) }
+
+            assertEquals("CRANE is optimal.", chunks.joinToString(""))
+            assertEquals("AIzaSyCleanKey12345", capturedHeaders.get())
+            assertTrue(reasoningCalled)
+            assertFalse(fallbackCalled)
+            assertEquals("gemini-helium-001", usedModelId)
+            assertEquals("Gemini Helium", usedDisplayName)
+            assertEquals("sig_helium_ok", savedSig)
+            assertEquals(listOf("/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"), requestedPaths)
+
+            val sentJson = org.json.JSONObject(capturedBody.get())
+            val genCfg = sentJson.getJSONObject("generationConfig")
+            assertEquals(65_536, genCfg.getInt("maxOutputTokens"))
+            assertFalse(genCfg.has("temperature"))
+            assertEquals("HIGH", genCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+            assertTrue(genCfg.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumRecoversFromStalledShard429And503InPlaceWithoutEverFallingBack() = kotlinx.coroutines.runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val thinkingLevels = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val retryConnections = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        server.createContext("/") { ex ->
+            val n = calls.incrementAndGet()
+            paths.add(ex.requestURI.path)
+            retryConnections.add(ex.requestHeaders.getFirst("Connection").orEmpty())
+            val reqJson = org.json.JSONObject(ex.requestBody.bufferedReader(Charsets.UTF_8).readText())
+            val lvl = reqJson.optJSONObject("generationConfig")
+                ?.optJSONObject("thinkingConfig")
+                ?.optString("thinkingLevel", "NONE") ?: "NONE"
+            thinkingLevels.add(lvl)
+
+            when (n) {
+                1 -> {
+                    // Simulate a completely stalled backend shard (never sends response headers before Stage-1 watchdog)
+                    try {
+                        Thread.sleep(600)
+                    } catch (_: InterruptedException) {}
+                    runCatching { ex.close() }
+                }
+                2 -> {
+                    val err = """{"error":{"code":429,"message":"Resource exhausted","details":[{"retryDelay":"0.05s"}]}}""".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/json")
+                    ex.sendResponseHeaders(429, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+                3 -> {
+                    val err = """{"error":{"code":503,"message":"Temporarily overloaded"}}""".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/json")
+                    ex.sendResponseHeaders(503, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+                else -> {
+                    val sse = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Solved on Helium after retries!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "text/event-stream")
+                    ex.sendResponseHeaders(200, sse.size.toLong())
+                    ex.responseBody.use { it.write(sse) }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.heliumStage1ConnectTimeoutMs = 140L
+            GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 180L
+            GeminiApiClient.maxRetryDelayCapMs = 60L
+
+            var fallbackTriggered = false
+            val retryAttempts = mutableListOf<Int>()
+            val out = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-4-hydrogen", // Also verifies legacy Hydrogen maps to Helium and stays on Helium!
+                bitmap = null,
+                pageText = "Clue: 16 words",
+                gameName = "Connections",
+                userRequest = "Solve",
+                onFallback = { fallbackTriggered = true },
+                onRetry = { _, attempt -> retryAttempts.add(attempt) }
+            ).collect { out.append(it) }
+
+            assertEquals("Solved on Helium after retries!", out.toString())
+            assertFalse(fallbackTriggered)
+            assertEquals(listOf(1, 2, 3), retryAttempts)
+            // Every single attempt stayed strictly on gemini-helium!
+            assertTrue(paths.all { it == "/v1beta/models/gemini-helium:streamGenerateContent" })
+            // Thinking stepped down HIGH -> MEDIUM (after timeout) -> LOW (after 429)
+            assertEquals(listOf("HIGH", "MEDIUM", "LOW", "LOW"), thinkingLevels)
+            // Retries forced fresh sockets (`Connection: close`)
+            assertTrue(retryConnections.drop(1).all { it.equals("close", ignoreCase = true) })
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumHeals400SignatureIncludeThoughtsAndMaxTokensInPlace() = kotlinx.coroutines.runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        server.createContext("/") { ex ->
+            val n = calls.incrementAndGet()
+            val bodyStr = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            when (n) {
+                1 -> {
+                    // Reject stale thoughtSignature with HTTP 400
+                    assertTrue(bodyStr.contains("stale_sig_1"))
+                    val err = """{"error":{"code":400,"message":"Invalid thoughtSignature"}}""".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(400, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+                2 -> {
+                    // Verify signature stripped; now simulate 400 on includeThoughts
+                    assertFalse(bodyStr.contains("stale_sig_1"))
+                    assertTrue(bodyStr.contains("includeThoughts"))
+                    val err = """{"error":{"code":400,"message":"Invalid field includeThoughts"}}""".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(400, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+                3 -> {
+                    // Verify includeThoughts stripped; now return HTTP 200 with 0 visible text & finishReason=MAX_TOKENS
+                    assertFalse(bodyStr.contains("includeThoughts"))
+                    val emptyMax = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"thought":true,"text":"long thought"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "text/event-stream")
+                    ex.sendResponseHeaders(200, emptyMax.size.toLong())
+                    ex.responseBody.use { it.write(emptyMax) }
+                }
+                else -> {
+                    val ok = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Healed 400 + MAX_TOKENS on Helium!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "text/event-stream")
+                    ex.sendResponseHeaders(200, ok.size.toLong())
+                    ex.responseBody.use { it.write(ok) }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            val history = listOf(
+                GeminiNanoHelper.ChatTurn("Turn 1", "Reply 1", thoughtSignature = "stale_sig_1", modelId = "gemini-helium")
+            )
+            val out = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-helium",
+                bitmap = null,
+                pageText = "Clue text",
+                gameName = "Sudoku",
+                userRequest = "Next cell?",
+                history = history
+            ).collect { out.append(it) }
+
+            assertEquals("Healed 400 + MAX_TOKENS on Helium!", out.toString())
+            assertEquals(4, calls.get())
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumHandlesProxyJsonArrayAndFallsBackToUnaryGenerateContentWhenSseFails() = kotlinx.coroutines.runBlocking {
+        val mode = java.util.concurrent.atomic.AtomicReference("PROXY_ARRAY")
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            paths.add(path)
+            ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            if (mode.get() == "PROXY_ARRAY") {
+                // Simulate a proxy that stripped ?alt=sse and returned a JSON array on HTTP 200
+                val arr = """[{"modelVersion":"gemini-helium","candidates":[{"content":{"role":"model","parts":[{"text":"Proxy JSON "}]}}]},{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"array works!"}]}}]}]""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, arr.size.toLong())
+                ex.responseBody.use { it.write(arr) }
+            } else {
+                // Simulate SSE endpoint completely broken by middlebox (502), while unary :generateContent works!
+                if (path.endsWith(":streamGenerateContent")) {
+                    val err = """{"error":{"code":502,"message":"Bad Gateway on SSE"}}""".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(502, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                } else {
+                    val unary = """{"modelVersion":"models/gemini-helium-001","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Unary Helium safety net works!","thoughtSignature":"sig_unary_ok"}]}}]}""".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/json")
+                    ex.sendResponseHeaders(200, unary.size.toLong())
+                    ex.responseBody.use { it.write(unary) }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 20L
+
+            val proxyOut = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-helium",
+                bitmap = null,
+                pageText = "Clue",
+                gameName = "Farflung",
+                userRequest = "Where?"
+            ).collect { proxyOut.append(it) }
+            assertEquals("Proxy JSON array works!", proxyOut.toString())
+
+            // Switch to SSE-broken mode and verify automatic unary :generateContent fallback on Gemini Helium!
+            paths.clear()
+            mode.set("SSE_BROKEN")
+            var unaryModel = ""
+            var unarySig = ""
+            val unaryOut = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-helium",
+                bitmap = null,
+                pageText = "Clue",
+                gameName = "Farflung",
+                userRequest = "Where?",
+                onModelUsed = { _, name -> unaryModel = name },
+                onThoughtSignature = { sig, _ -> unarySig = sig }
+            ).collect { unaryOut.append(it) }
+
+            assertEquals("Unary Helium safety net works!", unaryOut.toString())
+            assertEquals("Gemini Helium", unaryModel)
+            assertEquals("sig_unary_ok", unarySig)
+            assertEquals("/v1beta/models/gemini-helium:generateContent", paths.last())
+            assertTrue(paths.all { it.startsWith("/v1beta/models/gemini-helium:") })
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_deadSocketEofFastRetriesAndTestApiKeyRecoversFromTransient503() = kotlinx.coroutines.runBlocking {
+        // 1. Raw ServerSocket that drops the very first TCP connection immediately (EOFException) then serves SSE on #2
+        val rawServer = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val acceptThread = Thread {
+            runCatching {
+                val first = rawServer.accept()
+                first.close() // Immediate EOF!
+                val second = rawServer.accept()
+                second.use { sock ->
+                    val ins = sock.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    var contentLen = 0
+                    while (true) {
+                        val line = ins.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.lowercase().startsWith("content-length:")) {
+                            contentLen = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    val buf = CharArray(contentLen)
+                    var read = 0
+                    while (read < contentLen) {
+                        val n = ins.read(buf, read, contentLen - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    val payload = """data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Recovered from dead socket!"}]}}]}""" + "\n\n"
+                    val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+                    val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: ${payloadBytes.size}\r\nConnection: close\r\n\r\n"
+                    val os = sock.getOutputStream()
+                    os.write(headers.toByteArray(Charsets.ISO_8859_1))
+                    os.write(payloadBytes)
+                    os.flush()
+                }
+            }
+        }
+        acceptThread.start()
+
+        val keyServer = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val keyAttempts = java.util.concurrent.atomic.AtomicInteger(0)
+        keyServer.createContext("/") { ex ->
+            if (keyAttempts.incrementAndGet() == 1) {
+                val err = """{"error":{"code":503,"message":"Busy"}}""".toByteArray(Charsets.UTF_8)
+                ex.sendResponseHeaders(503, err.size.toLong())
+                ex.responseBody.use { it.write(err) }
+            } else {
+                val ok = """{"name":"models/gemini-helium"}""".toByteArray(Charsets.UTF_8)
+                ex.sendResponseHeaders(200, ok.size.toLong())
+                ex.responseBody.use { it.write(ok) }
+            }
+        }
+        keyServer.start()
+
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${rawServer.localPort}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 30L
+            val out = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-helium",
+                bitmap = null,
+                pageText = "Clue",
+                gameName = "Wordle",
+                userRequest = "Best guess?"
+            ).collect { out.append(it) }
+            assertEquals("Recovered from dead socket!", out.toString())
+
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${keyServer.address.port}/v1beta/models"
+            val (ok, msg) = GeminiApiClient.testApiKey("  \"AIzaSyValidTestKey12345\n\" ", "auto")
+            assertTrue(ok)
+            assertEquals("API key verified · Gemini Helium ready", msg)
+            assertEquals(2, keyAttempts.get())
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            runCatching { rawServer.close() }
+            keyServer.stop(0)
+            acceptThread.join(1_000L)
+        }
     }
 }

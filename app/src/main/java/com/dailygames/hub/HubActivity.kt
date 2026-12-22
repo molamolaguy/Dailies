@@ -84,7 +84,7 @@ class HubActivity : ComponentActivity() {
             runCatching { CrashLog.append(applicationContext, CrashLog.describe(t)) }
         }
     ).also { geminiScopeRef = it }
-    private var geminiHelper: GeminiNanoHelper? = null
+    @Volatile private var geminiHelper: GeminiNanoHelper? = null
     private var pageReady = false
     private val pendingJs = mutableListOf<String>()
 
@@ -114,11 +114,24 @@ class HubActivity : ComponentActivity() {
     @Volatile private var cancelledScrapeRequestId = 0
     private var maxWarmupRunnable: Runnable? = null
     private var maxLaunchHoldRunnable: Runnable? = null
-    private val faviconCacheDelegate = lazy { FaviconCache(File(filesDir, "favicons")) }
+    private fun isNetworkAvailable(): Boolean = runCatching {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        cm.getNetworkCapabilities(net)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    private val faviconCacheDelegate = lazy { FaviconCache(File(filesDir, "favicons"), isOnline = { isNetworkAvailable() }) }
     private val faviconCache by faviconCacheDelegate
-    private var pageRenderer: PageRenderer? = null
+    private var scrapePageRenderer: PageRenderer? = null
+    private var backgroundPageRenderer: PageRenderer? = null
     private val renderLock = Any()
     private var gamePrewarmer: GamePrewarmer? = null
+    private var launchingDirectToGame = false
+    private var textZoomPercent = 100
+    private var lastFontScale = 1f
+    private var nytLoginThemeJson: String? = null
+    private var nytLoginTitleView: TextView? = null
+    private var nytLoginBackBtn: ImageButton? = null
     private var nytLoginPage: LinearLayout? = null
     private var nytLoginTopBar: LinearLayout? = null
     private var nytLoginWebView: WebView? = null
@@ -126,6 +139,15 @@ class HubActivity : ComponentActivity() {
     private var nytBackCornerRadiusPx = 0f
     private var nytBackSwipeEdge = BackEventCompat.EDGE_LEFT
     private var nytBackStepMode = false
+    private data class CachedGameCompletion(
+        val resetTime: String,
+        val resetZone: String,
+        val status: String,
+        val lastCycleKey: String,
+        val loggedResultCycle: String
+    )
+    private val cachedLoggedByGameId = java.util.concurrent.ConcurrentHashMap<String, CachedGameCompletion>()
+    private val updateHadError = java.util.concurrent.atomic.AtomicBoolean(false)
     private val m3StandardInterpolator by lazy { PathInterpolator(0.2f, 0f, 0f, 1f) }
     private val googleSansBold: Typeface by lazy {
         runCatching { ResourcesCompat.getFont(this, R.font.google_sans_bold) }.getOrNull()
@@ -146,7 +168,11 @@ class HubActivity : ComponentActivity() {
      * Renders [rawUrl] in an invisible [PageRenderer] WebView on the main thread when plain HTTP is
      * blocked by a CDN (such as Cloudflare 403 on `fe-guess.com`), serializing renders one at a time.
      */
-    private fun renderPageBlocking(rawUrl: String, timeoutMs: Long = RENDER_TIMEOUT_MS): JSONObject? = synchronized(renderLock) {
+    private fun renderPageBlocking(
+        rawUrl: String,
+        timeoutMs: Long = RENDER_TIMEOUT_MS,
+        forScrape: Boolean = false
+    ): JSONObject? = synchronized(renderLock) {
         if (isFinishing || isDestroyed) return null
         val url = WebsiteScraper.normalizeUrl(rawUrl)
         val target = runCatching { java.net.URI(url) }.getOrNull() ?: return null
@@ -161,7 +187,11 @@ class HubActivity : ComponentActivity() {
                     done.countDown()
                     return@runOnUiThread
                 }
-                val renderer = pageRenderer ?: PageRenderer(scaffoldRoot).also { pageRenderer = it }
+                val renderer = if (forScrape) {
+                    scrapePageRenderer ?: PageRenderer(scaffoldRoot).also { scrapePageRenderer = it }
+                } else {
+                    backgroundPageRenderer ?: PageRenderer(scaffoldRoot).also { backgroundPageRenderer = it }
+                }
                 renderer.render(url, timeoutMs) { json ->
                     renderedJson = json
                     done.countDown()
@@ -169,7 +199,11 @@ class HubActivity : ComponentActivity() {
             }
             completed = runCatching { done.await(timeoutMs + 2_500L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(false)
         } finally {
-            if (!completed) runOnUiThread { pageRenderer?.cancel() }
+            if (!completed) {
+                runOnUiThread {
+                    if (forScrape) scrapePageRenderer?.cancel() else backgroundPageRenderer?.cancel()
+                }
+            }
         }
         renderedJson?.let { runCatching { GameHealth.cacheRenderedIcon(it, faviconCache) } }
         renderedJson
@@ -239,6 +273,10 @@ class HubActivity : ComponentActivity() {
                 else (runCatching { contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: contentResolver.openOutputStream(uri, "w"))
                     ?.use { out -> temp.inputStream().use { it.copyTo(out) }; out.flush(); true } ?: false
             }.getOrDefault(false)
+            if (!ok) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+                    .onFailure { runCatching { contentResolver.delete(uri, null, null) } }
+            }
             runCatching { temp.delete() }
             val reason = if (ok) "null" else "'io_error'"
             runOnUiThread { runJs("window.onCsvSaved && window.onCsvSaved($ok, $reason)") }
@@ -385,6 +423,7 @@ class HubActivity : ComponentActivity() {
                     .setInterpolator(m3StandardInterpolator)
                     .withEndAction {
                         nytBackCornerRadiusPx = 0f
+                        nytBackSwipeEdge = 0
                         page.elevation = 0f
                         page.invalidateOutline()
                     }
@@ -427,12 +466,15 @@ class HubActivity : ComponentActivity() {
                 wv?.scaleY = 1f
                 wv?.translationX = 0f
                 wv?.alpha = 1f
-                closeNytLoginPage(animated = true, swipeEdge = nytBackSwipeEdge)
+                val edge = nytBackSwipeEdge
+                nytBackSwipeEdge = 0
+                page?.elevation = 0f
+                closeNytLoginPage(animated = true, swipeEdge = edge)
             }
         }
     }
 
-    @Volatile private var updateInProgress = false
+    private val updateInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var startupNytSyncInFlight = false
     private var startupNytSyncCompletedAt = 0L
     private var isFreshLaunchInstance = false
@@ -474,11 +516,20 @@ class HubActivity : ComponentActivity() {
         val appCtx = applicationContext
         val isFreshOpen = savedInstanceState == null
         isFreshLaunchInstance = isFreshOpen
+        lastFontScale = resources.configuration.fontScale
+        savedInstanceState?.getString("pendingBackupPath")?.let { path ->
+            val f = File(path)
+            if (f.exists()) pendingBackupFile.compareAndSet(null, f)
+        }
+        savedInstanceState?.getString("pendingCsvPath")?.let { path ->
+            val f = File(path)
+            if (f.exists()) pendingCsvFile.compareAndSet(null, f)
+        }
         if (isFreshOpen) {
             // Check NYT cookie & run startup NYT sync strictly off the UI thread without holding the launch cover.
             Thread {
                 runCatching { UpdateInstaller.clearDownloads(appCtx) }
-                if (!NytGamesSync.autoSyncEnabled(appCtx) || !NytGamesSync.isSignedIn()) return@Thread
+                if (!NytGamesSync.autoSyncEnabled(appCtx) || !NytGamesSync.hasSavedNytSessionHint(appCtx) || !NytGamesSync.isSignedIn()) return@Thread
                 startupNytSyncInFlight = true
                 val json = try {
                     val outcome = NytGamesSync.syncRecent(appCtx, force = true)
@@ -577,8 +628,16 @@ class HubActivity : ComponentActivity() {
         @SuppressLint("DiscouragedApi", "InternalInsetResource")
         val navBarResId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
         if (navBarResId > 0) {
-            lastBottomInsetDp = (resources.getDimensionPixelSize(navBarResId) / density).toInt()
+            val isCompactLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                resources.configuration.smallestScreenWidthDp < 600
+            lastBottomInsetDp = if (isCompactLandscape) 0 else (resources.getDimensionPixelSize(navBarResId) / density).toInt()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingBackupFile.get()?.takeIf { it.exists() }?.let { outState.putString("pendingBackupPath", it.absolutePath) }
+        pendingCsvFile.get()?.takeIf { it.exists() }?.let { outState.putString("pendingCsvPath", it.absolutePath) }
     }
 
     private fun View.requestHighRefreshRate() {
@@ -605,6 +664,7 @@ class HubActivity : ComponentActivity() {
             setBackgroundColor(surfaceColor)
             overScrollMode = View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
+            settings.textZoom = Math.round(textZoomPercent * resources.configuration.fontScale).coerceIn(75, 220)
             // No Android scroll bar on the right while scrolling (1.5.1).
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
@@ -666,16 +726,15 @@ class HubActivity : ComponentActivity() {
 
                 override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                     val crashed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail?.didCrash() == true
-                    runCatching {
-                        CrashLog.append(
-                            applicationContext,
-                            if (crashed) "The hub page crashed (WebView renderer)." else "The hub page was stopped to free memory (WebView renderer)."
-                        )
-                    }
+                    val crashAppCtx = applicationContext
+                    val crashMsg = if (crashed) "The hub page crashed (WebView renderer)." else "The hub page was stopped to free memory (WebView renderer)."
+                    Thread { runCatching { CrashLog.append(crashAppCtx, crashMsg) } }.start()
                     // Clean up auxiliary WebViews sharing the renderer process so no dangling views remain.
                     dismissNytLoginDialog(notifyJs = false)
-                    pageRenderer?.cancel()
-                    pageRenderer = null
+                    scrapePageRenderer?.cancel()
+                    scrapePageRenderer = null
+                    backgroundPageRenderer?.cancel()
+                    backgroundPageRenderer = null
                     gamePrewarmer?.destroy()
                     gamePrewarmer = null
                     // Recover gracefully if the OS kills the WebView renderer process under low memory (K5),
@@ -774,6 +833,12 @@ class HubActivity : ComponentActivity() {
         if (!launchHeld && launchCover == null) return
         releaseLaunchScreen()
         val cover = launchCover ?: return
+        if (launchingDirectToGame) {
+            warmupStarted = true
+            warmupDone = true
+            maybeRevealHub()
+            return
+        }
         if (!warmupStarted) {
             warmupStarted = true
             // Whatever happens, warmup finishes within this.
@@ -811,6 +876,7 @@ class HubActivity : ComponentActivity() {
     }
 
     private fun removeLaunchCover() {
+        launchingDirectToGame = false
         val cover = launchCover ?: return
         launchCover = null
         maxWarmupRunnable?.let { cover.removeCallbacks(it) }
@@ -873,6 +939,10 @@ class HubActivity : ComponentActivity() {
     /** Nothing left to close: hand Back to the system (moves the task to the background on Android 12+). */
     private fun leaveViaSystemBack() {
         backCallback.isEnabled = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isTaskRoot) {
+            moveTaskToBack(true)
+            return
+        }
         onBackPressedDispatcher.onBackPressed()
     }
 
@@ -896,6 +966,12 @@ class HubActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (newConfig.fontScale != lastFontScale) {
+            lastFontScale = newConfig.fontScale
+            if (::webView.isInitialized) {
+                webView.settings.textZoom = Math.round(textZoomPercent * lastFontScale).coerceIn(75, 220)
+            }
+        }
         // The phone switched between light and dark (uiMode is handled here, not by recreating).
         val dark = ThemePrefs.systemIsDark(this)
         if (dark != lastSystemDark) {
@@ -903,9 +979,43 @@ class HubActivity : ComponentActivity() {
             applySystemBarAppearance()
             surfaceColor = ThemePrefs.surfaceColor(this)
             applySurfaceBackgroundColor()
+            refreshNytLoginOverlayColors()
             runJs("window.onSystemThemeChanged && window.onSystemThemeChanged($dark)")
             pushEdgeToEdgeAndDynamicThemeToWebView()
         }
+    }
+
+    private fun refreshNytLoginOverlayColors() {
+        val page = nytLoginPage ?: return
+        val topBar = nytLoginTopBar ?: return
+        val wv = nytLoginWebView ?: return
+        val light = ThemePrefs.isLight(this)
+        val amoled = !light && ThemePrefs.isAmoled(this)
+        val bg = if (amoled) Color.BLACK else ThemePrefs.surfaceColor(this)
+        val titleFg = if (light) Color.rgb(28, 27, 31) else Color.WHITE
+        val iconFg = if (light) Color.rgb(73, 69, 79) else Color.rgb(214, 218, 227)
+        val backBtnBg = if (amoled) Color.rgb(24, 24, 30) else if (light) Color.rgb(236, 230, 242) else Color.rgb(38, 35, 48)
+        page.setBackgroundColor(bg)
+        topBar.setBackgroundColor(bg)
+        wv.setBackgroundColor(bg)
+        nytLoginTitleView?.setTextColor(titleFg)
+        nytLoginBackBtn?.apply {
+            imageTintList = ColorStateList.valueOf(iconFg)
+            val circle = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(backBtnBg)
+            }
+            background = android.graphics.drawable.InsetDrawable(circle, dpInt(5f))
+        }
+        val baseObj = runCatching {
+            val raw = nytLoginThemeJson
+            if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw)
+        }.getOrDefault(JSONObject())
+        baseObj.put("light", light).put("amoled", amoled).put("surface", String.format(Locale.US, "#%06X", 0xFFFFFF and bg))
+        val updatedJson = baseObj.toString()
+        nytLoginThemeJson = updatedJson
+        val script = NytGamesSync.buildLoginThemeScript(updatedJson)
+        runCatching { wv.evaluateJavascript(script, null) }
     }
     private var lastSystemDark: Boolean? = null
 
@@ -985,20 +1095,25 @@ class HubActivity : ComponentActivity() {
         coveredByOwnScreen = false
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) coveredByOwnScreen = false
+    }
+
     override fun onStop() {
         super.onStop()
-        stateStore.flushAsync()
+        stateStore.flushBlocking(450L)
         // If the user closes the app before the 6s post-launch maintenance timer ran, arm reset schedules now.
         runDeferredStartupMaintenance(isFreshOpen = false)
         // Swap the launcher icon off the main thread once the user has left the app.
         if (!isChangingConfigurations && !coveredByOwnScreen) {
-            val appCtx = applicationContext
-            Thread { runCatching { AppIcon.apply(appCtx) } }.start()
+            AppIcon.applyAsync(applicationContext)
         }
     }
 
     override fun onPause() {
         super.onPause()
+        scrapePageRenderer?.cancel()
         gamePrewarmer?.pauseAndStop()
         nytLoginWebView?.onPause()
         // The hub writes its state at a quiet moment (1.8.6): leaving the app writes what's waiting now.
@@ -1046,7 +1161,7 @@ class HubActivity : ComponentActivity() {
                     prewarmer().onHubResumed()
                     if (launchedExternalNytApp) {
                         launchedExternalNytApp = false
-                        if (NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
+                        if (NytGamesSync.hasSavedNytSessionHint(applicationContext) && NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
                             triggerNytSyncAsync(force = true, source = "resume")
                         } else {
                             runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
@@ -1065,18 +1180,22 @@ class HubActivity : ComponentActivity() {
     }
 
     private fun consumeInterruptedGameSession(interruptedByIntent: Boolean = false) {
-        val snap = InFlightGameSession.consume(applicationContext) ?: return
-        if (snap.earlierJson.isNotBlank()) {
-            val arr = runCatching { JSONArray(snap.earlierJson) }.getOrNull()
-            if (arr != null) {
-                runJs("window.onReturnFromEarlierGames && window.onReturnFromEarlierGames(${jsSafeJson(arr.toString())})")
+        InFlightGameSession.consumeAsync(applicationContext) { snap ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (snap.earlierJson.isNotBlank()) {
+                    val arr = runCatching { JSONArray(snap.earlierJson) }.getOrNull()
+                    if (arr != null) {
+                        runJs("window.onReturnFromEarlierGames && window.onReturnFromEarlierGames(${jsSafeJson(arr.toString())})")
+                    }
+                }
+                val interrupted = interruptedByIntent || snap.isStale()
+                runJs(
+                    "window.onReturnFromGame(${jsQuote(snap.gameId)}, ${snap.openLog}, ${snap.elapsedMs}, " +
+                        "${jsQuote(snap.shareText)}, ${snap.openedAt}, { confirmed: ${snap.shareConfirmed}, interrupted: $interrupted, effectiveUrl: ${jsQuote(snap.effectiveUrl)} })"
+                )
             }
         }
-        val interrupted = interruptedByIntent || snap.isStale()
-        runJs(
-            "window.onReturnFromGame(${jsQuote(snap.gameId)}, ${snap.openLog}, ${snap.elapsedMs}, " +
-                "${jsQuote(snap.shareText)}, ${snap.openedAt}, { confirmed: ${snap.shareConfirmed}, interrupted: $interrupted, effectiveUrl: ${jsQuote(snap.effectiveUrl)} })"
-        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1115,6 +1234,10 @@ class HubActivity : ComponentActivity() {
                     false
                 } finally {
                     runCatching { tempFile.delete() }
+                }
+                if (!ok) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) }
+                        .onFailure { runCatching { contentResolver.delete(uri, null, null) } }
                 }
                 val reason = if (ok) "null" else "'io_error'"
                 runOnUiThread { runJs("window.onBackupFileSaved && window.onBackupFileSaved($ok, $reason)") }
@@ -1202,10 +1325,14 @@ class HubActivity : ComponentActivity() {
         geminiHelper?.close()
         geminiHelper = null
         dismissNytLoginDialog(notifyJs = false)
-        pendingBackupFile.getAndSet(null)?.let { runCatching { it.delete() } }
-        pendingCsvFile.getAndSet(null)?.let { runCatching { it.delete() } }
-        pageRenderer?.cancel()
-        pageRenderer = null
+        if (isFinishing) {
+            pendingBackupFile.getAndSet(null)?.let { runCatching { it.delete() } }
+            pendingCsvFile.getAndSet(null)?.let { runCatching { it.delete() } }
+        }
+        scrapePageRenderer?.cancel()
+        scrapePageRenderer = null
+        backgroundPageRenderer?.cancel()
+        backgroundPageRenderer = null
         gamePrewarmer?.destroy()
         gamePrewarmer = null
         if (faviconCacheDelegate.isInitialized()) faviconCache.shutdown()
@@ -1225,8 +1352,12 @@ class HubActivity : ComponentActivity() {
             webView.destroy()
         }
         if (::stateStore.isInitialized) {
-            stateStore.flush()
-            stateStore.close()
+            if (isFinishing) {
+                stateStore.flush()
+                stateStore.close()
+            } else {
+                stateStore.flushAsync()
+            }
         }
         super.onDestroy()
     }
@@ -1257,11 +1388,20 @@ class HubActivity : ComponentActivity() {
         nytLoginPage = null
         nytLoginTopBar = null
         nytLoginWebView = null
+        nytLoginTitleView = null
+        nytLoginBackBtn = null
+        nytLoginThemeJson = null
         nytLoginClosing = false
         nytBackCornerRadiusPx = 0f
+        nytBackSwipeEdge = 0
         nytBackStepMode = false
         nytLoginBackCallback.isEnabled = false
+        if (::webView.isInitialized) {
+            webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            webView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        }
         if (page != null) {
+            page.elevation = 0f
             page.animate().cancel()
             (page.parent as? ViewGroup)?.removeView(page)
         }
@@ -1271,8 +1411,15 @@ class HubActivity : ComponentActivity() {
             runCatching { wv.stopLoading(); wv.destroy() }
         }
         if (notifyJs && page != null && !isFinishing && !isDestroyed) {
-            val st = NytGamesSync.statusJson(applicationContext)
-            runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
+            val appCtx = applicationContext
+            Thread {
+                val st = NytGamesSync.statusJson(appCtx)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        runJs("window.onNytAuthChanged && window.onNytAuthChanged(${jsSafeJson(st)})")
+                    }
+                }
+            }.start()
         }
     }
 
@@ -1436,6 +1583,7 @@ class HubActivity : ComponentActivity() {
             themeObj?.optString("tertiary")?.takeIf { it.isNotBlank() }?.let { put("tertiary", it) }
             themeObj?.optString("outline")?.takeIf { it.isNotBlank() }?.let { put("outline", it) }
         }.toString()
+        nytLoginThemeJson = effectiveThemeJson
         val themeScript = NytGamesSync.buildLoginThemeScript(effectiveThemeJson)
 
         val initialToken = NytGamesSync.currentNytSCookie()
@@ -1717,6 +1865,8 @@ class HubActivity : ComponentActivity() {
             addView(backBtn)
             addView(titleView)
         }
+        nytLoginTitleView = titleView
+        nytLoginBackBtn = backBtn
         nytLoginTopBar = topBar
 
         val pageLayout = LinearLayout(this).apply {
@@ -1752,6 +1902,10 @@ class HubActivity : ComponentActivity() {
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             )
         }
+        if (::webView.isInitialized) {
+            webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            webView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        }
         nytLoginBackCallback.isEnabled = true
 
         pageLayout.animate()
@@ -1761,6 +1915,19 @@ class HubActivity : ComponentActivity() {
             .setInterpolator(m3StandardInterpolator)
             .start()
 
+        if (hadExpiredSession) {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                val expire = "NYT-S=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+                val expireDomain = "NYT-S=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Domain=.nytimes.com; Path=/"
+                cm.setCookie("https://www.nytimes.com", expire)
+                cm.setCookie("https://www.nytimes.com", expireDomain)
+                cm.setCookie("https://nytimes.com", expire)
+                cm.setCookie("https://nytimes.com", expireDomain)
+                cm.setCookie("https://myaccount.nytimes.com", expire)
+                cm.flush()
+            }
+        }
         wv.loadUrl(NytGamesSync.LOGIN_URL)
     }
 
@@ -1784,6 +1951,7 @@ class HubActivity : ComponentActivity() {
         // the app-private token, may ask it to open a game or trigger the update prompt.
         val trusted = intent.getStringExtra(Notifier.EXTRA_TOKEN) == Notifier.intentToken(this)
         if (!gameId.isNullOrBlank() && trusted) {
+            launchingDirectToGame = true
             intent.removeExtra(Notifier.EXTRA_GAME_ID)
             runJs("window.openGameInPlayer(${jsQuote(gameId)})")
             return
@@ -1867,7 +2035,11 @@ class HubActivity : ComponentActivity() {
         if (!playAll && NytGamesSync.shouldOpenInNytApp(applicationContext, url) && launchInNytGamesApp(url)) {
             return
         }
-        val loggedResult = loggedFromLineup ?: GameStore.isCompletedWithLoggedResult(applicationContext, gameId)
+        val loggedResult = loggedFromLineup ?: cachedLoggedByGameId[gameId]?.let { c ->
+            val currentCycle = GameStore.cycleKey(c.resetTime, c.resetZone)
+            (c.status == "failed" && c.lastCycleKey == currentCycle) ||
+                ((c.status == "completed" || c.status == "failed") && c.loggedResultCycle == currentCycle)
+        } ?: GameStore.isCompletedWithLoggedResult(applicationContext, gameId)
         val i = Intent(this, GameActivity::class.java)
             .putExtra(GameActivity.EXTRA_ID, gameId)
             .putExtra(GameActivity.EXTRA_NAME, name)
@@ -2007,6 +2179,9 @@ class HubActivity : ComponentActivity() {
         /** Mirrors Display settings so the next cold start paints the right surface colour immediately. */
         @JavascriptInterface
         fun setThemePrefs(dynamicWallpaper: Boolean, amoled: Boolean) {
+            if (ThemePrefs.isDynamic(applicationContext) == dynamicWallpaper &&
+                ThemePrefs.isAmoled(applicationContext) == amoled
+            ) return
             ThemePrefs.save(applicationContext, dynamicWallpaper, amoled)
             runOnUiThread {
                 surfaceColor = ThemePrefs.surfaceColor(this@HubActivity)
@@ -2017,6 +2192,7 @@ class HubActivity : ComponentActivity() {
         /** Settings → Theme: "dark", "light" or "system". */
         @JavascriptInterface
         fun setThemeMode(mode: String) {
+            if (ThemePrefs.mode(applicationContext) == mode) return
             ThemePrefs.saveMode(applicationContext, mode)
             runOnUiThread {
                 applySystemBarAppearance()
@@ -2041,11 +2217,32 @@ class HubActivity : ComponentActivity() {
                 bgSyncExecutor.execute {
                     while (true) {
                         val batch = latestPendingGamesSync.getAndSet(null) ?: break
+                        runCatching {
+                            val arr = JSONArray(batch)
+                            val updated = HashMap<String, CachedGameCompletion>(arr.length())
+                            for (i in 0 until arr.length()) {
+                                val g = arr.optJSONObject(i) ?: continue
+                                val id = g.optString("id")
+                                if (id.isNotEmpty()) {
+                                    updated[id] = CachedGameCompletion(
+                                        resetTime = g.optString("resetTime", "00:00"),
+                                        resetZone = g.optString("resetZone", "local"),
+                                        status = g.optString("status"),
+                                        lastCycleKey = g.optString("lastCycleKey"),
+                                        loggedResultCycle = g.optString("loggedResultCycle")
+                                    )
+                                }
+                            }
+                            cachedLoggedByGameId.clear()
+                            cachedLoggedByGameId.putAll(updated)
+                        }
                         runCatching { GameStore.sync(app, batch) }
                         runCatching { DailyRefreshWorker.refreshAndSchedule(app) }
                     }
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed && pageReady && launchCover == null) {
+                        if (!isFinishing && !isDestroyed && pageReady && launchCover == null &&
+                            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                        ) {
                             prewarmer().scheduleWarmup(delayMs = 700L)
                         }
                     }
@@ -2101,7 +2298,6 @@ class HubActivity : ComponentActivity() {
          */
         @JavascriptInterface
         fun downloadAndInstallUpdate() {
-            if (updateInProgress) return
             if (!UpdateInstaller.canInstall(this@HubActivity)) {
                 reportUpdateStatus("permission", -1, null)
                 runOnUiThread {
@@ -2113,7 +2309,8 @@ class HubActivity : ComponentActivity() {
                 }
                 return
             }
-            updateInProgress = true
+            if (!updateInProgress.compareAndSet(false, true)) return
+            updateHadError.set(false)
             reportUpdateStatus("downloading", 0, null)
             Thread {
                 try {
@@ -2124,13 +2321,13 @@ class HubActivity : ComponentActivity() {
                             val committed = runCatching { UpdateInstaller.install(applicationContext, r.file) }
                                 .onFailure { reportUpdateStatus("error", -1, "Android couldn't start the install. Try again.") }
                                 .isSuccess
-                            if (committed) {
+                            if (committed && !updateHadError.get()) {
                                 reportUpdateStatus("confirming", 100, null)
                             }
                         }
                     }
                 } finally {
-                    updateInProgress = false
+                    updateInProgress.set(false)
                 }
             }.start()
         }
@@ -2291,16 +2488,19 @@ class HubActivity : ComponentActivity() {
         /** The custom icon without a shortcut ("Use in app"): kept for alerts. */
         @JavascriptInterface
         fun saveCustomIcon(base64Png: String, starColor: String) {
-            if (base64Png.length > 4_000_000) return
-            val bytes = runCatching { android.util.Base64.decode(base64Png, android.util.Base64.DEFAULT) }.getOrNull() ?: return
-            if (android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) == null) return
-            AppIcon.saveCustom(applicationContext, bytes, ThemePrefs.parseColor(starColor) ?: 0xFFF2C94C.toInt())
+            if (base64Png.isBlank() || base64Png.length > 4_000_000) return
+            AppIcon.saveCustom(applicationContext, ByteArray(0), ThemePrefs.parseColor(starColor) ?: 0xFFF2C94C.toInt())
         }
 
         /** Settings → Text Size: scales every text in the hub (100 = normal). */
         @JavascriptInterface
         fun setTextZoom(percent: Int) {
-            runOnUiThread { if (::webView.isInitialized) webView.settings.textZoom = percent.coerceIn(80, 160) }
+            textZoomPercent = percent.coerceIn(80, 160)
+            runOnUiThread {
+                if (::webView.isInitialized) {
+                    webView.settings.textZoom = Math.round(textZoomPercent * resources.configuration.fontScale).coerceIn(75, 220)
+                }
+            }
         }
 
         /** Settings → Preload Games: fetch a game's page files on Wi-Fi when its puzzle resets. */
@@ -2315,7 +2515,7 @@ class HubActivity : ComponentActivity() {
             }.start()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    if (on && pageReady && launchCover == null) prewarmer().scheduleWarmup(delayMs = 300L)
+                    if (on && pageReady && launchCover == null) prewarmer().resumeAndSchedule(delayMs = 300L)
                     else if (!on) gamePrewarmer?.clearAndStop()
                 }
             }
@@ -2344,14 +2544,13 @@ class HubActivity : ComponentActivity() {
             Thread {
                 val n = runCatching {
                     GameRecheck.run(appCtx, force = true, scrape = { url ->
-                        val plain = WebsiteScraper.fetchAndScrape(url, maxScriptUrls = 1, maxScriptBytes = 512 * 1024)
-                        if (plain.optBoolean("ok", false)) {
-                            plain
-                        } else {
-                            WebsiteScraper.fetchAndScrape(url, maxScriptUrls = 1, maxScriptBytes = 512 * 1024) {
-                                renderPageBlocking(url)
-                            }
-                        }
+                        WebsiteScraper.fetchAndScrapeWithFallback(
+                            rawUrl = url,
+                            maxScriptUrls = 1,
+                            maxScriptBytes = 512 * 1024,
+                            shouldRender = { !it.optBoolean("ok", false) },
+                            render = { renderPageBlocking(url) }
+                        )
                     })
                 }.getOrDefault(-1)
                 runOnUiThread { if (!isFinishing && !isDestroyed) runJs("window.onRecheckDone && window.onRecheckDone($n)") }
@@ -2378,6 +2577,10 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun setPlayerColors(json: String) {
             ThemePrefs.savePlayerColors(applicationContext, json)
+            runOnUiThread {
+                surfaceColor = ThemePrefs.surfaceColor(this@HubActivity)
+                applySurfaceBackgroundColor()
+            }
         }
 
         /** Android share sheet for a PNG the hub drew (the recap card), with a text for apps that take one. */
@@ -2390,8 +2593,11 @@ class HubActivity : ComponentActivity() {
             if (bytes.size < 8 || !bytes.copyOfRange(0, 8).contentEquals(sig)) return
             val file = runCatching {
                 val dir = File(cacheDir, "shared").apply { mkdirs() }
-                dir.listFiles()?.forEach { it.delete() }
-                File(dir, "dailies-recap.png").also { it.writeBytes(bytes) }
+                val cutoff = System.currentTimeMillis() - 10 * 60_000L
+                dir.listFiles()?.filter {
+                    it.isFile && (it.name.startsWith("dailies-recap-") || it.name == "dailies-recap.png") && it.lastModified() < cutoff
+                }?.forEach { it.delete() }
+                File(dir, "dailies-recap-${System.currentTimeMillis()}.png").also { it.writeBytes(bytes) }
             }.getOrNull() ?: return
             val pkg = packageName
             val subj = subject.take(120)
@@ -2563,14 +2769,14 @@ class HubActivity : ComponentActivity() {
             }.toString()
         }
 
-        /** Validates the saved Gemini API key against the selected API model; replies via window.onAgenticApiKeyStatus(json). */
+        /** Validates the saved Gemini API key against the effective API model; replies via window.onAgenticApiKeyStatus(json). */
         @JavascriptInterface
         fun testAgenticApiKey() {
             runOnUiThread {
                 geminiScope().launch {
-                    val selected = GamePrefs.agenticModel(applicationContext)
+                    val effective = GamePrefs.effectiveAgenticModel(applicationContext)
                     val key = GamePrefs.agenticApiKey(applicationContext)
-                    val (ok, msg) = GeminiApiClient.testApiKey(key, selected)
+                    val (ok, msg) = GeminiApiClient.testApiKey(key, effective)
                     val payload = JSONObject().apply {
                         put("ok", ok)
                         put("message", msg)
@@ -2591,18 +2797,20 @@ class HubActivity : ComponentActivity() {
                     val apiKeySaved = GamePrefs.hasAgenticApiKey(applicationContext)
                     val maskedKey = GeminiApiClient.maskKey(GamePrefs.agenticApiKey(applicationContext))
                     try {
+                        val effective = GamePrefs.effectiveAgenticModel(applicationContext)
                         val onDeviceSelected = if (GeminiApiClient.isApiProfile(selected)) GeminiNanoHelper.PROFILE_AUTO else selected
                         val helper = geminiHelper?.also { it.setProfile(onDeviceSelected) }
                             ?: GeminiNanoHelper(onDeviceSelected).also { geminiHelper = it }
                         val models = helper.discoverOnDeviceModels()
                         val arr = JSONArray()
                         for (m in models) {
+                            val isAutoWithKey = m.id == GeminiNanoHelper.PROFILE_AUTO && apiKeySaved
                             arr.put(JSONObject().apply {
                                 put("id", m.id)
-                                put("label", m.label)
-                                put("subtitle", m.subtitle)
-                                put("status", m.availability.name.lowercase(Locale.US))
-                                put("model", m.modelName)
+                                put("label", if (isAutoWithKey) "Auto · Gemini Helium (Recommended)" else m.label)
+                                put("subtitle", if (isAutoWithKey) "Automatically uses Gemini Helium (API)" else m.subtitle)
+                                put("status", if (isAutoWithKey) "available" else m.availability.name.lowercase(Locale.US))
+                                put("model", if (isAutoWithKey) GeminiApiClient.HELIUM_SPEC.displayName else m.modelName)
                             })
                         }
                         for (apiSpec in GeminiApiClient.MODELS) {
@@ -2611,15 +2819,16 @@ class HubActivity : ComponentActivity() {
                                 put("label", apiSpec.label)
                                 put("subtitle", apiSpec.subtitle)
                                 put("status", if (apiKeySaved) "available" else "needs_key")
-                                put("model", apiSpec.label)
+                                put("model", apiSpec.displayName)
                             })
                         }
-                        val payload = if (GeminiApiClient.isApiProfile(selected)) {
-                            val spec = GeminiApiClient.specForProfile(selected) ?: GeminiApiClient.MODELS.first()
+                        val payload = if (GeminiApiClient.isApiProfile(effective)) {
+                            val spec = GeminiApiClient.specForProfile(effective) ?: GeminiApiClient.HELIUM_SPEC
                             JSONObject().apply {
                                 put("status", if (apiKeySaved) "available" else "needs_key")
-                                put("model", spec.label)
+                                put("model", spec.displayName)
                                 put("selected", selected)
+                                put("effective", effective)
                                 put("hasApiKey", apiKeySaved)
                                 put("maskedApiKey", maskedKey)
                                 put("models", arr)
@@ -2630,6 +2839,7 @@ class HubActivity : ComponentActivity() {
                                 put("status", activeInfo.availability.name.lowercase(Locale.US))
                                 put("model", activeInfo.modelName)
                                 put("selected", selected)
+                                put("effective", effective)
                                 put("hasApiKey", apiKeySaved)
                                 put("maskedApiKey", maskedKey)
                                 put("models", arr)
@@ -2638,20 +2848,32 @@ class HubActivity : ComponentActivity() {
                         runJs("window.onGeminiNanoStatus && window.onGeminiNanoStatus(${JSONObject.quote(payload.toString())});")
                     } catch (e: Throwable) {
                         runCatching { CrashLog.append(applicationContext, CrashLog.describe(e)) }
+                        val effective = GamePrefs.effectiveAgenticModel(applicationContext)
                         val arr = JSONArray()
+                        if (apiKeySaved) {
+                            arr.put(JSONObject().apply {
+                                put("id", GeminiNanoHelper.PROFILE_AUTO)
+                                put("label", "Auto · Gemini Helium (Recommended)")
+                                put("subtitle", "Automatically uses Gemini Helium (API)")
+                                put("status", "available")
+                                put("model", GeminiApiClient.HELIUM_SPEC.displayName)
+                            })
+                        }
                         for (apiSpec in GeminiApiClient.MODELS) {
                             arr.put(JSONObject().apply {
                                 put("id", apiSpec.profileId)
                                 put("label", apiSpec.label)
                                 put("subtitle", apiSpec.subtitle)
                                 put("status", if (apiKeySaved) "available" else "needs_key")
-                                put("model", apiSpec.label)
+                                put("model", apiSpec.displayName)
                             })
                         }
+                        val isEffApi = GeminiApiClient.isApiProfile(effective)
                         val payload = JSONObject().apply {
-                            put("status", if (GeminiApiClient.isApiProfile(selected)) (if (apiKeySaved) "available" else "needs_key") else "unavailable")
-                            put("model", GeminiApiClient.specForProfile(selected)?.label.orEmpty())
+                            put("status", if (isEffApi) (if (apiKeySaved) "available" else "needs_key") else "unavailable")
+                            put("model", if (isEffApi) GeminiApiClient.displayNameForProfile(effective) else "")
                             put("selected", selected)
+                            put("effective", effective)
                             put("hasApiKey", apiKeySaved)
                             put("maskedApiKey", maskedKey)
                             put("models", arr)
@@ -2743,27 +2965,50 @@ class HubActivity : ComponentActivity() {
         fun getStorageInfo(): String = GameHealth.storageInfo(applicationContext)
 
         /** Clears the chosen caches (JSON array of kinds); returns about how many bytes were freed. */
+        private fun dirSizeBytes(f: File): Long = when {
+            !f.exists() -> 0L
+            f.isFile -> f.length()
+            else -> f.listFiles()?.sumOf { dirSizeBytes(it) } ?: 0L
+        }
+
+        private fun webViewCacheExtraBytes(): Long {
+            val wvRoot = File(applicationInfo.dataDir, "app_webview")
+            return listOf("Cache", "Code Cache", "GPUCache", "Default/Cache", "Default/Code Cache", "Default/GPUCache")
+                .sumOf { dirSizeBytes(File(wvRoot, it)) }
+        }
+
         @JavascriptInterface
         fun clearStorage(kindsJson: String): Long {
             val kinds = runCatching { JSONArray(kindsJson).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrDefault(emptySet())
-            val before = GameHealth.storageInfo(applicationContext)
+            val beforeExtra = if ("web" in kinds) webViewCacheExtraBytes() else 0L
+            val before = GameHealth.totalOf(GameHealth.storageInfo(applicationContext), kinds) + beforeExtra
             GameHealth.clearFiles(applicationContext, kinds)
+            if ("icons" in kinds && faviconCacheDelegate.isInitialized()) {
+                faviconCache.clearMemoryState()
+            }
             if ("web" in kinds) {
+                val cleared = java.util.concurrent.CountDownLatch(1)
                 runOnUiThread {
-                    if (::webView.isInitialized && !isDestroyed) {
-                        runCatching { webView.clearCache(true) }
+                    try {
+                        if (::webView.isInitialized && !isDestroyed) {
+                            runCatching { webView.clearCache(true) }
+                        }
+                    } finally {
+                        cleared.countDown()
                     }
                 }
+                runCatching { cleared.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS) }
             }
-            val after = GameHealth.storageInfo(applicationContext)
-            return (GameHealth.totalOf(before, kinds) - GameHealth.totalOf(after, kinds)).coerceAtLeast(0L)
+            val afterExtra = if ("web" in kinds) webViewCacheExtraBytes() else 0L
+            val after = GameHealth.totalOf(GameHealth.storageInfo(applicationContext), kinds) + afterExtra
+            return (before - after).coerceAtLeast(0L)
         }
 
         /** Cancels any in-flight Add Game website scrape / PageRenderer load when the modal closes. */
         @JavascriptInterface
         fun cancelWebsiteScrape() {
             cancelledScrapeRequestId = latestScrapeRequestId
-            runOnUiThread { pageRenderer?.cancel() }
+            runOnUiThread { scrapePageRenderer?.cancel() }
         }
 
         /** Fetches the URL on a single-thread executor; only spins up [PageRenderer] under [renderLock] when plain HTTP misses metadata. */
@@ -2773,24 +3018,24 @@ class HubActivity : ComponentActivity() {
             try {
                 scrapeExecutor.execute {
                     if (requestId <= cancelledScrapeRequestId || isFinishing || isDestroyed) return@execute
-                    val plain = WebsiteScraper.fetchAndScrape(rawUrl)
-                    if (requestId <= cancelledScrapeRequestId || isFinishing || isDestroyed) return@execute
-                    val parsed = plain.optJSONObject("parsed")
-                    val needsRender = !plain.optBoolean("ok", false) ||
-                        parsed == null ||
-                        parsed.optString("name").isBlank() ||
-                        parsed.optString("description").isBlank() ||
-                        !parsed.optBoolean("scheduleDetected", false)
-                    val res = if (needsRender && requestId > cancelledScrapeRequestId) {
-                        val rendered = renderPageBlocking(rawUrl)
-                        if (rendered != null && requestId > cancelledScrapeRequestId) {
-                            WebsiteScraper.fetchAndScrape(rawUrl, fetchExtras = false) { rendered }
-                        } else {
-                            plain
+                    val res = WebsiteScraper.fetchAndScrapeWithFallback(
+                        rawUrl = rawUrl,
+                        shouldRender = { plain ->
+                            if (requestId <= cancelledScrapeRequestId || isFinishing || isDestroyed) false
+                            else {
+                                val parsed = plain.optJSONObject("parsed")
+                                !plain.optBoolean("ok", false) ||
+                                    parsed == null ||
+                                    parsed.optString("name").isBlank() ||
+                                    parsed.optString("description").isBlank() ||
+                                    !parsed.optBoolean("scheduleDetected", false)
+                            }
+                        },
+                        render = {
+                            if (requestId <= cancelledScrapeRequestId || isFinishing || isDestroyed) null
+                            else renderPageBlocking(rawUrl, forScrape = true)
                         }
-                    } else {
-                        plain
-                    }
+                    )
                     if (requestId <= cancelledScrapeRequestId || isFinishing || isDestroyed) return@execute
                     res.put("requestId", requestId)
                     val payload = res.toString()
@@ -2914,8 +3159,11 @@ class HubActivity : ComponentActivity() {
                 if (!a.isFinishing && !a.isDestroyed) {
                     runCatching { a.startActivity(confirm) }
                         .onFailure {
-                            UpdateInstaller.postConfirmNotification(a.applicationContext, confirm)
-                            reportUpdateStatus("confirming", 100, null)
+                            if (UpdateInstaller.postConfirmNotification(a.applicationContext, confirm)) {
+                                reportUpdateStatus("confirming", 100, null)
+                            } else {
+                                reportUpdateStatus("error", -1, "Allow notifications or try installing the update again.")
+                            }
                         }
                 }
             }
@@ -2925,6 +3173,8 @@ class HubActivity : ComponentActivity() {
         /** Tells the hub page how an in-app update is going (state: downloading / installing / confirming / permission / error). */
         fun reportUpdateStatus(state: String, percent: Int, message: String?) {
             val a = current?.get() ?: return
+            if (state == "error") a.updateHadError.set(true)
+            else if (state == "confirming" && a.updateHadError.get()) return
             val json = JSONObject().put("state", state).put("percent", percent).put("message", message ?: "").toString()
             a.runOnUiThread { a.runJs("window.onUpdateStatus && window.onUpdateStatus(${a.jsSafeJson(json)})") }
         }
@@ -2944,12 +3194,15 @@ class HubActivity : ComponentActivity() {
         fun notifyNytPendingIfAlive() {
             val a = current?.get() ?: return
             if (a.isFinishing || a.isDestroyed) return
-            a.runOnUiThread {
-                if (!a.isFinishing && !a.isDestroyed) {
-                    val json = NytGamesSync.statusJson(a.applicationContext)
-                    a.runJs("window.onNytPendingAvailable && window.onNytPendingAvailable(${a.jsSafeJson(json)})")
+            val appCtx = a.applicationContext
+            Thread {
+                val json = NytGamesSync.statusJson(appCtx)
+                a.runOnUiThread {
+                    if (!a.isFinishing && !a.isDestroyed) {
+                        a.runJs("window.onNytPendingAvailable && window.onNytPendingAvailable(${a.jsSafeJson(json)})")
+                    }
                 }
-            }
+            }.start()
         }
 
         private const val ASSET_PREFIX = "file:///android_asset/"

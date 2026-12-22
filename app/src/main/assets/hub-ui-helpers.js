@@ -318,7 +318,7 @@
     const todayRow = nextLogs.find((l) => l && (l.gameId ? l.gameId === g.id : l.gameName === g.name) && l.date === todayKey);
     const todayOutcome = g.dayHistory && g.dayHistory[todayKey];
     if ((todayOutcome === 'completed' || todayOutcome === 'failed' || todayOutcome === 'missed') && todayRow && typeof todayRow.score === 'string') {
-      g.todayScore = todayRow.score;
+      g.todayScore = /^auto-marked missed\b/i.test(todayRow.score.trim()) ? '' : todayRow.score;
     } else {
       g.todayScore = '';
     }

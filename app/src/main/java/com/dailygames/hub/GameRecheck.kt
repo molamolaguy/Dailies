@@ -25,6 +25,7 @@ object GameRecheck {
     private const val PREFS = "dailies_game_recheck"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_LAST_AT = "last_at"
+    private const val KEY_CURSOR = "cursor"
     private const val WORK_NAME = "dailies_game_recheck"
     const val FILE_NAME = "game_recheck.json"
     const val INTERVAL_MS = 7L * 24 * 60 * 60_000L
@@ -56,9 +57,9 @@ object GameRecheck {
 
     fun isDue(lastAt: Long, nowMs: Long): Boolean = lastAt <= 0L || nowMs < lastAt || nowMs - lastAt >= INTERVAL_MS - 60 * 60_000L
 
-    /** The games worth reading again: active (not archived) web games, each once. */
-    fun targets(games: JSONArray, max: Int = MAX_GAMES): List<Pair<String, String>> {
-        val out = ArrayList<Pair<String, String>>()
+    /** The games worth reading again: active (not archived) web games, each once, rotating from [startCursor]. */
+    fun targets(games: JSONArray, max: Int = MAX_GAMES, startCursor: Int = 0): List<Pair<String, String>> {
+        val eligible = ArrayList<Pair<String, String>>()
         val seen = HashSet<String>()
         for (i in 0 until games.length()) {
             val g = games.optJSONObject(i) ?: continue
@@ -66,10 +67,12 @@ object GameRecheck {
             val id = g.optString("id")
             val url = g.optString("url").trim()
             if (id.isEmpty() || !(url.startsWith("https://", true) || url.startsWith("http://", true)) || !seen.add(id)) continue
-            out += id to url
-            if (out.size >= max) break
+            eligible += id to url
         }
-        return out
+        if (eligible.isEmpty() || max <= 0) return emptyList()
+        val take = minOf(max, eligible.size)
+        val start = ((startCursor % eligible.size) + eligible.size) % eligible.size
+        return List(take) { i -> eligible[(start + i) % eligible.size] }
     }
 
     /**
@@ -85,8 +88,13 @@ object GameRecheck {
         isActive: () -> Boolean = { true }
     ): Int {
         if (!isActive()) return 0
-        if (!force && !isDue(prefs(ctx).getLong(KEY_LAST_AT, 0L), nowMs)) return 0
-        val results = collect(targets(GameStore.load(ctx)), scrape, isActive = isActive)
+        val sp = prefs(ctx)
+        if (!force && !isDue(sp.getLong(KEY_LAST_AT, 0L), nowMs)) return 0
+        val allGames = GameStore.load(ctx)
+        val allCount = targets(allGames, max = Int.MAX_VALUE).size
+        val startCursor = if (allCount > 0) sp.getInt(KEY_CURSOR, 0).coerceAtLeast(0) % allCount else 0
+        val batch = targets(allGames, MAX_GAMES, startCursor)
+        val results = collect(batch, scrape, isActive = isActive)
         if (!isActive()) return 0
         // Saved even when empty, so the hub knows a pass happened (and found nothing to suggest).
         val out = JSONObject().put("at", nowMs).put("results", results)
@@ -94,7 +102,12 @@ object GameRecheck {
         val tmp = File(f.parentFile, "$FILE_NAME.tmp")
         tmp.writeText(out.toString())
         if (!tmp.renameTo(f)) { f.writeText(out.toString()); tmp.delete() }
-        prefs(ctx).edit { putLong(KEY_LAST_AT, nowMs) }
+        sp.edit {
+            putLong(KEY_LAST_AT, nowMs)
+            if (allCount > 0 && batch.isNotEmpty()) {
+                putInt(KEY_CURSOR, (startCursor + batch.size) % allCount)
+            }
+        }
         return results.length()
     }
 

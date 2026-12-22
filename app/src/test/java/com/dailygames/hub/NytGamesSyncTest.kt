@@ -599,4 +599,15 @@ class NytGamesSyncTest {
         val alreadyJson = JSONObject(NytGamesSync.SyncOutcome(ok = true, alreadyRunning = true, message = "Sync already running.").toJson())
         assertTrue(alreadyJson.getBoolean("alreadyRunning"))
     }
+
+    @Test
+    fun extractWindowGameDataJson_handlesNestedBracesAndScriptCloseInsideStrings() {
+        val html = """<script>window.gameData = {"today":{"note":"}</script> and {brace}"},"id":42}; window.other = {"ignore":true};</script>"""
+        val raw = NytGamesSync.extractWindowGameDataJson(html)
+        assertNotNull(raw)
+        val obj = JSONObject(raw!!)
+        assertEquals(42, obj.getInt("id"))
+        assertEquals("}</script> and {brace}", obj.getJSONObject("today").getString("note"))
+        assertNull(NytGamesSync.extractWindowGameDataJson("<script>window.gameData = {\"unclosed\":1</script>"))
+    }
 }

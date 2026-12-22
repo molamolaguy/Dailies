@@ -2023,4 +2023,41 @@ test("Today's results anchor to the user's current local calendar day when a gam
   assert.equal(miniEntry.text, 'Mini Crossword (Mon) · 0:38');
 });
 
+test('regression: scoreStatsAndBests, NYT Sudoku early rollover & updatedTodayOutcomes, and strict infinity round', () => {
+  // scoreStatsAndBests returns consistent stats & bests for mixed timed guess rows.
+  const sb = core.scoreStatsAndBests([
+    { outcome: 'Completed', score: 'Wordle 100 3/6', timeMs: 45000 },
+    { outcome: 'Completed', score: 'Wordle 101 2/6', timeMs: 30000 },
+    { outcome: 'Failed', score: 'Wordle 102 X/6', timeMs: 0 }
+  ], 5);
+  assert.equal(sb.stats.won, 2);
+  assert.equal(sb.stats.failed, 1);
+  assert.equal(sb.stats.avg, 2.5);
+  assert.equal(sb.stats.fastestMs, 30000);
+  assert.equal(sb.bests.bestStreak, 5);
+
+  // mergeNytSyncedRecords allows evening Sudoku early rollover (next day printDate) and records updatedTodayOutcomes.
+  const games = [
+    {
+      id: 'nyt-sudoku',
+      name: 'NYT Sudoku',
+      url: 'https://www.nytimes.com/puzzles/sudoku/hard',
+      resetTime: '22:00',
+      resetZone: 'America/New_York',
+      status: 'ready',
+      dayHistory: {}
+    }
+  ];
+  const logs = [];
+  const refDate = new Date('2026-12-22T02:30:00Z'); // 21:30 EST Dec 21 -> live cycle 2026-12-20; Dec 22 printDate -> 2026-12-21
+  const res = core.mergeNytSyncedRecords(games, logs, [
+    { nytKey: 'sudoku', printDate: '2026-12-22', outcome: 'Completed', score: 'NYT Sudoku (2026-12-22) · Hard · 5:00', timeMs: 300000, timestampSec: 1797906000 }
+  ], { refDate, selectedKeys: ['sudoku'] });
+  assert.equal(res.addedCount, 1);
+  assert.ok(Array.isArray(res.updatedTodayOutcomes));
+
+  // STRICT_INFINITY_ROUND_RE rejects endless/infinity mode shares unless the game name contains ∞.
+  assert.equal(core.isStrictShareResult('Wordle \u221E 3/6\n🟩🟩🟩🟩🟩', { name: 'Wordle', url: 'https://www.nytimes.com/games/wordle' }), false);
+  assert.equal(core.isStrictShareResult('Wordle \u221E 3/6\n🟩🟩🟩🟩🟩', { name: 'Wordle \u221E', url: 'https://example.com/' }), true);
+});
 

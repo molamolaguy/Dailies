@@ -379,4 +379,41 @@ class AdBlockEngineTest {
         println("adblock: ${real.ruleCount} url rules, %.1f µs per check".format(perCallUs))
         assertTrue("too slow: $perCallUs µs", perCallUs < 1500)
     }
+
+    @Test
+    fun firstPartySubdomainBlocked_workerType_secFetchDest_andWildcardHostAnchor() {
+        PublicSuffix.load(File("src/main/assets/adblock/psl.txt").readLines().asSequence())
+        val e = AdBlockEngine(
+            blockedHosts = hashes("example.com", "ads.example.com", "tracker.io"),
+            blockedThirdPartyHosts = LongArray(0),
+            allowedHosts = emptySet(),
+            urlRuleLines = sequenceOf(
+                "||cdn.other.com/bundle.js\$script",
+                "||*/ads.js",
+                "||*.exaapi.com^"
+            )
+        )
+        // First-party apex/www stay allowed while a strictly deeper blocked subdomain is blocked.
+        assertFalse(e.shouldBlock("https://example.com/app.js", "www.example.com", RequestType.SCRIPT))
+        assertFalse(e.shouldBlock("https://www.example.com/app.js", "www.example.com", RequestType.SCRIPT))
+        assertTrue(e.shouldBlock("https://ads.example.com/pixel.js", "www.example.com", RequestType.SCRIPT))
+
+        // Worker destinations map to SCRIPT.
+        assertEquals(RequestType.SCRIPT, AdBlockEngine.inferType("https://game.com/sw", "*/*", false, secFetchDest = "worker"))
+        assertEquals(RequestType.SCRIPT, AdBlockEngine.inferType("https://game.com/sw", "*/*", false, secFetchDest = "serviceworker"))
+        assertEquals(RequestType.OTHER, AdBlockEngine.inferType("https://game.com/data", "*/*", false, secFetchDest = "empty"))
+
+        // secFetchDest="empty" on OTHER must not fall back to $script-only rules.
+        assertFalse(
+            e.shouldBlock("https://cdn.other.com/bundle.js", "game.com", RequestType.OTHER, secFetchDest = "empty")
+        )
+        assertTrue(
+            e.shouldBlock("https://cdn.other.com/bundle.js", "game.com", RequestType.SCRIPT, secFetchDest = "script")
+        )
+
+        // ||*/path matches across hosts while ||*.exaapi.com^ stays host-bounded.
+        assertTrue(e.shouldBlock("https://any.host.com/ads.js", "game.com", RequestType.SCRIPT))
+        assertTrue(e.shouldBlock("https://sub.exaapi.com/x.js", "game.com", RequestType.SCRIPT))
+        assertFalse(e.shouldBlock("https://evil.com/?r=a.exaapi.com/", "game.com", RequestType.SCRIPT))
+    }
 }

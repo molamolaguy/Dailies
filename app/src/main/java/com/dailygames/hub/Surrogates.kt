@@ -18,7 +18,8 @@ object Surrogates {
         (function(){var w=window;
         function later(f,arg){if(typeof f==='function')setTimeout(function(){try{f(arg)}catch(e){}},0)}
         function handle(e){try{if(!e||typeof e!=='object')return;later(e.eventCallback);
-        if(e.length>=3&&e[0]==='event'&&e[2]&&typeof e[2]==='object')later(e[2].event_callback)}catch(x){}}
+        if(e.length>=3&&e[0]==='event'&&e[2]&&typeof e[2]==='object')later(e[2].event_callback);
+        if(e.length>=4&&e[0]==='get'&&typeof e[3]==='function')later(e[3],'')}catch(x){}}
         var dl=w.dataLayer=w.dataLayer||[];if(typeof w.gtag!=='function'){w.gtag=function(){dl.push(arguments)}}
         if(!dl.__dailes){try{Object.defineProperty(dl,'__dailes',{value:true})}catch(e){}
         var op=dl.push;dl.push=function(){for(var i=0;i<arguments.length;i++)handle(arguments[i]);return op.apply(dl,arguments)};
@@ -42,6 +43,7 @@ object Surrogates {
         refresh:n,clear:n,getSlots:function(){return[]},setRequestNonPersonalizedAds:function(){return pa},setPrivacySettings:function(){return pa},
         setCentering:n,enableVideoAds:n,updateCorrelator:n,getTargeting:function(){return[]},getTargetingKeys:function(){return[]},set:function(){return pa}};
         var gt=w.googletag=w.googletag||{};var q=gt.cmd||[];gt.apiReady=true;gt.pubadsReady=true;
+        gt.enums={OutOfPageFormat:{ANCHOR:1,INTERSTITIAL:2,REWARDED:3,TOP_ANCHOR:4,BOTTOM_ANCHOR:5}};
         gt.pubads=function(){return pa};gt.companionAds=function(){return pa};gt.content=function(){return pa};
         gt.defineSlot=function(){return slot};gt.defineOutOfPageSlot=function(){return slot};gt.destroySlots=n;gt.display=n;
         gt.enableServices=n;gt.disablePublisherConsole=n;gt.openConsole=n;gt.setAdIframeTitle=n;gt.sizeMapping=function(){

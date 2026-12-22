@@ -16,4 +16,6 @@
     <exclude domain="sharedpref" path="dailies_update_check.xml" />
     <exclude domain="sharedpref" path="androidx.work.util.preferences.xml" />
     <exclude domain="sharedpref" path="androidx.work.util.id.xml" />
+    <exclude domain="sharedpref" path="daily_deck_games.xml" />
+    <exclude domain="sharedpref" path="WebViewChromiumPrefs.xml" />
 </full-backup-content>

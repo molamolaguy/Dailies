@@ -87,14 +87,16 @@ class AdBlockEngine(
      * @param url full request URL
      * @param pageHost host of the document that made the request (frame or page; null if unknown)
      */
-    fun shouldBlock(url: String, pageHost: String?, type: RequestType): Boolean {
+    fun shouldBlock(url: String, pageHost: String?, type: RequestType, secFetchDest: String? = null): Boolean {
         if (type == RequestType.DOCUMENT) return false // never blank the game page itself
         val lowerUrl = url.lowercase(Locale.US)
         val host = hostOf(lowerUrl) ?: return false
         val ph = pageHost?.lowercase(Locale.US)?.trimEnd('.')?.takeIf { it.isNotEmpty() }
         if (ph != null && isDocumentAllowed(ph)) return false
-        val thirdParty = ph != null && host != ph && siteOf(host) != pageRegistrableDomain(ph)
-        val ctx = Ctx(url, lowerUrl, host, ph, thirdParty, type)
+        val pageRoot = ph?.let { pageRegistrableDomain(it) }
+        val thirdParty = ph != null && host != ph && siteOf(host) != pageRoot
+        val allowScriptFallback = !(type == RequestType.OTHER && secFetchDest.equals("empty", ignoreCase = true))
+        val ctx = Ctx(url, lowerUrl, host, ph, thirdParty, type, allowScriptFallback)
 
         // 1) $important blocks: only an @@…$important exception can lift them.
         val importantHit = hostHashHit(host, importantHosts) || findMatch(ctx, importantBlocks) != null
@@ -102,8 +104,11 @@ class AdBlockEngine(
 
         // 2) Normal blocks (host lists, then URL rules), lifted by any exception.
         if (isAllowedHost(host)) return false
-        val hostListHit = (thirdParty || ph == null) &&
-            (hostHashHit(host, blockedHosts) || (thirdParty && hostHashHit(host, blockedThirdPartyHosts)))
+        val hostListHit = when {
+            thirdParty -> hostHashHit(host, blockedHosts) || hostHashHit(host, blockedThirdPartyHosts)
+            ph == null -> hostHashHit(host, blockedHosts)
+            else -> pageRoot != null && firstPartySubdomainBlocked(host, ph, pageRoot)
+        }
         if (!hostListHit && findMatch(ctx, blocks) == null) return false
         return findMatch(ctx, importantAllows) == null && findMatch(ctx, allows) == null
     }
@@ -121,7 +126,8 @@ class AdBlockEngine(
         val host: String,
         val pageHost: String?,
         val thirdParty: Boolean,
-        val type: RequestType
+        val type: RequestType,
+        val allowScriptFallback: Boolean
     ) {
         private var lazyTokens: Set<String>? = null
         fun tokens(): Set<String> = lazyTokens ?: tokenize(lowerUrl).also { lazyTokens = it }
@@ -129,6 +135,17 @@ class AdBlockEngine(
 
     // ------------------------------------------------------------------ hosts
     private fun isAllowedHost(host: String): Boolean = anySuffix(host) { it in allowedHosts }
+
+    /**
+     * Allows a 1st-party `blockedHosts` hit only when the matched blocked entry is strictly deeper
+     * than [pageRoot] (e.g. `ads.nytimes.com` on `www.nytimes.com`), never blocking the site itself
+     * or sibling subdomains listed only at the registrable domain level.
+     */
+    private fun firstPartySubdomainBlocked(host: String, ph: String, pageRoot: String): Boolean =
+        blockedHosts.isNotEmpty() && anySuffix(host) { d ->
+            d != pageRoot && d.endsWith(".$pageRoot") && d != ph && !ph.endsWith(".$d") &&
+                blockedHosts.binarySearch(fnv1a64(d)) >= 0
+        }
 
     /** Checks the host and each parent domain (a.b.example.com, b.example.com, example.com). */
     private fun hostHashHit(host: String, table: LongArray): Boolean =
@@ -162,7 +179,7 @@ class AdBlockEngine(
             if (c.pageHost == null) return false
             if (r.thirdParty != c.thirdParty) return false
         }
-        if (r.typesMask != TYPE_ALL_MASK && !typeMatches(r.typesMask, c.type, c.thirdParty)) return false
+        if (r.typesMask != TYPE_ALL_MASK && !typeMatches(r.typesMask, c.type, c.thirdParty, c.allowScriptFallback)) return false
         val typeBit = 1 shl c.type.ordinal
         if ((r.excludedTypesMask and typeBit) != 0) return false
         // An unknown-type request might be an XHR: `$~xmlhttprequest` rules must not hit it.
@@ -178,14 +195,14 @@ class AdBlockEngine(
 
     /**
      * Requests whose type can't be inferred (OTHER: fetch/XHR without hints) only match rules for
-     * xhr/other, plus `$script` rules when the request is third-party. That keeps script-only rules
-     * from breaking a game's own API calls.
+     * xhr/other, plus `$script` rules when the request is third-party and not `Sec-Fetch-Dest: empty`.
      */
-    private fun typeMatches(typesMask: Int, type: RequestType, thirdParty: Boolean): Boolean {
+    private fun typeMatches(typesMask: Int, type: RequestType, thirdParty: Boolean, allowScriptFallback: Boolean): Boolean {
         val bit = 1 shl type.ordinal
         if ((typesMask and bit) != 0) return true
         if (type != RequestType.OTHER) return false
-        return (typesMask and OTHER_FALLBACK_MASK) != 0 || (thirdParty && (typesMask and SCRIPT_MASK) != 0)
+        return (typesMask and OTHER_FALLBACK_MASK) != 0 ||
+            (thirdParty && allowScriptFallback && (typesMask and SCRIPT_MASK) != 0)
     }
 
     private fun matchesPattern(r: UrlRule, s: String, host: String): Boolean {
@@ -203,12 +220,14 @@ class AdBlockEngine(
                 s
             }
             val effectiveHostEnd = if (cleanHostEnd < hostEnd && s[cleanHostEnd] == '.') cleanHostEnd else hostEnd
-            // If `p` starts with `*` (e.g. `||*.exaapi.com^` or `||*optout`), the leading `*`
-            // must only match within the host label prefix rather than crossing `/` into the path
-            // (so `||*.exaapi.com^` does not match `https://evil.com/exaapi.com`).
+            // If `p` starts with `*`: `||*/path` matches any host followed by `/path`; host-label
+            // prefixes (e.g. `||*.exaapi.com^` or `||*optout`) stay strictly within the host.
             if (p.startsWith("*")) {
                 val tail = p.substring(1)
                 if (tail.isEmpty()) return false
+                if (tail.startsWith("/") || tail.startsWith("^") || tail.startsWith("?")) {
+                    return glob(tail, 0, subject, effectiveHostEnd, r.endAnchor)
+                }
                 var i = hostStart
                 while (i <= effectiveHostEnd) {
                     if (glob(tail, 0, subject, i, r.endAnchor)) return true
@@ -508,7 +527,7 @@ class AdBlockEngine(
             if (isMainFrame) return RequestType.DOCUMENT
             when (secFetchDest?.trim()?.lowercase(Locale.US)) {
                 "document" -> return RequestType.DOCUMENT
-                "script" -> return RequestType.SCRIPT
+                "script", "worker", "sharedworker", "serviceworker" -> return RequestType.SCRIPT
                 "style" -> return RequestType.STYLESHEET
                 "image" -> return RequestType.IMAGE
                 "font" -> return RequestType.FONT
@@ -582,6 +601,7 @@ object PublicSuffix {
                 else -> r.add(l)
             }
         }
+        if (r.isEmpty() && w.isEmpty() && e.isEmpty()) return
         snapshot = Snapshot(r, w, e)
         loaded = true
     }

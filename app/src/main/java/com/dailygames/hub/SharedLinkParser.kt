@@ -2,8 +2,8 @@ package com.dailygames.hub
 
 /** Parses links shared into Dailies from other apps (Chrome → Share → Dailies). */
 object SharedLinkParser {
-    private val URL_REGEX = Regex("(https?://[^\\s]+)", RegexOption.IGNORE_CASE)
-    private val TRAILING_PUNCT = setOf('.', ',', ';', '!', '?', ')', '\'', '>', '"', ']')
+    private val URL_REGEX = Regex("(https?://[^\\s\"'\\u201C\\u201D\\u2018\\u2019\\u00AB\\u00BB<>]+)", RegexOption.IGNORE_CASE)
+    private val TRAILING_PUNCT = setOf('.', ',', ';', '!', '?', ')', '\'', '>', '"', ']', '“', '”', '‘', '’', '«', '»')
 
     /**
      * Extracts the first HTTP/HTTPS URL from a shared `text/plain` intent payload,

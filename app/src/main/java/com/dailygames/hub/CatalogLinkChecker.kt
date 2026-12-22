@@ -208,6 +208,11 @@ object CatalogLinkChecker {
         return "$scheme://$host$path$query"
     }
 
+    private val DAILY_PATH_RE = Regex(
+        """(?:/\d{4}[-/]\d{2}[-/]\d{2}(?:/|$)|/\d{4}/\d{2}/|/(?:puzzle|day|game|daily|archive)[/-]?\d{2,}(?:/|$))""",
+        RegexOption.IGNORE_CASE
+    )
+
     /**
      * Pure classification of a single catalogue entry's HTTP check (and optional root fallback when a
      * subpath 404s). Returns an [EntryOutcome] ("ok", "moved", "dead", or "skip" on transient/blocked responses).
@@ -230,10 +235,12 @@ object CatalogLinkChecker {
                     if (rootResp != null && rootResp.code in 200..299) {
                         val rootBody = String(rootResp.body, Charsets.UTF_8)
                         val target = rootResp.finalUrl.ifBlank { rootUrl }
+                        val targetPath = runCatching { URI(target).rawPath.orEmpty() }.getOrDefault("")
                         if (target.startsWith("https://", true) &&
                             !WebsiteScraper.looksLikeBotChallenge(rootBody) &&
                             !looksLikeParkedDomain(rootBody) &&
-                            !isAuthOrWallUrl(target)
+                            !isAuthOrWallUrl(target) &&
+                            !DAILY_PATH_RE.containsMatchIn(targetPath)
                         ) {
                             return EntryOutcome("moved", target)
                         }
@@ -255,6 +262,17 @@ object CatalogLinkChecker {
         val origNorm = normalizeComparableUrl(entry.url)
         val finalNorm = normalizeComparableUrl(finalUrl)
         if (origNorm == finalNorm) return EntryOutcome("ok")
+
+        val hostLower = entry.host.lowercase(Locale.US)
+        val origPath = runCatching { URI(entry.url).rawPath.orEmpty().trimEnd('/').ifEmpty { "/" } }.getOrDefault("/")
+        val finalPath = runCatching { URI(finalUrl).rawPath.orEmpty().trimEnd('/').ifEmpty { "/" } }.getOrDefault("/")
+        val finalHost = runCatching { URI(finalUrl).host.orEmpty().lowercase(Locale.US).removePrefix("www.") }.getOrDefault("")
+        val sameHostSubpathToRoot = hostLower in multiGameHosts &&
+            finalHost == hostLower.removePrefix("www.") &&
+            origPath.length > 1 && finalPath == "/"
+        if (sameHostSubpathToRoot || DAILY_PATH_RE.containsMatchIn(finalPath)) {
+            return EntryOutcome("ok")
+        }
 
         // Adopt a new URL only when all redirect hops were permanent (301/308), ignoring transient 302s.
         if (resp.allPermanentRedirects) {
@@ -360,7 +378,7 @@ object CatalogLinkChecker {
         sp.edit {
             putLong(KEY_LAST_AT, nowMs)
             if (entriesOverride == null) {
-                putInt(KEY_CURSOR, (startCursor + batchSize) % allEntries.size)
+                putInt(KEY_CURSOR, (startCursor + checked.coerceAtLeast(1)) % allEntries.size)
             }
         }
         HubActivity.notifyCatalogLinksUpdated(payload.toString())

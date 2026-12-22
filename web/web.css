@@ -11,7 +11,10 @@
   font-size: 12.5px; line-height: 1.4;
   overscroll-behavior: none;
 }
-html.modal-open .web-install-hint { display: none; }
+html.modal-open .web-install-hint,
+html.web-kb-open .web-install-hint,
+body:has(#returnPrompt:not(.hidden)) .web-install-hint,
+body:has(#bulkBar:not(.hidden)) .web-install-hint { display: none; }
 .web-install-hint .wih-text { flex: 1 1 auto; min-width: 0; }
 .web-install-hint .wih-share { display: inline-flex; vertical-align: -2px; }
 .web-install-hint .wih-go {
