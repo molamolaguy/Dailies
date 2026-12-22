@@ -4138,7 +4138,7 @@
 
     /**
      * With "Group finished games" on and the All filter, today's finished games go in their own
-     * section below the rest (each section keeps the user's order).
+     * section below the rest (each section keeps the user's order), including when every game is done.
      */
     function gameSections(list) {
       const grouped = Boolean(state.settings && state.settings.groupDone !== false) && state.activeFilter === 'all';
@@ -4146,7 +4146,7 @@
       const isDone = (g) => g.status === 'completed' || g.status === 'failed' || g.status === 'missed';
       const done = list.filter(isDone);
       const open = list.filter((g) => !isDone(g));
-      if (!done.length || !open.length) return { grouped: false, open: list, done: [] };
+      if (!done.length) return { grouped: false, open: list, done: [] };
       return { grouped: true, open, done };
     }
 
@@ -5385,12 +5385,14 @@
 
     // ---- Copy today's results ----
     const TODAY_RESULTS_DIVIDER = '\n\n— — —\n\n';
-    /** Today's solved results as logged (formatting kept), in the hub's order. */
+    /** Today's solved results as logged (formatting kept), in the hub's order, anchored to the current local day. */
     function todaysResultTexts() {
-      return hubOrder().filter((g) => g.status === 'completed' || g.status === 'failed').map((g) => {
-        const row = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
-        return String((row && row.score) || g.todayScore || '').replace(/\r\n/g, '\n').trim();
-      }).filter(Boolean);
+      const now = new Date();
+      return hubOrder()
+        .map((g) => HubCore.resolveTodayResultEntry(g, findLogRow, now))
+        .filter((e) => e && (e.outcome === 'completed' || e.outcome === 'failed'))
+        .map((e) => String(e.text || '').replace(/\r\n/g, '\n').trim())
+        .filter(Boolean);
     }
     function copyTodaysResults() {
       const texts = todaysResultTexts();
@@ -5447,11 +5449,11 @@
 
     // ---- Today's results in one message (1.6.0) ----
     function todaysResultEntries() {
-      return hubOrder().filter((g) => g.status === 'completed' || g.status === 'failed' || g.status === 'missed').map((g) => {
-        const row = findLogRow(g, getCycleDateKey(g.resetTime, g.resetZone));
-        const text = String((row && row.score) || ((g.status === 'completed' || g.status === 'failed') ? g.todayScore : '') || '');
-        return { name: g.name, url: g.url, outcome: g.status, text };
-      });
+      const now = new Date();
+      const raw = hubOrder()
+        .map((g) => HubCore.resolveTodayResultEntry(g, findLogRow, now))
+        .filter(Boolean);
+      return raw.some((e) => !e.isRolloverAutoMissed) ? raw : [];
     }
     function todayDateLabel() {
       try { return new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date()); } catch (e) { return ''; }
@@ -8101,10 +8103,9 @@
       const preview = autoMissed ? 'Not played before reset' : (score ? (trimmed || line) : outcomeWord);
       const time = normalizeLogTimeLabel(item.localTime);
       const streak = Number(item.streak) || 0;
-      const meta = [
-        streak > 0 ? `<span class="hist-streak" title="Streak after this result"><span class="hist-fire" aria-hidden="true">🔥</span><span>${escapeHtml(streak)}</span></span>` : '',
-        Number(item.timeMs) > 0 ? `<span class="hist-time" title="Time played">${escapeHtml(HubCore.formatDuration(item.timeMs))}</span>` : ''
-      ].filter(Boolean).join('');
+      const meta = streak > 0
+        ? `<span class="hist-streak" title="Streak after this result"><span class="hist-fire" aria-hidden="true">🔥</span><span>${escapeHtml(streak)}</span></span>`
+        : '';
       const label = `${item.gameName}, ${outcomeWord.toLowerCase()}${streak > 0 ? `, streak ${plural(streak, 'day')}` : ''}`;
       const statusCls = ok ? 'ok' : (isFailed ? 'fail' : 'bad');
       const statusIco = ok ? 'ico-check' : (isFailed ? 'ico-failed' : 'ico-close');
