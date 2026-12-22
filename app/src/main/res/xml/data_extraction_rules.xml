@@ -6,6 +6,8 @@
         <include domain="file" path="hub_state.json" />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="dailes_auto_backup.xml" />
+        <exclude domain="sharedpref" path="dailes_game_prefs.xml" />
+        <exclude domain="sharedpref" path="dailes_nyt_sync.xml" />
         <exclude domain="sharedpref" path="dailes_permissions.xml" />
         <exclude domain="sharedpref" path="dailes_notifier.xml" />
         <exclude domain="sharedpref" path="dailes_reminders.xml" />
@@ -20,6 +22,8 @@
         <include domain="file" path="hub_state.json" />
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="dailes_auto_backup.xml" />
+        <exclude domain="sharedpref" path="dailes_game_prefs.xml" />
+        <exclude domain="sharedpref" path="dailes_nyt_sync.xml" />
         <exclude domain="sharedpref" path="dailes_permissions.xml" />
         <exclude domain="sharedpref" path="dailes_notifier.xml" />
         <exclude domain="sharedpref" path="dailes_reminders.xml" />

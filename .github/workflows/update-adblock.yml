@@ -28,9 +28,21 @@ jobs:
         run: python3 tools/build_adblock.py "$RUNNER_TEMP/lists"
       - name: Builder tests
         run: python3 tools/test_build_adblock.py
+      - name: Install Android platform 37 (the runner already has the Android SDK)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "platforms;android-37.0" "build-tools;37.0.0"
       - name: Android ad-block unit tests
         run: |
-          for i in 1 2 3 4 5 6; do ./gradlew --no-daemon --version > /dev/null && break; echo "Gradle download failed, retrying in $((i * 20))s"; sleep $((i * 20)); done
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if ./gradlew --no-daemon --version > /dev/null; then ok=1; break; fi
+            echo "Gradle download failed, retrying in $((i * 20))s"
+            sleep $((i * 20))
+          done
+          [ "$ok" = 1 ] || { echo "::error::Gradle download failed after 6 attempts"; exit 1; }
           ./gradlew --no-daemon testDebugUnitTest --tests com.dailygames.hub.AdBlockEngineTest --tests com.dailygames.hub.CosmeticFiltersTest
       - name: Open a pull request
         uses: peter-evans/create-pull-request@v7

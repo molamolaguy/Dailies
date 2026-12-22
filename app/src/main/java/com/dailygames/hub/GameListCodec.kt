@@ -66,6 +66,7 @@ object GameListCodec {
                 out.write(buf, 0, k)
                 if (out.size() > MAX_JSON) return null
             }
+            if (!inflater.finished()) return null
         } catch (e: Exception) {
             return null
         } finally {

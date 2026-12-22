@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
@@ -36,17 +37,30 @@ import kotlin.coroutines.resume
  *   recursively preloads `<link rel="modulepreload">` / `<link rel="preload">` / `<link rel="stylesheet">`
  *   resources over HTTP/2 + Brotli **without** executing any game JavaScript, starting in-game timers,
  *   writing to `localStorage`/`IndexedDB`, or playing audio.
- * - Keeps its `WebView` completely detached from the Activity view hierarchy and destroys it as soon as
- *   the pass finishes or the user leaves the Hub, keeping steady-state RAM overhead at zero.
+ * - Enforces an 8-second post-launch grace window after `removeLaunchCover()` and immediately yields
+ *   for 4 seconds whenever the user touches or swipes the Hub so UI scrolling stays 100% uncontended.
+ * - Keeps its `WebView` completely detached from the Activity view hierarchy, reuses it across passes
+ *   while resumed, and destroys it when leaving the Hub (`pauseAndStop()`).
  */
-class GamePrewarmer(private val host: ViewGroup) {
+class GamePrewarmer(
+    private val host: ViewGroup,
+    activityCreatedAtElapsed: Long = SystemClock.elapsedRealtime()
+) {
     private val appCtx: Context = host.context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeJob: Job? = null
     private var webView: WebView? = null
     private var paused = false
-    private val scheduleRunnable = Runnable { startWarmupIfEligible() }
+    private var scheduled = false
+    private var touchActive = false
+    private val createdAtElapsed = activityCreatedAtElapsed
+    private var launchCoverRemovedAtElapsed = 0L
+    private var touchHoldUntilElapsed = 0L
+    private val scheduleRunnable = Runnable {
+        scheduled = false
+        startWarmupIfEligible()
+    }
     private var lastPreconnectAtElapsed = 0L
 
     private class WarmTarget(
@@ -56,10 +70,24 @@ class GamePrewarmer(private val host: ViewGroup) {
         val expiresAt: Long
     )
 
+    /** Records when the Hub's launch cover was lifted; prewarming never runs within [INITIAL_POST_COVER_DELAY_MS] of this timestamp. */
+    fun markLaunchCoverRemoved(elapsedMs: Long = SystemClock.elapsedRealtime()) {
+        launchCoverRemovedAtElapsed = elapsedMs
+    }
+
+    private fun earliestAllowedElapsed(): Long {
+        val anchor = if (launchCoverRemovedAtElapsed > 0L) launchCoverRemovedAtElapsed else createdAtElapsed
+        return maxOf(anchor + INITIAL_POST_COVER_DELAY_MS, touchHoldUntilElapsed)
+    }
+
     fun scheduleWarmup(delayMs: Long = 1500L) {
-        if (paused) return
-        main.removeCallbacks(scheduleRunnable)
-        main.postDelayed(scheduleRunnable, delayMs.coerceAtLeast(0L))
+        if (paused || touchActive) return
+        val now = SystemClock.elapsedRealtime()
+        val minRemaining = (earliestAllowedElapsed() - now).coerceAtLeast(0L)
+        val effectiveDelay = maxOf(delayMs.coerceAtLeast(0L), minRemaining)
+        if (scheduled) main.removeCallbacks(scheduleRunnable)
+        scheduled = true
+        main.postDelayed(scheduleRunnable, effectiveDelay)
     }
 
     fun onHubResumed() {
@@ -67,10 +95,59 @@ class GamePrewarmer(private val host: ViewGroup) {
         scheduleWarmup(delayMs = 2500L)
     }
 
-    /** Halts any background warming immediately (e.g. when tapping Play or leaving the Hub). */
+    /**
+     * Immediately pauses any active warming step when the user touches/scrolls/swipes the Hub and
+     * pushes the next warmup out by [TOUCH_COOLDOWN_MS] (4,000ms) after the touch ends.
+     */
+    fun onUserInteraction(actionMasked: Int = -1) {
+        val now = SystemClock.elapsedRealtime()
+        touchHoldUntilElapsed = now + TOUCH_COOLDOWN_MS
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                touchActive = true
+                abortActiveStepKeepWebView()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                touchActive = true
+                if (activeJob != null || scheduled) abortActiveStepKeepWebView()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touchActive = false
+                abortActiveStepKeepWebView()
+                if (!paused && PageCache.enabled(appCtx)) {
+                    scheduleWarmup(delayMs = TOUCH_COOLDOWN_MS)
+                }
+            }
+            else -> {
+                touchActive = false
+                abortActiveStepKeepWebView()
+                if (!paused && PageCache.enabled(appCtx)) {
+                    scheduleWarmup(delayMs = TOUCH_COOLDOWN_MS)
+                }
+            }
+        }
+    }
+
+    private fun abortActiveStepKeepWebView() {
+        if (scheduled) {
+            main.removeCallbacks(scheduleRunnable)
+            scheduled = false
+        }
+        if (activeJob != null) {
+            activeJob?.cancel()
+            activeJob = null
+            runCatching { webView?.stopLoading() }
+        }
+    }
+
+    /** Halts any background warming immediately and releases the detached WebView (e.g. when leaving the Hub). */
     fun pauseAndStop() {
         paused = true
-        main.removeCallbacks(scheduleRunnable)
+        touchActive = false
+        if (scheduled) {
+            main.removeCallbacks(scheduleRunnable)
+            scheduled = false
+        }
         activeJob?.cancel()
         activeJob = null
         destroyWebView()
@@ -95,7 +172,14 @@ class GamePrewarmer(private val host: ViewGroup) {
     }
 
     private fun startWarmupIfEligible() {
-        if (paused || !PageCache.enabled(appCtx) || !isUnmeteredNetwork()) return
+        if (paused || touchActive || !PageCache.enabled(appCtx)) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val waitMore = earliestAllowedElapsed() - nowElapsed
+        if (waitMore > 0L) {
+            scheduleWarmup(delayMs = waitMore)
+            return
+        }
+        if (!isUnmeteredNetwork()) return
         if (activeJob?.isActive == true) return
 
         activeJob = scope.launch {
@@ -103,15 +187,17 @@ class GamePrewarmer(private val host: ViewGroup) {
                 val now = System.currentTimeMillis()
                 val games = kotlinx.coroutines.withContext(Dispatchers.IO) { GameStore.load(appCtx) }
                 val ready = collectReadyTargets(games, now)
-                if (ready.isEmpty() || paused) return@launch
+                if (ready.isEmpty() || paused || touchActive) return@launch
 
                 val unwarmed = ready.filter { t -> warmedCycles[t.id] != t.cycleKey }.take(MAX_GAMES_PER_PASS)
                 if (unwarmed.isNotEmpty()) {
                     for (target in unwarmed) {
-                        if (paused || !PageCache.enabled(appCtx) || !isUnmeteredNetwork()) break
+                        if (paused || touchActive || !PageCache.enabled(appCtx) || !isUnmeteredNetwork()) break
                         warmSingleGame(target)
                     }
-                    lastPreconnectAtElapsed = SystemClock.elapsedRealtime()
+                    if (!paused && !touchActive) {
+                        lastPreconnectAtElapsed = SystemClock.elapsedRealtime()
+                    }
                 } else {
                     val elapsed = SystemClock.elapsedRealtime()
                     if (lastPreconnectAtElapsed == 0L || elapsed - lastPreconnectAtElapsed >= PRECONNECT_COOLDOWN_MS) {
@@ -119,7 +205,7 @@ class GamePrewarmer(private val host: ViewGroup) {
                         ready.take(MAX_PRECONNECT_ORIGINS).forEach { t ->
                             PageCache.originOf(t.url)?.let { origins += it }
                         }
-                        if (origins.isNotEmpty() && !paused) {
+                        if (origins.isNotEmpty() && !paused && !touchActive) {
                             lastPreconnectAtElapsed = elapsed
                             val base = origins.first() + "/"
                             loadHtmlAndAwait(base, buildPreconnectHtml(origins), pageHost = null, timeoutMs = PRECONNECT_SETTLE_MS)
@@ -127,7 +213,11 @@ class GamePrewarmer(private val host: ViewGroup) {
                     }
                 }
             } finally {
-                destroyWebView()
+                activeJob = null
+                runCatching {
+                    webView?.stopLoading()
+                    webView?.webViewClient = IDLE_CLIENT
+                }
             }
         }
     }
@@ -137,7 +227,7 @@ class GamePrewarmer(private val host: ViewGroup) {
             PageCache.load(appCtx, target.id)
                 ?: runCatching { PageCache.preloadGame(appCtx, target.id, target.url, target.expiresAt) }.getOrNull()
         }
-        if (paused || !PageCache.enabled(appCtx)) return
+        if (paused || touchActive || !PageCache.enabled(appCtx)) return
 
         val effectiveUrl = index?.finalUrl ?: target.url
         val pageHost = runCatching { java.net.URL(effectiveUrl).host.lowercase(Locale.US) }.getOrNull()
@@ -146,7 +236,7 @@ class GamePrewarmer(private val host: ViewGroup) {
             val origins = if (index.origins.isNotEmpty()) index.origins else listOfNotNull(PageCache.originOf(effectiveUrl))
             val html = buildWarmerHtml(resources, origins)
             val completed = loadHtmlAndAwait(effectiveUrl, html, pageHost, PER_GAME_TIMEOUT_MS)
-            if (completed && !paused) {
+            if (completed && !paused && !touchActive) {
                 warmedCycles[target.id] = target.cycleKey
                 warmedExpiry[target.id] = target.expiresAt
             }
@@ -163,7 +253,7 @@ class GamePrewarmer(private val host: ViewGroup) {
         pageHost: String?,
         timeoutMs: Long
     ): Boolean = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-        if (paused) {
+        if (paused || touchActive) {
             cont.resume(false)
             return@suspendCancellableCoroutine
         }
@@ -203,11 +293,11 @@ class GamePrewarmer(private val host: ViewGroup) {
                 if (scheme != "http" && scheme != "https") return blockedResponse()
                 val hostKey = u.host?.trim('[', ']')?.lowercase(Locale.US)?.trimEnd('.').orEmpty()
                 if (hostKey.isEmpty()) return blockedResponse()
-                val urlStr = u.toString()
-                val allowedHost = hostCache.getOrPut(hostKey) { SafeHttp.isAllowedForScrape(urlStr) }
+                val allowedHost = hostCache.getOrPut(hostKey) { SafeHttp.isAllowedWebNavigationHost(hostKey) }
                 if (!allowedHost) return blockedResponse()
                 if (blockAds) {
                     val engine = AdBlocker.network(0)
+                    val urlStr = u.toString()
                     val headers = req.requestHeaders
                     val type = AdBlockEngine.inferType(
                         urlStr,
@@ -269,7 +359,7 @@ class GamePrewarmer(private val host: ViewGroup) {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
-                userAgentString = userAgentString.replace("; wv", "")
+                userAgentString = NytGamesSync.cleanWebViewUserAgent(userAgentString)
             }
         }
         webView = created
@@ -281,6 +371,7 @@ class GamePrewarmer(private val host: ViewGroup) {
         webView = null
         runCatching {
             wv.stopLoading()
+            wv.webViewClient = IDLE_CLIENT
             wv.onPause()
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.destroy()
@@ -293,11 +384,14 @@ class GamePrewarmer(private val host: ViewGroup) {
     class WarmResource(val url: String, val mime: String, val isModule: Boolean = false)
 
     companion object {
+        const val INITIAL_POST_COVER_DELAY_MS = 8_000L
+        const val TOUCH_COOLDOWN_MS = 4_000L
         private const val MAX_GAMES_PER_PASS = 8
         private const val MAX_PRECONNECT_ORIGINS = 6
         private const val PER_GAME_TIMEOUT_MS = 4_000L
         private const val PRECONNECT_SETTLE_MS = 900L
         private const val PRECONNECT_COOLDOWN_MS = 45_000L
+        private val IDLE_CLIENT = WebViewClient()
 
         private val warmedCycles = ConcurrentHashMap<String, String>()
         private val warmedExpiry = ConcurrentHashMap<String, Long>()

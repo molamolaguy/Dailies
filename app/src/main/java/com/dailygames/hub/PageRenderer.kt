@@ -123,20 +123,41 @@ class PageRenderer(private val host: ViewGroup) {
         }
         wv.webViewClient = object : WebViewClient() {
             private var loads = 0
+            @Volatile private var currentPageHost: String? =
+                runCatching { android.net.Uri.parse(url).host?.lowercase(Locale.US) }.getOrNull()
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url ?: return true
                 val scheme = u.scheme?.lowercase(Locale.US)
                 if (scheme != "http" && scheme != "https") return true
-                return !isAllowedUrl(u.toString(), u.host)
+                return !SafeHttp.isAllowedWebNavigationHost(u.host)
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val u = request?.url ?: return blockedResponse()
+                val req = request ?: return blockedResponse()
+                val u = req.url ?: return blockedResponse()
                 val scheme = u.scheme?.lowercase(Locale.US)
                 if (scheme != "http" && scheme != "https") return blockedResponse()
-                if (!isAllowedUrl(u.toString(), u.host)) {
-                    if (request.isForMainFrame) main.post { finish(null) }
+                val urlStr = u.toString()
+                if (!isAllowedUrl(urlStr, u.host)) {
+                    if (req.isForMainFrame) main.post { finish(null) }
                     return blockedResponse()
+                }
+                if (req.isForMainFrame) {
+                    currentPageHost = u.host?.lowercase(Locale.US)
+                } else {
+                    val engine = AdBlocker.network(0)
+                    if (engine != null) {
+                        val headers = req.requestHeaders
+                        val type = AdBlockEngine.inferType(
+                            urlStr,
+                            headers?.get("Accept"),
+                            false,
+                            headers?.get("X-Requested-With"),
+                            headers?.get("Sec-Fetch-Dest")
+                        )
+                        if (engine.shouldBlock(urlStr, currentPageHost, type)) return blockedResponse()
+                    }
                 }
                 return null
             }
@@ -161,8 +182,8 @@ class PageRenderer(private val host: ViewGroup) {
                 main.postAtTime({ if (at == loads) read() }, token, android.os.SystemClock.uptimeMillis() + SETTLE_MS)
             }
         }
-        // Behind everything in the hub's layout, at the screen's size (pages lay out for a phone).
-        runCatching { host.addView(wv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+        // Attach as 1x1 px behind the hub so adding/removing it never triggers full-screen measure passes on scaffoldRoot.
+        runCatching { host.addView(wv, 0, FrameLayout.LayoutParams(1, 1)) }
         val now = android.os.SystemClock.uptimeMillis()
         main.postAtTime({ read() }, token, now + timeoutMs)
         // A read that never answers (a hung page) still ends.

@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.map
  * Supports discovering and selecting between on-device model profiles (e.g. Gemini Nano 4 / 3,
  * Full vs Fast, Stable vs Preview / Gemma preview builds) while keeping minSdk 24 via API 26+ guards.
  */
-class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
+class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
 
     enum class Availability {
         AVAILABLE,
@@ -56,9 +56,10 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         data class Failed(val message: String) : DownloadUpdate()
     }
 
-    private var client: Any? = null
-    private var clientProfileId: String? = null
+    @Volatile private var client: Any? = null
+    @Volatile private var clientProfileId: String? = null
 
+    @Synchronized
     fun setProfile(newProfileId: String) {
         val normalized = normalizeProfileId(newProfileId)
         if (normalized != profileId) {
@@ -84,6 +85,7 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
+    @Synchronized
     private fun model(): GenerativeModel {
         val existing = client as? GenerativeModel
         if (existing != null && clientProfileId == profileId) return existing
@@ -228,7 +230,9 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
     data class ChatTurn(
         val user: String,
-        val assistant: String
+        val assistant: String,
+        val thoughtSignature: String? = null,
+        val modelId: String? = null
     )
 
     /** Warms up Android AICore in the background when the player opens so first inference is fast. */
@@ -308,13 +312,13 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 generateContentRequest(ImagePart(scaled), TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 320
+                    maxOutputTokens = 512
                 }
             } else {
                 generateContentRequest(TextPart(prompt)) {
                     temperature = 0.35f
                     topK = 24
-                    maxOutputTokens = 320
+                    maxOutputTokens = 512
                 }
             }
             var emitted = false
@@ -342,12 +346,14 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
         if (lastError != null) throw lastError
     }
 
+    @Synchronized
     fun close() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { (client as? GenerativeModel)?.close() }
-        }
+        val old = client
         client = null
         clientProfileId = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { (old as? GenerativeModel)?.close() }
+        }
     }
 
     companion object {
@@ -359,8 +365,8 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
 
         private const val MAX_IMAGE_EDGE = 768
         private const val COMPACT_IMAGE_EDGE = 512
-        private const val MAX_NANO_PAGE_TEXT_CHARS = 1600
-        private const val MAX_API_PAGE_TEXT_CHARS = 2600
+        private const val MAX_NANO_PAGE_TEXT_CHARS = 1800
+        private const val MAX_API_PAGE_TEXT_CHARS = 3400
         private const val MAX_NANO_HISTORY_CHARS = 700
 
         private val EXPLICIT_NO_SPOILER_RE = Regex(
@@ -462,12 +468,13 @@ class GeminiNanoHelper(private var profileId: String = PROFILE_AUTO) {
                 append("\n")
                 when {
                     hasScreenshot && hasPageText ->
-                        append("Examine both the live screenshot and the extracted DOM/tile state in <board_context> carefully (including tile colors/states, typed inputs, and clues). ")
+                        append("Examine both the live screenshot and the extracted DOM/SVG/tile state in <board_context> carefully (including tile colors/states, typed inputs, SVG labels, and clues). ")
                     hasScreenshot ->
                         append("Examine the live screenshot carefully. ")
                     hasPageText ->
-                        append("Use the extracted DOM/tile state in <board_context> carefully. ")
+                        append("Use the extracted DOM/SVG/tile state in <board_context> carefully. ")
                 }
+                append("Cross-check every visible constraint—tile colors/states, eliminated keyboard letters, row/column headers, clue wordplay and exact letter counts, or geographic cues (script, road markings, driving side, architecture, flora, terrain)—and verify your candidate satisfies all constraints before answering. ")
                 if (hintOnly) {
                     append("Give a brief, helpful hint (1-3 short sentences) that nudges the player forward without revealing the final answer.")
                 } else {

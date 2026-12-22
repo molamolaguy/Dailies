@@ -1,0 +1,4 @@
+• AI Assistant overhaul: added free-tier Gemini Helium, High/Medium thinking with multi-turn thought signatures, and smart SSE timeout recovery for Gemini 4 Hydrogen
+• Stutter-free cold launch, scrolling & chained tab swipes with deferred workers, preloaded fonts, and per-tab scroll memory
+• NYT Sync fixes for late-night Spelling Bee, weekend 6 PM ET Crosswords, historical Sudoku difficulty, and re-sign-in
+• Responsive player bar, App Updates channel & API key backup exclusion
