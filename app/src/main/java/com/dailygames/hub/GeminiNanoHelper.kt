@@ -15,6 +15,9 @@ import com.google.mlkit.genai.prompt.ModelPreference
 import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -58,6 +61,8 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
 
     @Volatile private var client: Any? = null
     @Volatile private var clientProfileId: String? = null
+    @Volatile private var cachedAvailableStatus: StatusInfo? = null
+    @Volatile private var cachedAvailableAtMs: Long = 0L
 
     internal fun onDeviceProfileId(raw: String?): String {
         val norm = normalizeProfileId(raw)
@@ -109,7 +114,27 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return StatusInfo(Availability.UNAVAILABLE, "", profileId)
         }
-        return checkStatusFor(profileId)
+        return checkStatusFor(profileId).also { info ->
+            if (info.availability == Availability.AVAILABLE) {
+                cachedAvailableStatus = info
+                cachedAvailableAtMs = System.nanoTime() / 1_000_000L
+            } else {
+                cachedAvailableStatus = null
+            }
+        }
+    }
+
+    /** Reuses a verified [Availability.AVAILABLE] status within [maxAgeMs] to skip redundant AICore Binder IPC. */
+    suspend fun checkStatusCached(maxAgeMs: Long = 30_000L): StatusInfo {
+        val cached = cachedAvailableStatus
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (cached != null && cached.profileId == profileId &&
+            cached.availability == Availability.AVAILABLE &&
+            (nowMs - cachedAvailableAtMs) in 0L..maxAgeMs
+        ) {
+            return cached
+        }
+        return checkStatus()
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -149,7 +174,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
 
     /**
      * Probes the device's AICore runtime for all available on-device model profiles
-     * (Stable/Preview × Full/Fast) so the user can choose which on-device model to run.
+     * (Stable/Preview × Full/Fast) concurrently after warming the default client.
      */
     suspend fun discoverOnDeviceModels(): List<ModelOption> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
@@ -157,21 +182,29 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private suspend fun discoverOnDeviceModelsApi26(): List<ModelOption> {
-        // Probe default Auto client first so AICore warms up cleanly before optional profile probes.
+    private suspend fun discoverOnDeviceModelsApi26(): List<ModelOption> = coroutineScope {
+        // Probe default Auto client first so AICore warms up cleanly before parallel profile probes.
         val defaultAuto = checkStatusFor(PROFILE_AUTO)
+        if (profileId == PROFILE_AUTO && defaultAuto.availability == Availability.AVAILABLE) {
+            cachedAvailableStatus = defaultAuto
+            cachedAvailableAtMs = System.nanoTime() / 1_000_000L
+        }
         val probes = listOf(
             Triple(PROFILE_STABLE_FULL, "Full (Stable)", "Highest quality on-device model"),
             Triple(PROFILE_STABLE_FAST, "Fast (Stable)", "Lower-latency on-device variant"),
             Triple(PROFILE_PREVIEW_FULL, "Full (Preview)", "AICore developer preview / Gemma build"),
             Triple(PROFILE_PREVIEW_FAST, "Fast (Preview)", "Compact preview on-device build")
         )
+        val probeResults = probes.map { probe ->
+            async { probe to checkStatusFor(probe.first) }
+        }.awaitAll()
+
         val found = ArrayList<ModelOption>()
         var bestAuto: StatusInfo? = if (defaultAuto.availability != Availability.UNAVAILABLE) defaultAuto else null
         val seenKeys = HashSet<String>()
 
-        for ((id, tierLabel, desc) in probes) {
-            val info = checkStatusFor(id)
+        for ((probe, info) in probeResults) {
+            val (id, tierLabel, desc) = probe
             if (info.availability == Availability.UNAVAILABLE) continue
             if (bestAuto == null || (bestAuto.availability != Availability.AVAILABLE && info.availability == Availability.AVAILABLE)) {
                 bestAuto = info
@@ -211,7 +244,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
             )
         )
         result.addAll(found)
-        return result
+        result
     }
 
     fun downloadModel(): Flow<DownloadUpdate> {
@@ -369,6 +402,8 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         val old = client
         client = null
         clientProfileId = null
+        cachedAvailableStatus = null
+        cachedAvailableAtMs = 0L
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching { (old as? GenerativeModel)?.close() }
         }
@@ -404,6 +439,10 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
                 "as an ai(?: assistant| language model)?,? i (?:can't|cannot|don't))",
             RegexOption.IGNORE_CASE
         )
+        private val POTENTIAL_REFUSAL_START_RE = Regex(
+            "^\\s*(?:i\\b|i'm\\b|im\\b|sorry\\b|apologies\\b|unfortunately\\b|instead\\b|rather\\b|giving\\b|without\\b|as\\s+an?\\b)",
+            RegexOption.IGNORE_CASE
+        )
 
         fun wantsHintOnly(userRequest: String): Boolean {
             val req = userRequest.trim()
@@ -411,6 +450,18 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
             val asksForHint = ASKS_FOR_HINT_RE.containsMatchIn(req)
             val asksDirect = ASKS_DIRECT_ANSWER_RE.containsMatchIn(req)
             return explicitNoSpoiler || (asksForHint && !asksDirect)
+        }
+
+        /**
+         * Fast opening-prefix guard for live streaming: returns true only when [partialText] begins with
+         * words that *could* evolve into a direct-answer refusal (`"I can't..."`, `"Sorry..."`, `"Instead of..."`).
+         * Direct answers like `"The answer is **CRANE**"` or `"Slovenia — look at..."` return false at ~20 chars!
+         */
+        fun mayStartAsRefusal(partialText: String): Boolean {
+            val trimmed = partialText.trimStart()
+            if (trimmed.length < 18) return true
+            return POTENTIAL_REFUSAL_START_RE.containsMatchIn(trimmed.take(48)) ||
+                REFUSAL_RE.containsMatchIn(trimmed.take(120))
         }
 
         /**

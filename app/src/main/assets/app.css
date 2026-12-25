@@ -2056,9 +2056,21 @@ html:not(.web) .web-only { display: none !important; }
   -webkit-backdrop-filter: blur(3.84px) saturate(var(--nav-sat)); backdrop-filter: blur(3.84px) saturate(var(--nav-sat));
 }
 html[data-nav-solid="true"] .m4-floating-dock,
-#bottomNavWrapper[data-nav-solid="true"] .m4-floating-dock {
+#bottomNavWrapper[data-nav-solid="true"] .m4-floating-dock,
+html.tab-sliding .m4-floating-dock {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+html.tab-sliding:not([data-nav-solid="true"]) .m4-floating-dock {
+  background: linear-gradient(rgba(255, 255, 255, var(--nav-sheen)), rgba(255, 255, 255, calc(var(--nav-sheen) * 0.35))),
+              color-mix(in srgb, var(--md-container-low) max(84%, var(--nav-alpha)), transparent) !important;
+}
+html.tab-sliding[data-amoled="true"]:not([data-nav-solid="true"]) .m4-floating-dock {
+  background: rgba(0, 0, 0, 0.88) !important;
+}
+html.tab-sliding[data-theme="light"]:not([data-nav-solid="true"]) .m4-floating-dock {
+  background: linear-gradient(rgba(255, 255, 255, calc(var(--nav-sheen) * 3)), rgba(255, 255, 255, var(--nav-sheen))),
+              color-mix(in srgb, var(--md-container) max(88%, var(--nav-alpha)), transparent) !important;
 }
 #appHeader, #bottomNavWrapper {
   will-change: transform;
@@ -2116,19 +2128,21 @@ html[data-theme="light"][data-ruby="true"] .range-value { color: #B00B2B; }
    (their last size is remembered, so the page height and scroll position stay put). */
 /* Tab pages (1.8.2). The pages off screen stay laid out, clipped to no height, instead of display: none,
    so a swipe never has to style and lay a whole page out as the finger starts moving (that, and the
-   cards' old content-visibility: auto rendering them mid-slide, was the stutter). They are inert and
-   aria-hidden while off screen (see switchNavigation). The scaffold clips sideways for good, so a page
+   cards' old content-visibility: auto rendering them mid-slide, was the stutter). They are
+   aria-hidden and pointer-events: none while off screen (see switchNavigation). The scaffold clips sideways for good, so a page
    slid off to the side never widens the document. */
 #m3Scaffold { position: relative; overflow-x: clip; overscroll-behavior: none; }
 /* Parked pages (1.8.4): laid out at full size beside the screen, already drawn. The scaffold clips
    them below as well as sideways, and is at least a screen tall, so a page sliding in is never cut off
    and a parked page never makes the current one longer. */
 #m3Scaffold { overflow: clip; min-height: 100vh; min-height: calc(100vh / var(--web-zoom, 1)); min-height: calc(100dvh / var(--web-zoom, 1)); }
-.tab-page.hidden.parked { height: auto; overflow: visible; }
-/* 1.8.8: every page is its own layer for good. A page became one only while it slid: so each swipe drew
-   the page being left again as it started, and the page arriving again (back into the main layer) as it
-   landed, and the page just left again as it was set aside. */
-.tab-page { will-change: transform; overscroll-behavior: none; }
+.tab-page.parked,
+.tab-page.hidden.parked {
+  height: auto !important;
+  overflow: visible !important;
+}
+/* 1.8.8: every page is its own layer for good, with layout & style containment so updates in one tab never invalidate siblings. */
+.tab-page { will-change: transform; overscroll-behavior: none; contain: layout style; }
 @media (prefers-reduced-motion: reduce) { .tab-page { will-change: auto; } }
 .tab-page.hidden {
   display: block !important; position: absolute !important; top: 0;
@@ -3475,6 +3489,14 @@ html[data-amoled="true"]:not([data-contrast="high"]) .nyt-quick-btn {
 html[data-theme="light"] .app-topbar-shell,
 html[data-theme="light"] .add-page-topbar {
   background: color-mix(in srgb, var(--md-surface) 82%, transparent);
+}
+html.tab-sliding .app-topbar-shell {
+  background: color-mix(in srgb, var(--md-surface) 94%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.tab-sliding[data-theme="light"] .app-topbar-shell {
+  background: color-mix(in srgb, var(--md-surface) 95%, transparent);
 }
 [data-amoled="true"] .app-topbar-shell,
 [data-amoled="true"] .add-page-topbar {

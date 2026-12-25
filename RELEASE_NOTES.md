@@ -1,3 +1,24 @@
+# Dailies 1.16.14
+
+Matches the **Agentic Assistance** floating overlay to your active **Light**, **Dark**, and pitch-black **AMOLED** (`#000000`) theme while preserving the **Neural Expressive** aurora aesthetic, eliminates tab-swipe choppiness when sliding across **Daily Hub → Logs → Settings** alongside Hub-wide memoization & IPC speedups, and accelerates the end-to-end AI pipeline with card-open TLS & board pre-warming, 1-tap quick-action chips, `Copy` reply action, cached-prefix Markdown streaming, and a `10×` faster `checkVisibility` DOM/SVG extractor. It installs over 1.16.13 and keeps all your games, scores, API key, and settings. If you're on 1.16.13, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Theme-Matched Neural Expressive AI Overlay (Light, Dark & Pitch-Black AMOLED).**
+  - **Exact Light, Dark & `#000000` AMOLED surfaces**: Synced the floating AI card surface, pills, quick chips, and prompt bar with the app's live theme palette (`ThemePrefs`, including Dynamic Wallpaper, Gold, Ruby, and all 11 OKLCH presets). **AMOLED** mode renders a true `#000000` pitch-black reading/input canvas framed by corner-hugging neural aurora edge blooms, theme-tinted hairlines, and a rotating `SweepGradient` border; **Light** and **Dark** modes weave your active accent color into the 4 neural aurora orbs with high-contrast jewel-toned Gemini sparkles in Light mode and zero per-frame `FloatArray` GC churn.
+  - **1-tap quick-action chips, `Copy` pill & focus-highlighted 3-line prompt**: Added 1-tap quick chips (`💡 Hint`, `🎯 Best move`, `🧩 Explain`, `✨ Solve` — auto-hidden when the keyboard is up), a self-clipboard-guarded header `Copy` pill that never triggers false share-result prompts, automatic prompt draft restoration on error, and up-to-3-line input editing.
+- **Smooth `Daily Hub → Logs → Settings` Tab Swiping & App-Wide Performance.**
+  - **Zero-reflow Pager attachment**: Fixed the `.parked` + `.hidden` off-screen tab state mismatch when chaining swipes across `Daily Hub → Logs → Settings`, eliminated synchronous 400-node `el.inert` style/AXTree rebuilds and write-before-read layout thrashing on Frame 1 of swipe attachment, staggered immediate `rAF` re-parking of both adjacent tabs, and paused dual fixed-bar `backdrop-filter: blur(...)` GPU readback only while tabs are actively translating.
+  - **Memoized stats, deferred theme gamut loops & off-thread Android status caches**: Memoized `scoreStatsAndBests`, active-month `buildCalendarMonthData`, and `paginateHistoryByDay`, reused singleton `Intl.DateTimeFormat` formatters, skipped hidden `#modalTheme` OKLCH gamut loops during `renderSettingsControls()`, made background WebView prewarming touch-aware so it never contends with active swipes, and cached Android notification & SAF AutoBackup status off-thread.
+- **End-to-End AI Latency, Streaming & Board Extraction Optimizations.**
+  - **Card-open TLS 1.3 & clean-board pre-warming (`0ms` Send start)**: Pre-warms Android's `HttpURLConnection` TLS 1.3 keep-alive socket and pre-captures + off-thread JPEG-encodes the unobstructed game board before the AI card becomes `VISIBLE` (zero `INVISIBLE` card flicker and instant Send/chip launch).
+  - **10× faster DOM/SVG extraction & visual-clue protection**: Switched `extractGameContext` visibility checks to native C++ `Element.checkVisibility()`, raised board cues to `240` with CSS class tile-state detection, grouped SVG `<text>`/`<tspan>` labels into 2D rows, protected `<canvas>`/photo clues from `503` image shedding, cached completed multi-turn Markdown `Spannable` prefixes (`O(current turn)` streaming), parallelized AICore model discovery (`3–4×` faster), and unlocked on-device Nano direct-answer streaming ~4× earlier via a fast refusal-prefix classifier.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.13
 
 Hardens **Gemini Helium** (`gemini-helium`) against Google AI Studio Free Tier `503` high-demand spikes in **Agentic Assistance** with spaced spike-riding backoff (`1.6s → 3.6s` + jitter, zero latency penalty on healthy `t = 0ms` requests), `2×–4×` lighter multimodal vision prefill token slots (`560` → `280` → `0` tokens on rich DOM puzzle boards), and automatic last-resort brownout failover across separate Free Tier TPU pools (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash-lite`) while keeping **Gemini Helium** primary on every turn. It installs over 1.16.12 and keeps all your games, scores, API key, and settings. If you're on 1.16.12, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

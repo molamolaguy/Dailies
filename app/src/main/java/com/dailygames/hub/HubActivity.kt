@@ -160,6 +160,7 @@ class HubActivity : ComponentActivity() {
         gamePrewarmer ?: GamePrewarmer(scaffoldRoot).also { gamePrewarmer = it }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        lastHubTouchRealtimeMs = SystemClock.elapsedRealtime()
         gamePrewarmer?.onUserInteraction(ev.actionMasked)
         return super.dispatchTouchEvent(ev)
     }
@@ -303,8 +304,30 @@ class HubActivity : ComponentActivity() {
         }.start()
     }
 
+    @Volatile
+    private var cachedAutoBackupStatusJson: String? = null
+
+    private fun refreshAndPushAutoBackupStatusAsync() {
+        val app = applicationContext
+        runCatching {
+            bgSyncExecutor.execute {
+                val json = AutoBackup.statusJson(app)
+                cachedAutoBackupStatusJson = json
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        runJs("window.onAutoBackupStatus && window.onAutoBackupStatus(${jsSafeJson(json)})")
+                    }
+                }
+            }
+        }.onFailure {
+            val json = AutoBackup.statusJson(app)
+            cachedAutoBackupStatusJson = json
+            runJs("window.onAutoBackupStatus && window.onAutoBackupStatus(${jsSafeJson(json)})")
+        }
+    }
+
     private fun pushAutoBackupStatus() {
-        runJs("window.onAutoBackupStatus && window.onAutoBackupStatus(${jsSafeJson(AutoBackup.statusJson(applicationContext))})")
+        refreshAndPushAutoBackupStatusAsync()
     }
 
     private val notificationPermissionLauncher =
@@ -906,11 +929,7 @@ class HubActivity : ComponentActivity() {
             runDeferredStartupMaintenance(freshOpen)
         }, 6_000L)
         if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            scaffoldRoot.postDelayed({
-                if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    prewarmer().onHubResumed()
-                }
-            }, 3_000L)
+            schedulePrewarmerWhenQuiet(3_000L)
             val justSyncedAtStartup = startupNytSyncInFlight || (
                 startupNytSyncCompletedAt > 0L &&
                     (SystemClock.elapsedRealtime() - startupNytSyncCompletedAt) < 5_000L
@@ -919,6 +938,29 @@ class HubActivity : ComponentActivity() {
                 runJs("window.onHubResumedForSync && window.onHubResumedForSync()")
             }
         }
+    }
+
+    @Volatile
+    private var lastHubTouchRealtimeMs: Long = 0L
+    private var pendingPrewarmerRunnable: Runnable? = null
+
+    private fun schedulePrewarmerWhenQuiet(delayMs: Long) {
+        if (!::scaffoldRoot.isInitialized) return
+        pendingPrewarmerRunnable?.let { scaffoldRoot.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+                val sinceTouch = SystemClock.elapsedRealtime() - lastHubTouchRealtimeMs
+                if (sinceTouch in 0L..1_799L) {
+                    scaffoldRoot.postDelayed(this, (1_850L - sinceTouch).coerceAtLeast(450L))
+                    return
+                }
+                pendingPrewarmerRunnable = null
+                prewarmer().onHubResumed()
+            }
+        }
+        pendingPrewarmerRunnable = r
+        scaffoldRoot.postDelayed(r, delayMs)
     }
 
     private fun setBackIntercept(enabled: Boolean) {
@@ -1157,8 +1199,13 @@ class HubActivity : ComponentActivity() {
             if (pageReady) {
                 pushEdgeToEdgeAndDynamicThemeToWebView()
                 pushNotificationStatus()
+                runCatching {
+                    bgSyncExecutor.execute {
+                        cachedAutoBackupStatusJson = AutoBackup.statusJson(applicationContext)
+                    }
+                }
                 if (launchCover == null) {
-                    prewarmer().onHubResumed()
+                    schedulePrewarmerWhenQuiet(1_400L)
                     if (launchedExternalNytApp) {
                         launchedExternalNytApp = false
                         if (NytGamesSync.hasSavedNytSessionHint(applicationContext) && NytGamesSync.isSignedIn() && NytGamesSync.autoSyncEnabled(applicationContext)) {
@@ -1320,6 +1367,10 @@ class HubActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        pendingPrewarmerRunnable?.let {
+            if (::scaffoldRoot.isInitialized) scaffoldRoot.removeCallbacks(it)
+        }
+        pendingPrewarmerRunnable = null
         geminiScopeRef?.cancel()
         geminiScopeRef = null
         geminiHelper?.close()
@@ -2067,7 +2118,10 @@ class HubActivity : ComponentActivity() {
      * Whether reset alerts can actually reach the user: notifications allowed for the app (this
      * includes the Android 13+ POST_NOTIFICATIONS permission) and the reset-alert channel not blocked.
      */
-    private fun notificationStatusJson(): String {
+    @Volatile
+    private var cachedNotificationStatusJson: String? = null
+
+    private fun computeNotificationStatusJson(): String {
         val nm = NotificationManagerCompat.from(this)
         val appEnabled = nm.areNotificationsEnabled()
         val channelBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -2078,10 +2132,25 @@ class HubActivity : ComponentActivity() {
             .put("channelBlocked", channelBlocked)
             .put("reminderChannelBlocked", Notifier.reminderChannelBlocked(this))
             .toString()
+            .also { cachedNotificationStatusJson = it }
     }
 
+    private fun notificationStatusJson(): String =
+        cachedNotificationStatusJson ?: computeNotificationStatusJson()
+
     private fun pushNotificationStatus() {
-        runJs("window.onNotificationStatusChanged && window.onNotificationStatusChanged(${notificationStatusJson()})")
+        runCatching {
+            bgSyncExecutor.execute {
+                val json = computeNotificationStatusJson()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        runJs("window.onNotificationStatusChanged && window.onNotificationStatusChanged($json)")
+                    }
+                }
+            }
+        }.onFailure {
+            runJs("window.onNotificationStatusChanged && window.onNotificationStatusChanged(${computeNotificationStatusJson()})")
+        }
     }
 
     /**
@@ -2259,11 +2328,15 @@ class HubActivity : ComponentActivity() {
         @JavascriptInterface
         fun disableAutoBackup() {
             AutoBackup.disable(applicationContext)
+            cachedAutoBackupStatusJson = null
             runOnUiThread { pushAutoBackupStatus() }
         }
 
         @JavascriptInterface
-        fun getAutoBackupStatus(): String = AutoBackup.statusJson(applicationContext)
+        fun getAutoBackupStatus(): String =
+            cachedAutoBackupStatusJson ?: AutoBackup.statusJson(applicationContext).also {
+                cachedAutoBackupStatusJson = it
+            }
 
         @JavascriptInterface
         fun runAutoBackupNow() {
