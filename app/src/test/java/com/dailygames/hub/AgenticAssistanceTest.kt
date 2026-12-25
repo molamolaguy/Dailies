@@ -1,5 +1,6 @@
 package com.dailygames.hub
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -1351,6 +1352,135 @@ class AgenticAssistanceTest {
             assertEquals("Back on primary Gemini Helium!", outC.toString())
             assertEquals("Gemini Helium", modelLabelC)
             assertEquals(listOf("/v1beta/interactions"), callSequence.map { it.first })
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun nanoMayStartAsRefusal_fastUnlocksDirectAnswersAndCatchesRefusalOpenings() {
+        // Short partial strings stay conservative until >= 18 chars arrive
+        assertTrue(GeminiNanoHelper.mayStartAsRefusal("The answer"))
+        // Direct answers (>= 18 chars) immediately clear the prefix guard without waiting 85 chars
+        assertFalse(GeminiNanoHelper.mayStartAsRefusal("The answer is **CRANE**."))
+        assertFalse(GeminiNanoHelper.mayStartAsRefusal("Ljubljana, Slovenia — look at the signs."))
+        assertFalse(GeminiNanoHelper.mayStartAsRefusal("**SPINDLE** fits row 3 across."))
+        // Refusal openings remain flagged so they never flash before escalating to Cloud API
+        assertTrue(GeminiNanoHelper.mayStartAsRefusal("I can't just give you the exact answer"))
+        assertTrue(GeminiNanoHelper.mayStartAsRefusal("I'm sorry, but I cannot spoil"))
+        assertTrue(GeminiNanoHelper.mayStartAsRefusal("Instead of giving the solution directly"))
+        assertTrue(GeminiNanoHelper.mayStartAsRefusal("As an AI assistant, I should give a hint"))
+    }
+
+    @Test
+    fun liveHttp_prewarmDebouncesPreEncodedVisualCluePreservesImageOn503AndReasoningMatchesThoughtSteps() = kotlinx.coroutines.runBlocking {
+        val getHits = java.util.concurrent.atomic.AtomicInteger(0)
+        val postCalls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, JSONObject>>())
+        val mode = java.util.concurrent.atomic.AtomicReference("FAST_NO_THOUGHT")
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            if (ex.requestMethod.equals("GET", ignoreCase = true)) {
+                getHits.incrementAndGet()
+                val ok = """{"name":"models/gemini-helium"}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, ok.size.toLong())
+                ex.responseBody.use { it.write(ok) }
+                return@createContext
+            }
+            val bodyStr = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            postCalls.add(path to JSONObject(bodyStr))
+            when (mode.get()) {
+                "FAST_NO_THOUGHT" -> {
+                    ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+                    ex.sendResponseHeaders(200, 0)
+                    ex.responseBody.use { os ->
+                        val events = listOf(
+                            """event: interaction.created""" + "\n" + """data: {"interaction":{"id":"int_fast","status":"in_progress","model":"gemini-helium"},"event_type":"interaction.created"}""",
+                            """event: step.start""" + "\n" + """data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}""",
+                            """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"text","text":"Fast direct answer!"},"event_type":"step.delta"}""",
+                            """event: done""" + "\n" + """data: [DONE]"""
+                        )
+                        for (evt in events) {
+                            os.write((evt + "\n\n").toByteArray(Charsets.UTF_8))
+                            os.flush()
+                        }
+                    }
+                }
+                "VISUAL_503_UNTIL_UNARY" -> {
+                    if (path == "/v1beta/models/gemini-helium:generateContent") {
+                        val ok = """{"modelVersion":"gemini-helium","candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Checking visual clue"},{"text":"Canvas answer: **PARAGUAY**!"}]}}]}""".toByteArray(Charsets.UTF_8)
+                        ex.responseHeaders.add("Content-Type", "application/json")
+                        ex.sendResponseHeaders(200, ok.size.toLong())
+                        ex.responseBody.use { it.write(ok) }
+                    } else {
+                        val err = """{"error":{"code":503,"message":"High demand"}}""".toByteArray(Charsets.UTF_8)
+                        ex.responseHeaders.add("Content-Type", "application/json")
+                        ex.sendResponseHeaders(503, err.size.toLong())
+                        ex.responseBody.use { it.write(err) }
+                    }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.resetTestConfig()
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 15L
+
+            // 1. Pre-warm issues 1 GET and debounces back-to-back calls within the 45s warm TTL
+            assertTrue(GeminiApiClient.prewarmConnection("AIzaSyValidTestKey12345", "auto"))
+            assertTrue(GeminiApiClient.prewarmConnection("AIzaSyValidTestKey12345", "auto"))
+            assertEquals(1, getHits.get())
+
+            // 2. Pre-encoded Base64 is sent directly on Attempt #1, and 0 thought steps does NOT fire onReasoning
+            var reasoningCountA = 0
+            val outA = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Clue row",
+                gameName = "Wordle",
+                userRequest = "Give me a hint",
+                onReasoning = { reasoningCountA++ },
+                preEncodedJpegBase64 = "UFJFX0VOQ09ERURfSlBFRw=="
+            ).collect { outA.append(it) }
+            assertEquals("Fast direct answer!", outA.toString())
+            assertEquals(0, reasoningCountA)
+            val inputArr = postCalls[0].second.getJSONArray("input")
+            assertEquals("UFJFX0VOQ09ERURfSlBFRw==", inputArr.getJSONObject(0).getString("data"))
+
+            // 3. Even when pageText >= 200 chars, "Visual canvas/media clue: present" protects the screenshot
+            // on Helium Attempt #3 (:generateContent after two 503s), and thought parts DO fire onReasoning!
+            postCalls.clear()
+            mode.set("VISUAL_503_UNTIL_UNARY")
+            val richVisualDom = "Visual canvas/media clue: present\n" +
+                "Guess 1 / 6: Argentina (1,120 km N) · Guess 2 / 6: Bolivia (690 km SE) · " +
+                "Visible text: Enter a country or territory name below to guess the silhouette shown on the canvas board!"
+            assertTrue(richVisualDom.length >= 200)
+            var reasoningCountB = 0
+            val outB = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = richVisualDom,
+                gameName = "Worldle",
+                userRequest = "What country is this?",
+                onReasoning = { reasoningCountB++ },
+                preEncodedJpegBase64 = "UFJFX0VOQ09ERURfQ0FOVkFT"
+            ).collect { outB.append(it) }
+            assertEquals("Canvas answer: **PARAGUAY**!", outB.toString())
+            assertTrue(reasoningCountB >= 1)
+            assertEquals(3, postCalls.size)
+            val unaryParts = postCalls[2].second.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+            assertEquals(2, unaryParts.length())
+            assertEquals("UFJFX0VOQ09ERURfQ0FOVkFT", unaryParts.getJSONObject(0).getJSONObject("inlineData").getString("data"))
+            assertEquals("MEDIA_RESOLUTION_LOW", postCalls[2].second.getJSONObject("generationConfig").getString("mediaResolution"))
         } finally {
             GeminiApiClient.resetTestConfig()
             server.stop(0)

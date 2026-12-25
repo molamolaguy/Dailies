@@ -52,6 +52,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -472,7 +473,7 @@ class GameActivity : ComponentActivity() {
             bar.addView(shieldPill)
         }
         if (geminiHelperActive) {
-            val waveIcon = GeminiSparkleDrawable(dp(20)).also { topBarSparkle = it }
+            val waveIcon = GeminiSparkleDrawable(dp(20), lightTheme = ThemePrefs.isLight(this)).also { topBarSparkle = it }
             val aiBtn = pill("", "Agentic Assistance", primaryContainerColor, onPrimaryContainerColor) {
                 toggleGeminiOverlay()
             }.apply {
@@ -696,8 +697,11 @@ class GameActivity : ComponentActivity() {
                 lp.bottomMargin = dp(28) + overlayBottomInset
                 banner.layoutParams = lp
             }
-            if (imeChanged && geminiScrollView?.visibility == View.VISIBLE) {
-                geminiScrollView?.requestLayout()
+            if (imeChanged) {
+                updateGeminiQuickChipsVisibility()
+                if (geminiScrollView?.visibility == View.VISIBLE) {
+                    geminiScrollView?.requestLayout()
+                }
             }
             clampGeminiCardBounds()
             root.post { clampGeminiCardBounds() }
@@ -794,14 +798,25 @@ class GameActivity : ComponentActivity() {
     private var geminiCard: View? = null
     private var geminiOutputView: TextView? = null
     private var geminiTitleView: TextView? = null
+    private var geminiCopyBtn: TextView? = null
     private var geminiClearBtn: TextView? = null
+    private var geminiQuickChipsRow: HorizontalScrollView? = null
     private var geminiInputView: EditText? = null
+    private var geminiInputRowBg: GradientDrawable? = null
     private var geminiSendBtn: TextView? = null
     private var geminiDownloadBtn: TextView? = null
     private var geminiScrollView: ScrollView? = null
     private var geminiModelLabel = "Gemini Nano"
     private var lastConfiguredGeminiProfile = ""
     private val geminiHistory = ArrayDeque<GeminiNanoHelper.ChatTurn>()
+    private var cachedHistorySpanned: android.text.SpannableStringBuilder? = null
+    private var liveStreamingUserPrompt: String? = null
+    private var liveStreamingAssistantText: String? = null
+    private var liveStreamingModelLabel: String? = null
+    private var lastWebViewBoardMutationAtMs = 0L
+    private var ignoreAiClipboardCopyUntilMs = 0L
+    private var prewarmSnapshotSeq = 0
+    private var prewarmedGeminiSnapshot: PrewarmedGeminiSnapshot? = null
     private var topBarSparkle: GeminiSparkleDrawable? = null
     private var cardAuroraDrawable: GeminiAuroraDrawable? = null
     private var cardLogoSparkle: GeminiSparkleDrawable? = null
@@ -992,7 +1007,10 @@ class GameActivity : ComponentActivity() {
                     view.clearHistory()
                     updateBackIntercept()
                 }
-                if (view === webView) applySiteZoom()
+                if (view === webView) {
+                    invalidatePrewarmedGeminiSnapshot()
+                    applySiteZoom()
+                }
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
@@ -1013,6 +1031,7 @@ class GameActivity : ComponentActivity() {
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (view === webView) invalidatePrewarmedGeminiSnapshot()
                 val hashChanged = !url.isNullOrEmpty() && !lastPageUrl.isNullOrEmpty() &&
                     url.substringBefore('#') == lastPageUrl?.substringBefore('#') &&
                     url.substringAfter('#', "") != lastPageUrl?.substringAfter('#', "")
@@ -1671,6 +1690,7 @@ class GameActivity : ComponentActivity() {
     /** Layer 1: anything copied while the game is on screen (Android only reports it to the foreground app). */
     private fun onClipboardChanged() {
         if (!isAutoLogActive()) return
+        if (SystemClock.elapsedRealtime() < ignoreAiClipboardCopyUntilMs) return
         // Off the game's own site (a sign-in page, an article it linked to), copies aren't results.
         val here = pageHost
         if (here != null && gameHost.isNotEmpty() && !AdBlockEngine.sameSite(here, gameHost)) return
@@ -1691,6 +1711,7 @@ class GameActivity : ComponentActivity() {
      */
     private fun checkClipboardSinceOpen(ignoreFocus: Boolean = false) {
         if (!isAutoLogActive() || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || (!ignoreFocus && !hasWindowFocus())) return
+        if (SystemClock.elapsedRealtime() < ignoreAiClipboardCopyUntilMs) return
         val cm = clipboardManager ?: return
         val desc = runCatching { cm.primaryClipDescription }.getOrNull() ?: return
         val stamp = desc.timestamp
@@ -2030,6 +2051,7 @@ class GameActivity : ComponentActivity() {
                     imeOwnedByGemini = true
                     setGeminiSoftInputAdjustNothing(true)
                 } else {
+                    lastWebViewBoardMutationAtMs = SystemClock.elapsedRealtime()
                     if (!geminiInputFocused && geminiInputView?.hasFocus() != true) {
                         imeOwnedByGemini = false
                         setGeminiSoftInputAdjustNothing(false)
@@ -2038,6 +2060,8 @@ class GameActivity : ComponentActivity() {
                         setWebViewTouchFocusEnabled(true)
                     }
                 }
+            } else {
+                lastWebViewBoardMutationAtMs = SystemClock.elapsedRealtime()
             }
         }
         // Play all: touching the game (not the card) means "I'm still playing".
@@ -2250,6 +2274,7 @@ class GameActivity : ComponentActivity() {
                     ?: (p.background as? GradientDrawable)
                 shape?.setColor(bg)
             }
+            topBarSparkle?.setLightTheme(light)
             topBarActionPills.forEach { recolorPill(it, primaryContainerColor, onPrimaryContainerColor) }
             recolorPill(shieldPill, primaryContainerColor, onPrimaryContainerColor)
             recolorPill(logPill, primaryColor, onPrimaryColor)
@@ -2267,18 +2292,33 @@ class GameActivity : ComponentActivity() {
                 setColor((containerColor and 0x00FFFFFF) or (bgAlpha shl 24))
                 setStroke(maxOf(1, dp(1)), sheetStrokeColor())
             }
+            cachedHistorySpanned = null
             if (geminiCard != null) {
                 val wasOpen = geminiCardOpen
                 val savedX = geminiCard?.translationX ?: 0f
                 val savedY = geminiCard?.translationY ?: 0f
+                val savedDraft = geminiInputView?.text?.toString().orEmpty()
                 (geminiCard?.parent as? ViewGroup)?.removeView(geminiCard)
                 geminiCard = null
                 if (wasOpen) {
                     buildGeminiOverlayViews()
+                    if (savedDraft.isNotEmpty()) {
+                        geminiInputView?.setText(savedDraft)
+                        geminiInputView?.setSelection(savedDraft.length)
+                    }
                     geminiCard?.visibility = View.VISIBLE
                     geminiCard?.translationX = savedX
                     geminiCard?.translationY = savedY
-                    renderGeminiTranscript()
+                    setGeminiStreamingState(geminiStreaming)
+                    if (geminiStreaming && (!liveStreamingUserPrompt.isNullOrEmpty() || !liveStreamingAssistantText.isNullOrEmpty())) {
+                        renderGeminiTranscript(
+                            liveUserPrompt = liveStreamingUserPrompt,
+                            liveAssistantText = liveStreamingAssistantText,
+                            liveModelLabel = liveStreamingModelLabel
+                        )
+                    } else {
+                        renderGeminiTranscript()
+                    }
                 }
             }
             popupDialog?.window?.let { w ->
@@ -2577,6 +2617,11 @@ class GameActivity : ComponentActivity() {
         geminiScopeRef = null
         geminiHelper?.close()
         geminiHelper = null
+        invalidatePrewarmedGeminiSnapshot()
+        cachedHistorySpanned = null
+        liveStreamingUserPrompt = null
+        liveStreamingAssistantText = null
+        liveStreamingModelLabel = null
         if (activeFilter.get() === this) activeFilter = WeakReference(null)
         cosmeticExecutor.shutdownNow()
         if (::banner.isInitialized) { banner.removeCallbacks(hideBanner); banner.removeCallbacks(endSwitch) }
@@ -2762,7 +2807,171 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    // ---- On-Device Gemini Nano Floating Mini Overlay Card (Game Enhancements) ----
+    // ---- Agentic Assistance Floating Mini Overlay Card (Game Enhancements) ----
+
+    private data class PrewarmedGeminiSnapshot(
+        val preEncodedJpegBase64: String?,
+        val bitmap: Bitmap?,
+        val context: ExtractedGameContext,
+        val capturedAtMs: Long,
+        val pageUrl: String
+    )
+
+    private fun invalidatePrewarmedGeminiSnapshot() {
+        prewarmSnapshotSeq += 1
+        val prev = prewarmedGeminiSnapshot
+        prewarmedGeminiSnapshot = null
+        prev?.bitmap?.let { bmp ->
+            runCatching { if (!bmp.isRecycled) bmp.recycle() }
+        }
+    }
+
+    private fun blendOverlayRgb(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        val inv = 1f - k
+        return Color.rgb(
+            (Color.red(a) * inv + Color.red(b) * k + 0.5f).toInt().coerceIn(0, 255),
+            (Color.green(a) * inv + Color.green(b) * k + 0.5f).toInt().coerceIn(0, 255),
+            (Color.blue(a) * inv + Color.blue(b) * k + 0.5f).toInt().coerceIn(0, 255)
+        )
+    }
+
+    private fun updateGeminiQuickChipsVisibility() {
+        val chips = geminiQuickChipsRow ?: return
+        val imeActive = lastImeBottomPx > lastSysBottomInsetPx
+        val desired = if (imeActive || geminiStreaming) View.GONE else View.VISIBLE
+        if (chips.visibility != desired) {
+            chips.visibility = desired
+        }
+    }
+
+    /**
+     * Pre-captures the clean game board and DOM context while `geminiCard` is still hidden (before
+     * `card.visibility = View.VISIBLE`), and pre-encodes the JPEG Base64 off-thread on `Dispatchers.Default`.
+     * When the user taps a quick-action chip or hits Send without touching the game board first, inference
+     * launches in 0ms with zero `View.INVISIBLE` card blink.
+     */
+    private fun prewarmGeminiBoardSnapshot() {
+        if (!::webView.isInitialized || webView.width <= 0 || webView.height <= 0) return
+        val currentUrl = webView.url.orEmpty()
+        val existing = prewarmedGeminiSnapshot
+        val now = SystemClock.elapsedRealtime()
+        if (existing != null &&
+            existing.pageUrl == currentUrl &&
+            existing.capturedAtMs >= lastWebViewBoardMutationAtMs &&
+            (now - existing.capturedAtMs) in 0L..12_000L &&
+            (existing.preEncodedJpegBase64 != null || existing.bitmap != null)
+        ) {
+            return
+        }
+        invalidatePrewarmedGeminiSnapshot()
+        val snapSeq = prewarmSnapshotSeq
+        val startedAt = SystemClock.elapsedRealtime()
+        val useCloudApi = GeminiApiClient.isApiProfile(GamePrefs.effectiveAgenticModel(this)) ||
+            GamePrefs.hasAgenticApiKey(this)
+        val maxEdge = if (useCloudApi) 896 else 768
+
+        var gotBitmap = false
+        var gotContext = false
+        var preBmp: Bitmap? = null
+        var preCtx = ExtractedGameContext("", "")
+
+        fun tryCommitPrewarm() {
+            if (!gotBitmap || !gotContext) return
+            if (snapSeq != prewarmSnapshotSeq || isFinishing || isDestroyed || lastWebViewBoardMutationAtMs > startedAt) {
+                preBmp?.takeIf { !it.isRecycled }?.recycle()
+                preBmp = null
+                return
+            }
+            val bmpToEncode = preBmp
+            val ctxToStore = preCtx
+            if (useCloudApi && bmpToEncode != null) {
+                geminiScope().launch {
+                    val encoded = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                        runCatching {
+                            if (!bmpToEncode.isRecycled) GeminiApiClient.encodePrimarySnapshotBase64(bmpToEncode) else null
+                        }.getOrNull()
+                    }
+                    if (snapSeq != prewarmSnapshotSeq || isFinishing || isDestroyed || lastWebViewBoardMutationAtMs > startedAt) {
+                        runCatching { if (!bmpToEncode.isRecycled) bmpToEncode.recycle() }
+                        return@launch
+                    }
+                    prewarmedGeminiSnapshot = PrewarmedGeminiSnapshot(
+                        preEncodedJpegBase64 = encoded,
+                        bitmap = bmpToEncode,
+                        context = ctxToStore,
+                        capturedAtMs = startedAt,
+                        pageUrl = currentUrl
+                    )
+                }
+            } else {
+                prewarmedGeminiSnapshot = PrewarmedGeminiSnapshot(
+                    preEncodedJpegBase64 = null,
+                    bitmap = bmpToEncode,
+                    context = ctxToStore,
+                    capturedAtMs = startedAt,
+                    pageUrl = currentUrl
+                )
+            }
+        }
+
+        val pill = collapsedBarPill
+        val wasPillVisible = pill?.visibility == View.VISIBLE
+        if (wasPillVisible) pill?.visibility = View.INVISIBLE
+        val restorePill = {
+            if (!isFinishing && !isDestroyed && wasPillVisible && barCollapsed && pill?.visibility == View.INVISIBLE) {
+                pill.visibility = View.VISIBLE
+            }
+        }
+        val mainHandler = Handler(Looper.getMainLooper())
+        val deliveredBmp = AtomicBoolean(false)
+        fun deliverPreBmp(b: Bitmap?) {
+            restorePill()
+            if (deliveredBmp.compareAndSet(false, true)) {
+                preBmp = b
+                gotBitmap = true
+                tryCommitPrewarm()
+            } else {
+                b?.takeIf { !it.isRecycled }?.recycle()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val w = webView.width
+            val h = webView.height
+            val loc = IntArray(2)
+            webView.getLocationInWindow(loc)
+            val rect = Rect(loc[0], loc[1], loc[0] + w, loc[1] + h)
+            val longest = maxOf(w, h)
+            val targetW = if (longest > maxEdge) (w * maxEdge.toFloat() / longest).toInt().coerceAtLeast(1) else w
+            val targetH = if (longest > maxEdge) (h * maxEdge.toFloat() / longest).toInt().coerceAtLeast(1) else h
+            val bmp = runCatching { Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888) }.getOrNull()
+            if (bmp == null || rect.width() <= 0 || rect.height() <= 0) {
+                deliverPreBmp(fallbackDrawWebView(maxEdge))
+            } else {
+                try {
+                    PixelCopy.request(window, rect, bmp, { result ->
+                        if (result == PixelCopy.SUCCESS) {
+                            deliverPreBmp(bmp)
+                        } else {
+                            bmp.takeIf { !it.isRecycled }?.recycle()
+                            deliverPreBmp(fallbackDrawWebView(maxEdge))
+                        }
+                    }, mainHandler)
+                } catch (_: Throwable) {
+                    bmp.takeIf { !it.isRecycled }?.recycle()
+                    deliverPreBmp(fallbackDrawWebView(maxEdge))
+                }
+            }
+        } else {
+            deliverPreBmp(fallbackDrawWebView(maxEdge))
+        }
+
+        extractGameContext { ctx ->
+            preCtx = ctx
+            gotContext = true
+            tryCommitPrewarm()
+        }
+    }
 
     private fun toggleGeminiOverlay() {
         val card = geminiCard
@@ -2778,8 +2987,19 @@ class GameActivity : ComponentActivity() {
             buildGeminiOverlayViews()
         }
         val card = geminiCard ?: return
+        // Pre-warm TLS 1.3 keep-alive socket + pre-capture clean board BEFORE card becomes VISIBLE!
+        if (GamePrefs.hasAgenticApiKey(this)) {
+            val apiKey = GamePrefs.agenticApiKey(this)
+            val profile = GamePrefs.effectiveAgenticModel(this)
+            geminiScope().launch {
+                GeminiApiClient.prewarmConnection(apiKey, profile)
+            }
+        }
+        prewarmGeminiBoardSnapshot()
+
         card.animate().cancel()
         geminiCardOpen = true
+        updateGeminiQuickChipsVisibility()
         card.visibility = View.VISIBLE
         cardAuroraDrawable?.playBurst(900L)
         cardLogoSparkle?.playBurst(900L)
@@ -2899,7 +3119,8 @@ class GameActivity : ComponentActivity() {
         val topBound = (topBarView?.takeIf { !barCollapsed && it.visibility == View.VISIBLE }?.bottom ?: lastTopInsetPx) + dp(6)
         val bottomGap = dp(10)
         val availAboveKeyboard = container.height - lastBottomInsetPx - bottomGap - topBound
-        val chromeHeight = dp(134) + (if (geminiDownloadBtn?.visibility == View.VISIBLE) dp(46) else 0)
+        val chipsExtra = if (geminiQuickChipsRow?.visibility == View.VISIBLE) dp(38) else 0
+        val chromeHeight = dp(134) + chipsExtra + (if (geminiDownloadBtn?.visibility == View.VISIBLE) dp(46) else 0)
         return (availAboveKeyboard - chromeHeight).coerceIn(dp(52), baseMax)
     }
 
@@ -2951,17 +3172,53 @@ class GameActivity : ComponentActivity() {
             geminiModelLabel = GeminiApiClient.displayNameForProfile(initialEffective)
         }
         val light = ThemePrefs.isLight(this)
-        val surfaceBg = if (light) 0xF5F7FAFF.toInt() else if (ThemePrefs.isAmoled(this)) 0xF507090F.toInt() else 0xF50E1322.toInt()
+        val amoled = !light && ThemePrefs.isAmoled(this)
+        val basePageSurface = ThemePrefs.surfaceColor(this)
+        val barContainer = barColors.getOrElse(0) { basePageSurface }
         val accentBg = accentColors[0]
         val accentFg = accentColors[1]
-        val subtleText = if (light) 0xFF525866.toInt() else 0xFFA8B3C7.toInt()
-        val inputBg = if (light) 0xD9FFFFFF.toInt() else 0xB8080C17.toInt()
+
+        // Match the app's exact active Light, Dark, or AMOLED (#000000 pitch black) theme palette
+        // (including Dynamic Wallpaper, Gold, Ruby, and 11 OKLCH presets) while preserving Neural Expressive depth.
+        val surfaceBg = when {
+            amoled -> Color.BLACK
+            light -> (blendOverlayRgb(basePageSurface, barContainer, 0.45f) and 0x00FFFFFF) or (0xF8 shl 24)
+            else -> (blendOverlayRgb(basePageSurface, barContainer, 0.55f) and 0x00FFFFFF) or (0xF6 shl 24)
+        }
+        val subtleText = blendOverlayRgb(
+            titleColor,
+            if (amoled) Color.BLACK else basePageSurface,
+            if (light) 0.42f else 0.35f
+        )
+        val pillFill = when {
+            amoled -> 0xFF050508.toInt()
+            light -> (blendOverlayRgb(barContainer, Color.BLACK, 0.06f) and 0x00FFFFFF) or (0x20 shl 24)
+            else -> (blendOverlayRgb(barContainer, Color.WHITE, 0.12f) and 0x00FFFFFF) or (0x26 shl 24)
+        }
+        val pillStroke = if (amoled) {
+            amoledOutlineColor(primaryWeight = 0.48f, whiteAlpha = 0.18f)
+        } else {
+            sheetStrokeColor(lightAlpha = 26, darkAlpha = 36)
+        }
+        val inputBg = when {
+            amoled -> 0xFF040407.toInt()
+            light -> (blendOverlayRgb(Color.WHITE, basePageSurface, 0.20f) and 0x00FFFFFF) or (0xEC shl 24)
+            else -> (blendOverlayRgb(basePageSurface, Color.BLACK, 0.30f) and 0x00FFFFFF) or (0xDC shl 24)
+        }
+        val inputIdleStroke = if (amoled) {
+            amoledOutlineColor(primaryWeight = 0.56f, whiteAlpha = 0.22f)
+        } else {
+            sheetStrokeColor(lightAlpha = 34, darkAlpha = 46)
+        }
+        val inputFocusStroke = (accentBg and 0x00FFFFFF) or ((if (light) 0xCC else 0xDE) shl 24)
 
         val auroraBg = GeminiAuroraDrawable(
             baseSurfaceColor = surfaceBg,
             cornerRadiusPx = dp(28).toFloat(),
             strokeWidthPx = dp(2).toFloat(),
-            lightTheme = light
+            lightTheme = light,
+            amoledTheme = amoled,
+            accentColor = accentBg
         ).also { cardAuroraDrawable = it }
 
         val card = LinearLayout(this).apply {
@@ -2970,6 +3227,10 @@ class GameActivity : ComponentActivity() {
             setPadding(dp(18), dp(10), dp(18), dp(16))
             background = auroraBg
             elevation = dp(14).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !amoled) {
+                outlineSpotShadowColor = (accentBg and 0x00FFFFFF) or ((if (light) 0x3A else 0x66) shl 24)
+                outlineAmbientShadowColor = (accentBg and 0x00FFFFFF) or ((if (light) 0x22 else 0x3D) shl 24)
+            }
             visibility = View.GONE
             isClickable = true
         }
@@ -2978,7 +3239,13 @@ class GameActivity : ComponentActivity() {
         val handlePill = View(this).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(999).toFloat()
-                setColor(if (light) 0x33000000 else 0x38FFFFFF)
+                setColor(
+                    when {
+                        amoled -> amoledOutlineColor(primaryWeight = 0.52f, whiteAlpha = 0.24f)
+                        light -> (titleColor and 0x00FFFFFF) or (0x2E shl 24)
+                        else -> 0x38FFFFFF
+                    }
+                )
             }
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -2987,14 +3254,14 @@ class GameActivity : ComponentActivity() {
         }
         card.addView(handlePill)
 
-        // Clean header row: waving Gemini logo + short model name + subtle Clear button (no minimize/close buttons!)
+        // Clean header row: waving Gemini logo + short model name + subtle Copy & Clear pills
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(10))
         }
         val logo = ImageView(this).apply {
-            setImageDrawable(GeminiSparkleDrawable(dp(22)).also { cardLogoSparkle = it })
+            setImageDrawable(GeminiSparkleDrawable(dp(22), lightTheme = light).also { cardLogoSparkle = it })
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
         }
         val title = TextView(this).apply {
@@ -3010,6 +3277,47 @@ class GameActivity : ComponentActivity() {
             }
         }
         geminiTitleView = title
+
+        val copyBtn = TextView(this).apply {
+            text = "Copy"
+            contentDescription = "Copy latest reply"
+            setTextColor(subtleText)
+            textSize = 11.5f
+            typeface = googleSansBold
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(pillFill)
+                setStroke(maxOf(1, dp(1)), pillStroke)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+            visibility = if (geminiHistory.isNotEmpty()) View.VISIBLE else View.GONE
+            setOnClickListener { btn ->
+                val latest = geminiHistory.lastOrNull()?.assistant?.trim().orEmpty()
+                if (latest.isEmpty()) return@setOnClickListener
+                btn.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                ignoreAiClipboardCopyUntilMs = SystemClock.elapsedRealtime() + 1_200L
+                runCatching {
+                    clipboardManager?.setPrimaryClip(android.content.ClipData.newPlainText("Dailies AI", latest))
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        clipboardManager?.primaryClipDescription?.timestamp?.let { lastClipStampChecked = it }
+                    }
+                }
+                val tv = btn as TextView
+                tv.text = "Copied"
+                tv.postDelayed({
+                    if (!isFinishing && !isDestroyed && tv === geminiCopyBtn) {
+                        tv.text = "Copy"
+                    }
+                }, 1_200L)
+            }
+        }
+        geminiCopyBtn = copyBtn
+
         val clearBtn = TextView(this).apply {
             text = "Clear"
             contentDescription = "Clear conversation"
@@ -3021,9 +3329,10 @@ class GameActivity : ComponentActivity() {
             setPadding(dp(10), dp(5), dp(10), dp(5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(999).toFloat()
-                setColor(if (light) 0x12000000 else 0x1AFFFFFF)
+                setColor(pillFill)
+                setStroke(maxOf(1, dp(1)), pillStroke)
             }
-            visibility = View.GONE
+            visibility = if (geminiHistory.isNotEmpty()) View.VISIBLE else View.GONE
             setOnClickListener {
                 it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                 clearGeminiConversation()
@@ -3032,6 +3341,7 @@ class GameActivity : ComponentActivity() {
         geminiClearBtn = clearBtn
         header.addView(logo)
         header.addView(title)
+        header.addView(copyBtn)
         header.addView(clearBtn)
 
         // Freely draggable anywhere on screen (both X and Y) with touchSlop gating so taps/1px jitter never jump.
@@ -3103,14 +3413,14 @@ class GameActivity : ComponentActivity() {
         card.setOnTouchListener(dragListener)
         card.addView(header)
 
-        // Scrollable streaming response area (selectable for easy word/answer copying)
+        // Scrollable streaming response area (selectable when idle for easy word/answer copying)
         val outView = TextView(this).apply {
             text = ""
             setTextColor(titleColor)
             textSize = 14f
             setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(dp(2), dp(2), dp(2), dp(8))
-            setTextIsSelectable(true)
+            setTextIsSelectable(!geminiStreaming)
         }
         geminiOutputView = outView
         val scroll = object : ScrollView(this) {
@@ -3152,16 +3462,70 @@ class GameActivity : ComponentActivity() {
         geminiDownloadBtn = dlBtn
         card.addView(dlBtn)
 
-        // Clean Neural Expressive full-pill prompt box with circular Send / Stop button (48dp hit target via TouchDelegate)
-        val inputRow = LinearLayout(this).apply {
+        // 1-tap Neural Expressive quick-action chips (zero keyboard round-trip; auto-hidden when keyboard is up)
+        val quickActions = listOf(
+            "💡 Hint" to "Give me a small spoiler-free hint",
+            "🎯 Best move" to "What is the best next move or answer?",
+            "🧩 Explain" to "Explain the key clue or pattern here",
+            "✨ Solve" to "What is the exact answer?"
+        )
+        val chipsInner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(5), dp(5), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(999).toFloat()
-                setColor(inputBg)
-                setStroke(maxOf(1, dp(1)), if (light) 0x26000000 else 0x26FFFFFF)
+        }
+        quickActions.forEachIndexed { idx, (chipLabel, chipPrompt) ->
+            val chip = TextView(this).apply {
+                text = chipLabel
+                setTextColor(titleColor)
+                textSize = 12f
+                typeface = googleSansBold
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(999).toFloat()
+                    setColor(pillFill)
+                    setStroke(maxOf(1, dp(1)), pillStroke)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx < quickActions.lastIndex) marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    if (geminiStreaming) return@setOnClickListener
+                    it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    hideGeminiKeyboard()
+                    runGeminiScreenPrompt(chipPrompt)
+                }
             }
+            chipsInner.addView(chip)
+        }
+        val quickChipsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(chipsInner, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+            visibility = if (lastImeBottomPx > lastSysBottomInsetPx || geminiStreaming) View.GONE else View.VISIBLE
+        }
+        geminiQuickChipsRow = quickChipsScroll
+        card.addView(quickChipsScroll)
+
+        // Clean Neural Expressive prompt box (up to 3 lines) with accent focus stroke & circular Send / Stop button
+        val inputRowDrawable = GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(inputBg)
+            setStroke(maxOf(1, dp(1)), inputIdleStroke)
+        }
+        geminiInputRowBg = inputRowDrawable
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(dp(15), dp(5), dp(5), dp(5))
+            background = inputRowDrawable
         }
         val input = EditText(this).apply {
             hint = "Ask $geminiModelLabel..."
@@ -3171,13 +3535,18 @@ class GameActivity : ComponentActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-            maxLines = 1
+            maxLines = 3
+            setHorizontallyScrolling(false)
             background = null
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setPadding(dp(2), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnFocusChangeListener { _, hasFocus ->
                 geminiInputFocused = hasFocus
+                geminiInputRowBg?.setStroke(
+                    maxOf(1, dp(if (hasFocus) 2 else 1)),
+                    if (hasFocus) inputFocusStroke else inputIdleStroke
+                )
                 if (hasFocus) {
                     imeOwnedByGemini = true
                     setGeminiSoftInputAdjustNothing(true)
@@ -3256,6 +3625,7 @@ class GameActivity : ComponentActivity() {
         geminiJob = null
         setGeminiStreamingState(false)
         geminiHistory.clear()
+        cachedHistorySpanned = null
         setGeminiOutputText("")
         val card = geminiCard
         if (card != null && prevTop != null) {
@@ -3275,6 +3645,18 @@ class GameActivity : ComponentActivity() {
 
     private fun setGeminiStreamingState(active: Boolean) {
         geminiStreaming = active
+        if (!active) {
+            liveStreamingUserPrompt = null
+            liveStreamingAssistantText = null
+            liveStreamingModelLabel = null
+        }
+        geminiOutputView?.let { out ->
+            val wantSelectable = !active
+            if (out.isTextSelectable != wantSelectable) {
+                out.setTextIsSelectable(wantSelectable)
+            }
+        }
+        updateGeminiQuickChipsVisibility()
         geminiSendBtn?.apply {
             text = if (active) "■" else "↑"
             textSize = if (active) 12.5f else 16f
@@ -3291,8 +3673,9 @@ class GameActivity : ComponentActivity() {
     }
 
     /**
-     * Appends [raw] onto [ssb] while rendering lightweight `**bold**` and `` `code` `` markdown spans
-     * cleanly (preserving literal characters if an opening delimiter is still unclosed mid-stream).
+     * Appends [raw] onto [ssb] while rendering lightweight fenced ```` ```code``` ```` blocks,
+     * `#` headings, bullet lists, `` `code` ``, `**bold**`, and `*italic*` spans cleanly
+     * (preserving literal characters if an opening delimiter is still unclosed mid-stream).
      */
     private fun appendGeminiMarkdown(ssb: android.text.SpannableStringBuilder, raw: String, codeBgColor: Int) {
         var i = 0
@@ -3311,6 +3694,60 @@ class GameActivity : ComponentActivity() {
                     ssb.append(c)
                     i++
                     continue
+                }
+                // Fenced ```code``` block
+                if (c == '`' && i + 2 < n && raw[i + 1] == '`' && raw[i + 2] == '`') {
+                    var contentStart = i + 3
+                    val firstNl = raw.indexOf('\n', contentStart)
+                    val fenceEnd = raw.indexOf("```", if (firstNl >= 0) firstNl + 1 else contentStart)
+                    if (fenceEnd > contentStart) {
+                        if (firstNl in contentStart until fenceEnd) {
+                            contentStart = firstNl + 1
+                        }
+                        val trimmedEnd = if (fenceEnd > contentStart && raw[fenceEnd - 1] == '\n') fenceEnd - 1 else fenceEnd
+                        val spanStart = ssb.length
+                        ssb.append(raw, contentStart, trimmedEnd)
+                        val spanEnd = ssb.length
+                        if (spanEnd > spanStart) {
+                            ssb.setSpan(
+                                android.text.style.TypefaceSpan("monospace"),
+                                spanStart,
+                                spanEnd,
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                            ssb.setSpan(
+                                android.text.style.BackgroundColorSpan(codeBgColor),
+                                spanStart,
+                                spanEnd,
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                        i = fenceEnd + 3
+                        atLineStart = false
+                        continue
+                    }
+                }
+                // Markdown heading (# / ## / ###)
+                if (c == '#') {
+                    var hashes = 0
+                    while (i + hashes < n && hashes < 4 && raw[i + hashes] == '#') hashes++
+                    if (hashes in 1..3 && i + hashes < n && raw[i + hashes] == ' ') {
+                        val lineEnd = raw.indexOf('\n', i + hashes + 1).let { if (it < 0) n else it }
+                        val spanStart = ssb.length
+                        appendGeminiMarkdown(ssb, raw.substring(i + hashes + 1, lineEnd), codeBgColor)
+                        val spanEnd = ssb.length
+                        if (spanEnd > spanStart) {
+                            ssb.setSpan(
+                                android.text.style.StyleSpan(Typeface.BOLD),
+                                spanStart,
+                                spanEnd,
+                                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                        i = lineEnd
+                        atLineStart = false
+                        continue
+                    }
                 }
                 if ((c == '-' || c == '*') && i + 1 < n && raw[i + 1] == ' ') {
                     ssb.append("• ")
@@ -3361,19 +3798,65 @@ class GameActivity : ComponentActivity() {
                     continue
                 }
             }
+            if (c == '*' && i + 1 < n && raw[i + 1] != '*' && raw[i + 1] != ' ') {
+                val nl = raw.indexOf('\n', i + 1)
+                val searchLimit = if (nl < 0) n else nl
+                var end = i + 1
+                var found = -1
+                while (end < searchLimit) {
+                    if (raw[end] == '*' && raw[end - 1] != ' ' && (end + 1 >= n || raw[end + 1] != '*')) {
+                        found = end
+                        break
+                    }
+                    end++
+                }
+                if (found > i + 1) {
+                    val spanStart = ssb.length
+                    appendGeminiMarkdown(ssb, raw.substring(i + 1, found), codeBgColor)
+                    val spanEnd = ssb.length
+                    if (spanEnd > spanStart) {
+                        ssb.setSpan(
+                            android.text.style.StyleSpan(Typeface.ITALIC),
+                            spanStart,
+                            spanEnd,
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    i = found + 1
+                    continue
+                }
+            }
             ssb.append(c)
             i++
         }
     }
 
     private fun formatGeminiMarkdown(text: String): CharSequence {
-        if ('*' !in text && '`' !in text && '-' !in text) return text
+        if ('*' !in text && '`' !in text && '-' !in text && '#' !in text) return text
         val codeBg = if (ThemePrefs.isLight(this)) 0x16000000 else 0x24FFFFFF
         return android.text.SpannableStringBuilder().also { appendGeminiMarkdown(it, text, codeBg) }
     }
 
+    private fun scrollGeminiToBottom(sv: ScrollView?) {
+        sv ?: return
+        sv.post {
+            if (isFinishing || isDestroyed) return@post
+            val child = sv.getChildAt(0) ?: return@post
+            val target = (child.bottom + sv.paddingBottom - sv.height).coerceAtLeast(0)
+            if (sv.scrollY != target) {
+                sv.scrollTo(0, target)
+            }
+        }
+    }
+
     private fun updateClearButtonVisibility() {
-        geminiClearBtn?.visibility = if (geminiHistory.isNotEmpty()) View.VISIBLE else View.GONE
+        val hasTurns = geminiHistory.isNotEmpty()
+        val vis = if (hasTurns) View.VISIBLE else View.GONE
+        geminiClearBtn?.visibility = vis
+        geminiCopyBtn?.let { btn ->
+            btn.visibility = vis
+            if (!hasTurns) btn.text = "Copy"
+        }
     }
 
     private fun setGeminiOutputText(text: String) {
@@ -3419,58 +3902,83 @@ class GameActivity : ComponentActivity() {
             return
         }
         val light = ThemePrefs.isLight(this)
-        val mutedColor = if (light) 0xFF525866.toInt() else 0xFFA8B3C7.toInt()
-        val modelBadgeColor = if (light) 0xFF4F46E5.toInt() else 0xFFA5B4FC.toInt()
+        val amoled = !light && ThemePrefs.isAmoled(this)
+        val baseSurface = if (amoled) Color.BLACK else ThemePrefs.surfaceColor(this)
+        val mutedColor = blendOverlayRgb(titleColor, baseSurface, if (light) 0.42f else 0.36f)
+        val modelBadgeColor = if (light) {
+            blendOverlayRgb(accentColors[0], 0xFF1E1B4B.toInt(), 0.18f)
+        } else {
+            blendOverlayRgb(accentColors[0], Color.WHITE, 0.28f)
+        }
         val codeBg = if (light) 0x16000000 else 0x24FFFFFF
-        val ssb = android.text.SpannableStringBuilder()
-        fun appendPromptHeader(promptText: String) {
-            if (ssb.isNotEmpty()) ssb.append("\n\n")
-            val start = ssb.length
-            ssb.append("You: ").append(promptText)
-            ssb.setSpan(
+
+        fun appendPromptHeader(target: android.text.SpannableStringBuilder, promptText: String) {
+            if (target.isNotEmpty()) target.append("\n\n")
+            val start = target.length
+            target.append("You: ").append(promptText)
+            target.setSpan(
                 android.text.style.StyleSpan(Typeface.BOLD),
                 start,
                 start + 4,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            ssb.setSpan(
+            target.setSpan(
                 android.text.style.ForegroundColorSpan(mutedColor),
                 start,
-                ssb.length,
+                target.length,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            ssb.append("\n")
+            target.append("\n")
         }
-        fun appendModelHeader(label: String) {
+        fun appendModelHeader(target: android.text.SpannableStringBuilder, label: String) {
             val clean = label.trim()
             if (clean.isEmpty()) return
-            val start = ssb.length
-            ssb.append(clean).append(": ")
-            ssb.setSpan(
+            val start = target.length
+            target.append(clean).append(": ")
+            target.setSpan(
                 android.text.style.StyleSpan(Typeface.BOLD),
                 start,
-                ssb.length,
+                target.length,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            ssb.setSpan(
+            target.setSpan(
                 android.text.style.ForegroundColorSpan(modelBadgeColor),
                 start,
-                ssb.length,
+                target.length,
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
 
-        for (turn in geminiHistory) {
-            appendPromptHeader(turn.user)
-            val turnModel = turn.modelLabel?.takeIf { it.isNotBlank() }
-                ?: turn.modelId?.takeIf { it.isNotBlank() }?.let { GeminiNanoHelper.formatModelName(it) }
-                ?: geminiModelLabel
-            appendModelHeader(turnModel)
-            appendGeminiMarkdown(ssb, turn.assistant, codeBg)
+        val historyPrefix = if (geminiHistory.isEmpty()) {
+            null
+        } else {
+            cachedHistorySpanned ?: android.text.SpannableStringBuilder().also { built ->
+                for (turn in geminiHistory) {
+                    appendPromptHeader(built, turn.user)
+                    val turnModel = turn.modelLabel?.takeIf { it.isNotBlank() }
+                        ?: turn.modelId?.takeIf { it.isNotBlank() }?.let { GeminiNanoHelper.formatModelName(it) }
+                        ?: geminiModelLabel
+                    appendModelHeader(built, turnModel)
+                    appendGeminiMarkdown(built, turn.assistant, codeBg)
+                }
+                cachedHistorySpanned = built
+            }
+        }
+
+        if (liveUserPrompt.isNullOrBlank() && liveAssistantText.isNullOrBlank() && historyPrefix != null) {
+            out.text = historyPrefix
+            scroll.visibility = if (historyPrefix.isEmpty()) View.GONE else View.VISIBLE
+            return
+        }
+
+        val ssb = if (historyPrefix != null) {
+            android.text.SpannableStringBuilder(historyPrefix)
+        } else {
+            android.text.SpannableStringBuilder()
         }
         if (!liveUserPrompt.isNullOrBlank()) {
-            appendPromptHeader(liveUserPrompt)
-            appendModelHeader(liveModelLabel?.takeIf { it.isNotBlank() } ?: geminiModelLabel)
+            appendPromptHeader(ssb, liveUserPrompt)
+            appendModelHeader(ssb, liveModelLabel?.takeIf { it.isNotBlank() } ?: geminiModelLabel)
             appendGeminiMarkdown(ssb, liveAssistantText.orEmpty(), codeBg)
         } else if (!liveAssistantText.isNullOrBlank()) {
             if (ssb.isNotEmpty()) ssb.append("\n\n")
@@ -3505,6 +4013,7 @@ class GameActivity : ComponentActivity() {
                 modelLabel = resolvedLabel
             )
         )
+        cachedHistorySpanned = null
         updateClearButtonVisibility()
     }
 
@@ -3555,7 +4064,7 @@ class GameActivity : ComponentActivity() {
         val fbDisplayName = GeminiApiClient.HELIUM_SPEC.displayName
         geminiScope().launch {
             val helper = ensureGeminiHelper()
-            val info = helper.checkStatus()
+            val info = helper.checkStatusCached()
             val onDeviceName = GeminiNanoHelper.formatModelName(info.modelName)
             when (info.availability) {
                 GeminiNanoHelper.Availability.AVAILABLE -> {
@@ -3639,6 +4148,14 @@ class GameActivity : ComponentActivity() {
         val metaDesc: String
     )
 
+    private fun restoreDraftPromptOnError(prompt: String) {
+        val input = geminiInputView ?: return
+        if (input.text.isNullOrBlank() && prompt.isNotBlank()) {
+            input.setText(prompt)
+            input.setSelection(prompt.length)
+        }
+    }
+
     private fun runGeminiScreenPrompt(userPrompt: String) {
         if (!::webView.isInitialized) return
         val seq = ++geminiRequestSeq
@@ -3646,14 +4163,12 @@ class GameActivity : ComponentActivity() {
         val priorTurns = geminiHistory.toList()
         geminiJob?.cancel()
         setGeminiStreamingState(true)
-        renderGeminiTranscript(liveUserPrompt = userPrompt, liveAssistantText = "Reading screen...")
-        geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
 
-        // Run PixelCopy screen capture and deep DOM / Shadow-DOM / SVG / iframe extraction in parallel.
         var snapshotDone = false
         var contextDone = false
         var inferenceStarted = false
         var capturedBitmap: Bitmap? = null
+        var preEncodedBase64: String? = null
         var extractedCtx = ExtractedGameContext("", "")
 
         fun tryStartInference() {
@@ -3661,6 +4176,7 @@ class GameActivity : ComponentActivity() {
             inferenceStarted = true
             val bitmap = capturedBitmap
             capturedBitmap = null
+            val activePreEncodedBase64 = preEncodedBase64
             if (seq != geminiRequestSeq || isFinishing || isDestroyed) {
                 bitmap?.takeIf { !it.isRecycled }?.recycle()
                 if (seq == geminiRequestSeq) setGeminiStreamingState(false)
@@ -3678,6 +4194,10 @@ class GameActivity : ComponentActivity() {
             }
             fun updateLiveReply(text: String, scrollDown: Boolean = true, liveLabel: String? = null, immediate: Boolean = false) {
                 if (liveStreamFinished) return
+                val resolvedLabel = liveLabel ?: geminiModelLabel
+                liveStreamingUserPrompt = userPrompt
+                liveStreamingAssistantText = text
+                liveStreamingModelLabel = resolvedLabel
                 val doRender = Runnable {
                     pendingRenderRunnable = null
                     if (liveStreamFinished || seq != geminiRequestSeq || isFinishing || isDestroyed) return@Runnable
@@ -3689,14 +4209,15 @@ class GameActivity : ComponentActivity() {
                     renderGeminiTranscript(
                         liveUserPrompt = userPrompt,
                         liveAssistantText = text,
-                        liveModelLabel = liveLabel ?: geminiModelLabel
+                        liveModelLabel = resolvedLabel
                     )
                     if (scrollDown && nearBottom) {
-                        sv?.post { sv.fullScroll(View.FOCUS_DOWN) }
+                        scrollGeminiToBottom(sv)
                     }
                 }
-                val elapsed = SystemClock.elapsedRealtime() - lastRenderAt
-                if (immediate || elapsed >= 32L || text.length < 40 || text == "Thinking...") {
+                val nowMs = SystemClock.elapsedRealtime()
+                val elapsed = nowMs - lastRenderAt
+                if (immediate || lastRenderAt == 0L || elapsed >= 32L || text == "Thinking...") {
                     cancelPendingLiveRender()
                     doRender.run()
                 } else {
@@ -3717,6 +4238,7 @@ class GameActivity : ComponentActivity() {
                         setActiveGeminiModelLabel(activeDisplayName)
                         val apiKey = GamePrefs.agenticApiKey(this@GameActivity)
                         if (apiKey.isEmpty()) {
+                            restoreDraftPromptOnError(userPrompt)
                             updateLiveReply("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.", immediate = true)
                             return@launch
                         }
@@ -3774,7 +4296,8 @@ class GameActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                }
+                                },
+                                preEncodedJpegBase64 = activePreEncodedBase64
                             ).collect { chunk ->
                                 if (seq != geminiRequestSeq) return@collect
                                 sb.append(chunk)
@@ -3783,6 +4306,7 @@ class GameActivity : ComponentActivity() {
                             if (seq == geminiRequestSeq) {
                                 val finalReply = sb.toString().trim()
                                 if (finalReply.isEmpty()) {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 } else {
                                     liveStreamFinished = true
@@ -3790,7 +4314,7 @@ class GameActivity : ComponentActivity() {
                                     setActiveGeminiModelLabel(activeDisplayName)
                                     recordGeminiTurn(userPrompt, finalReply, latestSig, latestModelId, activeDisplayName)
                                     renderGeminiTranscript()
-                                    geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                                    scrollGeminiToBottom(geminiScrollView)
                                 }
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -3804,6 +4328,7 @@ class GameActivity : ComponentActivity() {
                                     liveStreamFinished = true
                                     renderGeminiTranscript(liveUserPrompt = null, liveAssistantText = "[Connection interrupted]")
                                 } else {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
@@ -3872,7 +4397,8 @@ class GameActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                }
+                                },
+                                preEncodedJpegBase64 = activePreEncodedBase64
                             ).collect { chunk ->
                                 if (seq != geminiRequestSeq) return@collect
                                 fbSb.append(chunk)
@@ -3881,6 +4407,7 @@ class GameActivity : ComponentActivity() {
                             if (seq == geminiRequestSeq) {
                                 val finalReply = fbSb.toString().trim()
                                 if (finalReply.isEmpty()) {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 } else {
                                     liveStreamFinished = true
@@ -3888,7 +4415,7 @@ class GameActivity : ComponentActivity() {
                                     setActiveGeminiModelLabel(fbDisplayName)
                                     recordGeminiTurn(userPrompt, finalReply, fbSig, fbModelId, fbDisplayName)
                                     renderGeminiTranscript()
-                                    geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                                    scrollGeminiToBottom(geminiScrollView)
                                 }
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -3907,7 +4434,7 @@ class GameActivity : ComponentActivity() {
                     }
 
                     val helper = ensureGeminiHelper()
-                    val status = helper.checkStatus()
+                    val status = helper.checkStatusCached()
                     if (status.availability != GeminiNanoHelper.Availability.AVAILABLE) {
                         if (fallbackApiKey.isNotEmpty()) {
                             try {
@@ -3916,12 +4443,16 @@ class GameActivity : ComponentActivity() {
                                 throw e
                             } catch (e: Throwable) {
                                 if (seq == geminiRequestSeq) {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
                             return@launch
                         }
-                        if (seq == geminiRequestSeq) refreshGeminiStatusInCard()
+                        if (seq == geminiRequestSeq) {
+                            restoreDraftPromptOnError(userPrompt)
+                            refreshGeminiStatusInCard()
+                        }
                         return@launch
                     }
                     var nanoModelId = status.modelName.trim().ifEmpty { "gemini-nano" }
@@ -3931,6 +4462,7 @@ class GameActivity : ComponentActivity() {
                     val sb = StringBuilder()
                     val watchForRefusal = fallbackApiKey.isNotEmpty() && !GeminiNanoHelper.wantsHintOnly(userPrompt)
                     var refusalEscalated = false
+                    var refusalClearedEarly = false
                     try {
                         helper.streamHint(
                             bitmap = bitmap,
@@ -3960,8 +4492,13 @@ class GameActivity : ComponentActivity() {
                                     refusalEscalated = true
                                     throw NanoRefusalEscalationException()
                                 }
-                                // Hold display briefly (~85 chars) until the opening words clear refusal detection.
-                                if (currentText.length >= 85) {
+                                if (!refusalClearedEarly &&
+                                    (currentText.length >= 85 ||
+                                        (currentText.length >= 20 && !GeminiNanoHelper.mayStartAsRefusal(currentText)))
+                                ) {
+                                    refusalClearedEarly = true
+                                }
+                                if (refusalClearedEarly) {
                                     updateLiveReply(currentText, liveLabel = nanoDisplayName)
                                 }
                             } else {
@@ -3979,6 +4516,7 @@ class GameActivity : ComponentActivity() {
                                     cancelPendingLiveRender()
                                     streamApiFallback(nanoDisplayName)
                                 } else {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 }
                             } else {
@@ -3987,7 +4525,7 @@ class GameActivity : ComponentActivity() {
                                 setActiveGeminiModelLabel(nanoDisplayName)
                                 recordGeminiTurn(userPrompt, finalReply, null, nanoModelId, nanoDisplayName)
                                 renderGeminiTranscript()
-                                geminiScrollView?.post { geminiScrollView?.fullScroll(View.FOCUS_DOWN) }
+                                scrollGeminiToBottom(geminiScrollView)
                             }
                         }
                     } catch (_: NanoRefusalEscalationException) {
@@ -4000,6 +4538,7 @@ class GameActivity : ComponentActivity() {
                                 throw fe
                             } catch (fe: Throwable) {
                                 if (seq == geminiRequestSeq) {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply(fe.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
@@ -4016,16 +4555,18 @@ class GameActivity : ComponentActivity() {
                                 throw fe
                             } catch (fe: Throwable) {
                                 if (seq == geminiRequestSeq) {
+                                    restoreDraftPromptOnError(userPrompt)
                                     updateLiveReply(fe.message ?: GeminiNanoHelper.describeError(e), immediate = true)
                                 }
                             }
                         } else if (seq == geminiRequestSeq) {
-                            if (partial.isNotEmpty() && (!watchForRefusal || partial.length >= 85)) {
+                            if (partial.isNotEmpty() && (!watchForRefusal || refusalClearedEarly || partial.length >= 85)) {
                                 cancelPendingLiveRender()
                                 recordGeminiTurn(userPrompt, partial, null, nanoModelId, nanoDisplayName)
                                 liveStreamFinished = true
                                 renderGeminiTranscript(liveUserPrompt = null, liveAssistantText = "[Connection interrupted]")
                             } else {
+                                restoreDraftPromptOnError(userPrompt)
                                 updateLiveReply(GeminiNanoHelper.describeError(e), immediate = true)
                             }
                         }
@@ -4056,6 +4597,36 @@ class GameActivity : ComponentActivity() {
             }
             geminiJob = job
         }
+
+        // Fast path: reuse pre-captured & pre-encoded board snapshot from showGeminiOverlay() if board is unchanged!
+        val effectiveNow = GamePrefs.effectiveAgenticModel(this)
+        val isApiNow = GeminiApiClient.isApiProfile(effectiveNow)
+        val snap = prewarmedGeminiSnapshot
+        val nowMs = SystemClock.elapsedRealtime()
+        val canUsePrewarmed = snap != null &&
+            snap.pageUrl == webView.url.orEmpty() &&
+            snap.capturedAtMs >= lastWebViewBoardMutationAtMs &&
+            (nowMs - snap.capturedAtMs) in 0L..15_000L &&
+            (if (isApiNow) (snap.preEncodedJpegBase64 != null || snap.bitmap != null) else snap.bitmap != null)
+
+        if (canUsePrewarmed) {
+            capturedBitmap = snap.bitmap
+            preEncodedBase64 = snap.preEncodedJpegBase64
+            extractedCtx = snap.context
+            // Retain preEncodedJpegBase64 + context for rapid cloud follow-ups while transferring bitmap ownership once.
+            prewarmedGeminiSnapshot = if (snap.preEncodedJpegBase64 != null) snap.copy(bitmap = null) else null
+            snapshotDone = true
+            contextDone = true
+            tryStartInference()
+            return
+        }
+
+        invalidatePrewarmedGeminiSnapshot()
+        liveStreamingUserPrompt = userPrompt
+        liveStreamingAssistantText = "Reading screen..."
+        liveStreamingModelLabel = geminiModelLabel
+        renderGeminiTranscript(liveUserPrompt = userPrompt, liveAssistantText = "Reading screen...")
+        scrollGeminiToBottom(geminiScrollView)
 
         captureWebViewSnapshot(seq) { bmp ->
             capturedBitmap = bmp
@@ -4217,10 +4788,12 @@ class GameActivity : ComponentActivity() {
                 var inputs = [];
                 var cues = [];
                 var svgLabels = [];
+                var hasVisualClue = false;
                 var cueSet = typeof Set === 'function' ? new Set() : null;
                 var textParts = [];
                 var skipTag = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|NAV|FOOTER|PATH|DEFS|CLIPPATH|LINEARGRADIENT|RADIALGRADIENT|STOP|MASK|SYMBOL|PATTERN)$/i;
                 var chromeLabel = /^(close|dismiss|settings?|menu|help|how to play|stats|statistics|share|back|home|log in|sign in|subscribe|logo|icon|toggle|sound|audio|mute|dark mode|theme)$/i;
+                var classStateRe = /\b(correct|present|absent|wrong|misplaced|solved|selected|active|found|spangram|hint|locked|eliminated|given|conflict|queen|flagged)\b/i;
                 function cleanLine(s) {
                   return String(s || '').replace(/\s+/g, ' ').trim();
                 }
@@ -4235,6 +4808,9 @@ class GameActivity : ComponentActivity() {
                 function isSelfVis(el) {
                   if (!el || el.nodeType !== 1) return false;
                   if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+                  if (typeof el.checkVisibility === 'function') {
+                    return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+                  }
                   var cs = (el.ownerDocument && el.ownerDocument.defaultView || window).getComputedStyle(el);
                   if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) <= 0.03) return false;
                   return true;
@@ -4243,7 +4819,19 @@ class GameActivity : ComponentActivity() {
                   var clean = cleanLine(s);
                   if (clean.length < 2 || clean.length > 110 || chromeLabel.test(clean)) return;
                   if (cueSet) { if (cueSet.has(clean)) return; cueSet.add(clean); }
-                  if (cues.length < 80) cues.push(clean);
+                  if (cues.length < 240) cues.push(clean);
+                }
+                function extractSvgText(el) {
+                  var tspans = el.children;
+                  if (tspans && tspans.length > 1) {
+                    var parts = [];
+                    for (var ti = 0; ti < tspans.length; ti++) {
+                      var pt = cleanLine(tspans[ti].textContent);
+                      if (pt) parts.push(pt);
+                    }
+                    if (parts.length > 1) return parts.join(':');
+                  }
+                  return cleanLine(el.textContent);
                 }
                 for (var r = 0; r < roots.length && r < 30; r++) {
                   var root = roots[r];
@@ -4262,10 +4850,10 @@ class GameActivity : ComponentActivity() {
                       }
                     });
                     var wn;
-                    while ((wn = tw.nextNode()) && all.length < 1600) all.push(wn);
+                    while ((wn = tw.nextNode()) && all.length < 1800) all.push(wn);
                   } else if (root.querySelectorAll) {
                     var q = root.querySelectorAll('*');
-                    for (var qi = 0; qi < q.length && all.length < 1600; qi++) {
+                    for (var qi = 0; qi < q.length && all.length < 1800; qi++) {
                       if (isSelfVis(q[qi])) all.push(q[qi]);
                     }
                   }
@@ -4283,11 +4871,15 @@ class GameActivity : ComponentActivity() {
                       continue;
                     }
                     if (skipTag.test(tag)) continue;
+                    if (!hasVisualClue && (tag === 'CANVAS' || tag === 'VIDEO')) {
+                      var cr = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                      if (cr && cr.width >= 140 && cr.height >= 140) hasVisualClue = true;
+                    }
                     if (tag === 'TEXT') {
-                      var svgTxt = cleanLine(el.textContent);
-                      if (svgTxt && svgTxt.length <= 40 && !chromeLabel.test(svgTxt) && svgLabels.length < 240) {
+                      var svgTxt = extractSvgText(el);
+                      if (svgTxt && svgTxt.length <= 44 && !chromeLabel.test(svgTxt) && svgLabels.length < 260) {
                         var sr = el.getBoundingClientRect ? el.getBoundingClientRect() : { top: 0, left: 0 };
-                        svgLabels.push({ t: svgTxt, y: Math.round((sr.top || 0) / 8), x: Math.round(sr.left || 0) });
+                        svgLabels.push({ t: svgTxt, y: Math.round((sr.top || 0) / 10), x: Math.round(sr.left || 0) });
                       }
                       continue;
                     }
@@ -4296,19 +4888,30 @@ class GameActivity : ComponentActivity() {
                       var tp = (el.getAttribute('type') || 'text').toLowerCase();
                       if (tp !== 'password' && tp !== 'hidden' && tp !== 'checkbox' && tp !== 'radio') {
                         var val = String(el.value || '').trim();
-                        if (val && inputs.length < 12) inputs.push(val.slice(0, 80));
+                        if (val && inputs.length < 16) inputs.push(val.slice(0, 80));
                       }
                     } else if (tag === 'IMG') {
                       var alt = el.getAttribute('alt');
                       if (alt) addCue(alt);
+                      if (!hasVisualClue && el.getBoundingClientRect) {
+                        var ir = el.getBoundingClientRect();
+                        if (ir && ir.width >= 180 && ir.height >= 140) hasVisualClue = true;
+                      }
                     }
                     var aria = el.getAttribute('aria-label');
                     var dState = el.getAttribute('data-state') || el.getAttribute('data-status') || '';
+                    if (!dState) {
+                      var rawCls = typeof el.className === 'string' ? el.className : (el.getAttribute('class') || '');
+                      var cm = rawCls ? classStateRe.exec(rawCls) : null;
+                      if (cm && (!el.children || el.children.length <= 2)) {
+                        dState = cm[1].toLowerCase();
+                      }
+                    }
                     var dKey = el.getAttribute('data-key') || el.getAttribute('data-letter') || '';
                     var ariaSel = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true';
                     if (aria && dState) {
                       addCue(aria + ' [' + dState + ']');
-                    } else if (aria && (ariaSel || /\b(correct|present|absent|letter|row|col|clue|tile|cell|selected|across|down|hint|category|mistake)\b/i.test(aria))) {
+                    } else if (aria && (ariaSel || /\b(correct|present|absent|letter|row|col|clue|tile|cell|selected|across|down|hint|category|mistake|queen|crown)\b/i.test(aria))) {
                       addCue(aria + (ariaSel ? ' [selected]' : ''));
                     } else if (dState && !/^(idle|empty|tbd|default|none|false|closed)$/i.test(dState)) {
                       var txt = cleanLine(dKey || el.innerText || el.textContent || '');
@@ -4330,17 +4933,31 @@ class GameActivity : ComponentActivity() {
                   if (bodyText) textParts.unshift(bodyText);
                 }
                 var sections = [];
+                if (hasVisualClue) sections.push('Visual canvas/media clue: present');
                 if (inputs.length) sections.push('Typed inputs: ' + inputs.join(' | '));
-                if (cues.length) sections.push('Board / tile states: ' + cues.join('; ').slice(0, 1200));
+                if (cues.length) sections.push('Board / tile states: ' + cues.join('; ').slice(0, 1900));
                 if (svgLabels.length) {
                   svgLabels.sort(function(a, b) { return a.y !== b.y ? a.y - b.y : a.x - b.x; });
-                  sections.push('SVG board labels: ' + svgLabels.map(function(o) { return o.t; }).join(' ').slice(0, 1000));
+                  var svgRows = [];
+                  var curRow = [];
+                  var lastY = null;
+                  for (var si = 0; si < svgLabels.length; si++) {
+                    var sl = svgLabels[si];
+                    if (lastY !== null && sl.y !== lastY && curRow.length) {
+                      svgRows.push(curRow.join(' | '));
+                      curRow = [];
+                    }
+                    curRow.push(sl.t);
+                    lastY = sl.y;
+                  }
+                  if (curRow.length) svgRows.push(curRow.join(' | '));
+                  sections.push('SVG board labels:\n' + svgRows.join('\n').slice(0, 1200));
                 }
                 var vis = cleanMultiline(textParts.join('\n\n')).slice(0, 1800);
                 if (vis) sections.push('Visible text:\n' + vis);
                 var metaEl = document.querySelector('meta[name="description"], meta[property="og:description"]');
                 var metaDesc = metaEl ? cleanLine(metaEl.getAttribute('content')).slice(0, 220) : '';
-                return JSON.stringify({ b: sections.join('\n').slice(0, 3000), m: metaDesc });
+                return JSON.stringify({ b: sections.join('\n').slice(0, 3800), m: metaDesc });
               } catch (e) {
                 return JSON.stringify({ b: '', m: '' });
               }
@@ -4780,12 +5397,17 @@ class GameActivity : ComponentActivity() {
         screenOfferedThisPage = false
         hideScreenPrompt()
         dismissGeminiOverlay()
+        invalidatePrewarmedGeminiSnapshot()
         geminiRestTransY = 0f
         geminiCard?.apply {
             translationX = 0f
             translationY = 0f
         }
         geminiHistory.clear()
+        cachedHistorySpanned = null
+        liveStreamingUserPrompt = null
+        liveStreamingAssistantText = null
+        liveStreamingModelLabel = null
         setGeminiOutputText("")
         closePopup()
         exitFullscreen()

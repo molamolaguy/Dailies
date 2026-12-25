@@ -1653,7 +1653,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.13';
+    const APP_VERSION = '1.16.14';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -2234,7 +2234,9 @@
       const hubWasCurrent = keeps.includes('dashboard') && typeof dashboardRenderKey === 'function' && dashboardRenderedKey === dashboardRenderKey();
       const statsWasCurrent = keeps.includes('stats') && typeof statsRenderKey === 'function' && statsRenderedKey === statsRenderKey();
       const settingsWasCurrent = keeps.includes('settings') && typeof settingsRenderKey === 'function' && settingsRenderedKey === settingsRenderKey();
+      const achWasCurrent = keeps.includes('stats') && typeof achievementsCurrent === 'function' && achievementsCurrent();
       stateRev += 1;
+      if (achWasCurrent && typeof keepAchievementsCurrent === 'function') keepAchievementsCurrent(true);
       if (hubWasCurrent) dashboardRenderedKey = dashboardRenderKey();
       if (statsWasCurrent) statsRenderedKey = statsRenderKey();
       if (settingsWasCurrent) settingsRenderedKey = settingsRenderKey();
@@ -5184,11 +5186,10 @@
               Pager.stopDrag();
               NavIndicator.place(activeTab);
               // Clear initial `inert` on all tabs under the cover (pointer-events: none + hidden/parked already
-              // prevent stray taps) so the first swipe landing never triggers a full-subtree inert style recalc,
-              // and keep all warmed off-screen pages parked and marked drawn for 120Hz Pager.prime() on frame 1.
+              // prevent stray taps) so tab swipes never trigger a 400-node full-subtree inert/AXTree recalc.
               TAB_ORDER.forEach((tab) => {
                 const el = document.getElementById(TAB_VIEW_IDS[tab]);
-                if (el) el.inert = (tab !== activeTab);
+                if (el && el.inert) el.inert = false;
               });
               tabs.forEach((tab) => {
                 const el = document.getElementById(TAB_VIEW_IDS[tab]);
@@ -6064,6 +6065,10 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.14': [
+        ['sparkle', 'Theme-Matched Neural Expressive AI & Instant Pre-Warm', 'Matched the floating AI overlay to your Light, Dark, and pitch-black AMOLED (#000000) theme with accent-woven neural aurora blooms, 1-tap quick chips, a Copy reply pill, card-open TLS & board pre-warming, and 10× faster DOM/SVG reading.'],
+        ['swipe', 'Silky Daily Hub → Logs → Settings Tab Swiping', 'Eliminated tab-swipe choppiness across Daily Hub, Logs, and Settings via zero-reflow Pager attachment, memoized stats & calendars, and off-thread Android status caching.']
+      ],
       '1.16.13': [
         ['sparkle', 'Gemini Helium 503 High-Demand Resilience', 'Rides out 3–8s Google server demand spikes on Gemini Helium with spaced 503 backoff (1.6s → 3.6s + jitter), 2×–4× lighter vision prefill slots (560-token medium → 280-token low → text-only on rich DOM boards), and automatic last-resort brownout failover across separate Free Tier pools while keeping Gemini Helium primary on every turn.']
       ],
@@ -6981,8 +6986,12 @@
     const rubyAccentsOn = () => Boolean(state.settings && state.settings.rubyAccents) && rubyUnlocked();
     /** Whether an icon style is still locked (Gold: every first tier; Ruby: every secret). */
     const iconLocked = (st) => (st.id === 'gold' ? !goldIconUnlocked() : st.id === 'ruby' ? !rubyUnlocked() : false);
-    function renderRubyAccentsSetting() { renderThemeChoices(); }
-    function renderGoldAccentsSetting() { renderThemeChoices(); }
+    function markThemeChoicesOrRender() {
+      if (typeof isModalOpen === 'function' && isModalOpen('modalTheme')) renderThemeChoices();
+      else themeChoicesDirty = true;
+    }
+    function renderRubyAccentsSetting() { markThemeChoicesOrRender(); }
+    function renderGoldAccentsSetting() { markThemeChoicesOrRender(); }
     /**
      * Settings → Display: Theme and App Icon are one row each that opens their choices.
      * Gold and Ruby accents now live inside the Color Theme picker.
@@ -7457,8 +7466,12 @@
       } catch (e) {}
       return 0;
     })();
+    const CAL_MONTH_LONG_FMT = (() => { try { return new Intl.DateTimeFormat([], { month: 'long', year: 'numeric' }); } catch (e) { return null; } })();
+    const CAL_MONTH_SHORT_FMT = (() => { try { return new Intl.DateTimeFormat([], { month: 'short' }); } catch (e) { return null; } })();
+    const CAL_SHORT_DAY_UTC_FMT = (() => { try { return new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }); } catch (e) { return null; } })();
     function formatCalendarMonthLabel(year, month) {
       try {
+        if (CAL_MONTH_LONG_FMT) return CAL_MONTH_LONG_FMT.format(new Date(year, month, 1));
         return new Intl.DateTimeFormat([], { month: 'long', year: 'numeric' }).format(new Date(year, month, 1));
       } catch (e) {
         return `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -7466,6 +7479,7 @@
     }
     function formatCalendarMonthShort(year, month) {
       try {
+        if (CAL_MONTH_SHORT_FMT) return CAL_MONTH_SHORT_FMT.format(new Date(year, month, 1));
         return new Intl.DateTimeFormat([], { month: 'short' }).format(new Date(year, month, 1));
       } catch (e) {
         return String(month + 1);
@@ -7475,6 +7489,7 @@
     function renderCalendarWeekdayHeader() {
       const row = document.getElementById('calendarDowRow');
       if (!row) return;
+      if (calendarDowSig && row.childElementCount === 7) return;
       let names;
       try {
         const fmt = new Intl.DateTimeFormat([], { weekday: 'narrow' });
@@ -7594,9 +7609,12 @@
 
       const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
       const { cellsHtml, monthCompletedCount, monthFailedCount, monthMissedCount } =
-        buildCalendarMonthData(game, isActiveGame, calendarYear, calendarMonth, todayKey, getLogIndex());
+        getCachedCalendarMonthData(game, isActiveGame, calendarYear, calendarMonth, todayKey);
 
-      gridEl.innerHTML = cellsHtml;
+      if (gridEl.dataset.cellsKey !== `${game.id}|${calendarYear}-${calendarMonth}|${stateRev}|${todayKey}`) {
+        gridEl.innerHTML = cellsHtml;
+        gridEl.dataset.cellsKey = `${game.id}|${calendarYear}-${calendarMonth}|${stateRev}|${todayKey}`;
+      }
 
       // A removed game's history can be forgotten for good (it stays otherwise, ready for a re-add).
       let forgetBtn = document.getElementById('btnForgetRemovedGame');
@@ -7629,14 +7647,17 @@
     }
 
     const calPreviewCache = new Map();
-    function getCachedCalendarMonthHtml(game, isActiveGame, y, m) {
-      const todayKey = getCycleDateKey(game.resetTime, game.resetZone);
+    function getCachedCalendarMonthData(game, isActiveGame, y, m, explicitTodayKey) {
+      const todayKey = explicitTodayKey || getCycleDateKey(game.resetTime, game.resetZone);
       const cacheKey = `${game.id}|${isActiveGame ? 1 : 0}|${y}-${m}|${todayKey}|${stateRev}|${state.historyLogs.length}`;
       if (calPreviewCache.has(cacheKey)) return calPreviewCache.get(cacheKey);
-      const { cellsHtml } = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
-      if (calPreviewCache.size >= 6) calPreviewCache.delete(calPreviewCache.keys().next().value);
-      calPreviewCache.set(cacheKey, cellsHtml);
-      return cellsHtml;
+      const data = buildCalendarMonthData(game, isActiveGame, y, m, todayKey, getLogIndex());
+      if (calPreviewCache.size >= 8) calPreviewCache.delete(calPreviewCache.keys().next().value);
+      calPreviewCache.set(cacheKey, data);
+      return data;
+    }
+    function getCachedCalendarMonthHtml(game, isActiveGame, y, m) {
+      return getCachedCalendarMonthData(game, isActiveGame, y, m).cellsHtml;
     }
     function warmCalendarPreviews() {
       if (activeTab !== 'stats') return;
@@ -7658,7 +7679,9 @@
     function shortDayLabel(key) {
       try {
         const [y, m, d] = key.split('-').map(Number);
-        return new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        if (CAL_SHORT_DAY_UTC_FMT) return CAL_SHORT_DAY_UTC_FMT.format(dt);
+        return new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(dt);
       } catch (e) { return key; }
     }
     const recapCache = new Map();
@@ -8073,26 +8096,37 @@
 
     /** Win rate, average guesses and personal bests for the calendar's game. */
 
+    const scoreStatsMemo = new Map();
     function renderScoreStats(game) {
       const el = document.getElementById('gameScoreStats');
       if (!el) return;
-      const rows = state.historyLogs.filter((l) => l && (l.gameId === game.id || (!l.gameId && l.gameName === game.name)));
-      const { stats: st, bests: pb } = HubCore.scoreStatsAndBests(rows, Math.max(Number(game.bestStreak) || 0, Number(game.streak) || 0));
-      if (!st.played) {
-        el.innerHTML = '<p class="text-xs text-slate-400">Log a few results to see your win rate and personal bests here.</p>';
-        return;
+      const bestStreak = Math.max(Number(game.bestStreak) || 0, Number(game.streak) || 0);
+      const memoKey = `${game.id}|${game.name}|${bestStreak}|${stateRev}|${state.historyLogs.length}`;
+      let html = scoreStatsMemo.get(memoKey);
+      if (html === undefined) {
+        const rows = state.historyLogs.filter((l) => l && (l.gameId === game.id || (!l.gameId && l.gameName === game.name)));
+        const { stats: st, bests: pb } = HubCore.scoreStatsAndBests(rows, bestStreak);
+        if (!st.played) {
+          html = '<p class="text-xs text-slate-400">Log a few results to see your win rate and personal bests here.</p>';
+        } else {
+          const head = [`<span><strong>${st.winRate}%</strong> win rate</span>`];
+          if (st.avg !== null) head.splice(1, 0, `<span><strong>${st.avg}</strong> average (of ${st.max})</span>`);
+          else if (st.avgText) head.splice(1, 0, `<span><strong>${escapeHtml(formatScoreLabel(st.avgText))}</strong> ${st.scoreKind === 'time' ? 'average time' : 'average'}</span>`);
+          if (st.fastestMs) head.push(`<span>average <strong>${HubCore.formatDuration(st.avgMs)}</strong></span>`);
+          const bests = [];
+          if (pb.bestScore) bests.push(`<span class="pb-chip">★ Best ${escapeHtml(formatScoreLabel(pb.bestScore))}</span>`);
+          if (pb.fastestMs) bests.push(`<span class="pb-chip">⚡ ${escapeHtml(HubCore.formatDuration(pb.fastestMs))}</span>`);
+          if (pb.bestStreak) bests.push(`<span class="pb-chip">🔥 ${escapeHtml(plural(pb.bestStreak, 'day'))}</span>`);
+          html = `<p class="text-xs font-bold text-white mb-0.5">Score stats</p><p class="score-head">${head.join('<span aria-hidden="true">·</span>')}</p>`
+            + (bests.length ? `<p class="pb-row" aria-label="Personal bests">${bests.join('')}</p>` : '');
+        }
+        if (scoreStatsMemo.size >= 16) scoreStatsMemo.delete(scoreStatsMemo.keys().next().value);
+        scoreStatsMemo.set(memoKey, html);
       }
-      const head = [`<span><strong>${st.winRate}%</strong> win rate</span>`];
-      if (st.avg !== null) head.splice(1, 0, `<span><strong>${st.avg}</strong> average (of ${st.max})</span>`);
-      else if (st.avgText) head.splice(1, 0, `<span><strong>${escapeHtml(formatScoreLabel(st.avgText))}</strong> ${st.scoreKind === 'time' ? 'average time' : 'average'}</span>`);
-      // The fastest time is the ⚡ chip below; only the average is listed here (1.8.3).
-      if (st.fastestMs) head.push(`<span>average <strong>${HubCore.formatDuration(st.avgMs)}</strong></span>`);
-      const bests = [];
-      if (pb.bestScore) bests.push(`<span class="pb-chip">★ Best ${escapeHtml(formatScoreLabel(pb.bestScore))}</span>`);
-      if (pb.fastestMs) bests.push(`<span class="pb-chip">⚡ ${escapeHtml(HubCore.formatDuration(pb.fastestMs))}</span>`);
-      if (pb.bestStreak) bests.push(`<span class="pb-chip">🔥 ${escapeHtml(plural(pb.bestStreak, 'day'))}</span>`);
-      el.innerHTML = `<p class="text-xs font-bold text-white mb-0.5">Score stats</p><p class="score-head">${head.join('<span aria-hidden="true">·</span>')}</p>`
-        + (bests.length ? `<p class="pb-row" aria-label="Personal bests">${bests.join('')}</p>` : '');
+      if (el.dataset.memoKey !== memoKey) {
+        el.innerHTML = html;
+        el.dataset.memoKey = memoKey;
+      }
     }
 
     /** Permanently drops a removed game's kept history and its score-log rows (after confirming). */
@@ -8172,6 +8206,8 @@
     let histFilterOptsKeys = null;
     let histFilterCacheKey = '';
     let histFilteredCache = [];
+    let histPaginateCacheKey = '';
+    let histPaginateCache = null;
     let histDayTotalsCache = null;
     let histDayTotalsCacheKey = '';
     function renderHistoryFilterOptions() {
@@ -8268,7 +8304,12 @@
       renderHistoryFilterOptions();
       const shown = filteredHistoryLogs();
       const total = shown.length;
-      const pages = HubUiHelpers.paginateHistoryByDay(shown, HISTORY_PAGE_SIZE);
+      const pgKey = `${histFilterCacheKey}|${HISTORY_PAGE_SIZE}`;
+      if (pgKey !== histPaginateCacheKey || !histPaginateCache) {
+        histPaginateCache = HubUiHelpers.paginateHistoryByDay(shown, HISTORY_PAGE_SIZE);
+        histPaginateCacheKey = pgKey;
+      }
+      const pages = histPaginateCache;
       const pageCount = pages.length;
       historyTotalPages = pageCount;
       historyPage = Math.min(Math.max(0, historyPage), pageCount - 1);
@@ -9682,6 +9723,9 @@
       neighbour: null, // { tab, el, dir, scroll, dy }
       _w: 0,
       width() { return this._w || (this._w = (document.documentElement.clientWidth || window.innerWidth || 400) + 24); },
+      setSlidingClass(on) {
+        document.documentElement.classList.toggle('tab-sliding', Boolean(on));
+      },
       /** Puts `tab`'s page beside the current one, rendered and ready to slide in from `dir`. */
       attach(tab, dir) {
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
@@ -9690,17 +9734,20 @@
         if (this.neighbour && this.neighbour.tab === tab) { this.neighbour.dir = dir; return this.neighbour; }
         if (this.primed) {
           const pn = dir > 0 ? this.primed.next : this.primed.prev;
-          if (pn && pn.tab === tab) { this.neighbour = pn; return pn; }
+          if (pn && pn.tab === tab) { this.neighbour = pn; this.setSlidingClass(true); return pn; }
           this.unprime();
         }
         this.detach();
-        prepareTab(tab);
+        // When `tab` is already rendered for current state (`forSwipeAttach: true`), skip timer/KPI DOM writes
+        // BEFORE `slideGeometry` so Frame 1 of the swipe never triggers a write-then-read forced layout reflow!
+        prepareTab(tab, { forSwipeAttach: true });
         const { box, top, scroll } = this.slideGeometry(cur, el, tab);
         const w = this.width();
         const pk = el.__parked;
         let dy = 0;
-        if (el.classList.contains('parked') && pk && pk.dir === dir && pk.w === w
+        if (el.classList.contains('parked') && pk && pk.anchorTab === activeTab && pk.dir === dir && pk.w === w
           && Math.abs(pk.left - box.left) < 0.01 && Math.abs(pk.width - box.width) < 0.01) {
+          el.classList.remove('hidden');
           dy = top - pk.top;
           if (Math.abs(dy) > 0.01) {
             el.style.transform = `translate3d(${dir * w}px,${dy}px,0)`;
@@ -9710,17 +9757,18 @@
           el.classList.remove('hidden');
           el.__parked = null;
         }
-        el.inert = false;
+        if (el.inert) el.inert = false;
+        this.setSlidingClass(true);
         this.neighbour = { tab, el, dir, scroll, dy };
         return this.neighbour;
       },
       detach() {
-        if (this.primed) { this.neighbour = null; return; }
+        if (this.primed) { this.neighbour = null; if (!tabAnimating) this.setSlidingClass(false); return; }
         this.stopDrag();
+        if (!tabAnimating) this.setSlidingClass(false);
         const n = this.neighbour;
         this.neighbour = null;
         if (!n || n.tab === activeTab) return;
-        n.el.inert = true;
         if (n.el.classList.contains('parked')) { this.park(n.tab, false); return; }
         n.el.classList.add('hidden'); n.el.style.cssText = '';
       },
@@ -9751,7 +9799,7 @@
         const aside = `${base}top:${top}px;transform:translate3d(${dir * this.width()}px,0,0)`;
         el.classList.add('parked');
         el.classList.remove('hidden');
-        el.__parked = { left: box.left, top, width: box.width, dir, w: this.width() };
+        el.__parked = { anchorTab: activeTab, left: box.left, top, width: box.width, dir, w: this.width() };
         el.__parkedAt = window.scrollY;
         el.__drawnAt = window.scrollY;
         // Always park cleanly off-screen (never overlay a full-viewport 0.4% opacity layer over the active page).
@@ -9776,6 +9824,7 @@
         const cur = document.getElementById(TAB_VIEW_IDS[activeTab]);
         const n = this.neighbour;
         const w = this.width();
+        this.setSlidingClass(true);
         if (this.primed) {
           const t = Math.max(0, Math.min(2000, 1000 - dx / w * 1000));
           for (const a of this.primed.anims) a.currentTime = t;
@@ -9915,6 +9964,7 @@
           this.stopDrag(dx);
         }
         tabAnimating = true;
+        this.setSlidingClass(true);
         bumpMotionBusy(ms + 30);
         this._settlingEl = (go && n) ? n.el : null;
         if (go && n) this.activateIncomingHitTest(cur, n);
@@ -9962,6 +10012,8 @@
           settleAnims.forEach((a) => { try { a.cancel(); } catch (e) {} });
           if (cur) { cur.style.transition = ''; cur.style.transform = ''; cur.style.pointerEvents = ''; }
           if (n && n.el) n.el.classList.remove('tab-settling');
+          tabAnimating = false;
+          this.setSlidingClass(false);
           if (go && n) {
             this.neighbour = null;
             n.el.style.cssText = '';
@@ -9969,7 +10021,6 @@
           } else {
             this.detach();
           }
-          tabAnimating = false;
           this._lastSettledAt = Date.now();
         };
         const onTrEnd = (ev) => {
@@ -10223,15 +10274,22 @@
       }
     };
 
+    let lastStatsAutoCycleAnchor = '';
     /** Renders `tab`'s page so it is ready before it becomes visible. */
-    function prepareTab(tab) {
+    function prepareTab(tab, opts) {
+      const forSwipeAttach = Boolean(opts && opts.forSwipeAttach);
       if (tab === 'stats') {
         const calGames = getCalendarGamesList();
         const game = calGames.find((g) => g.id === selectedCalendarGameId) || calGames[0];
         if (game) {
-          const cycleParts = getCycleDateKey(game.resetTime, game.resetZone).split('-');
-          calendarYear = parseInt(cycleParts[0], 10) || new Date().getFullYear();
-          calendarMonth = (parseInt(cycleParts[1], 10) || (new Date().getMonth() + 1)) - 1;
+          const cycleKey = getCycleDateKey(game.resetTime, game.resetZone);
+          const anchor = `${game.id}|${cycleKey}`;
+          if (!forSwipeAttach || !statsRenderedKey || anchor !== lastStatsAutoCycleAnchor) {
+            const cycleParts = cycleKey.split('-');
+            calendarYear = parseInt(cycleParts[0], 10) || new Date().getFullYear();
+            calendarMonth = (parseInt(cycleParts[1], 10) || (new Date().getMonth() + 1)) - 1;
+            lastStatsAutoCycleAnchor = anchor;
+          }
         }
         if (statsRenderKey() !== statsRenderedKey) renderStatsAndCharts();
       } else if (tab === 'settings') {
@@ -10239,12 +10297,19 @@
           renderSettingsControls();
           renderNotificationsView();
           settingsRenderedKey = settingsRenderKey();
+          updateLiveTimers();
+        } else if (!forSwipeAttach) {
+          updateLiveTimers();
         }
-        updateLiveTimers();
       } else {
-        renderKPIs();
-        if (dashboardRenderKey() !== dashboardRenderedKey) renderGamesGrid();
-        updateLiveTimers();
+        if (dashboardRenderKey() !== dashboardRenderedKey) {
+          renderKPIs();
+          renderGamesGrid();
+          updateLiveTimers();
+        } else if (!forSwipeAttach) {
+          renderKPIs();
+          updateLiveTimers();
+        }
       }
     }
     let dashboardRenderedKey = '';
@@ -10297,6 +10362,7 @@
             tabSlidePending = false;
             pendingTabSlideTarget = '';
             pendingTabSlideFlush = null;
+            Pager.setSlidingClass(false);
             if (curEl) curEl.style.pointerEvents = '';
             if (attached && attached.el) {
               attached.el.classList.remove('tab-settling');
@@ -10316,6 +10382,7 @@
         }
       }
       activeTab = normalized;
+      Pager.setSlidingClass(false);
       if (previous === 'settings' && normalized !== 'settings') closeSettingsSection({ instant: true });
       if (normalized !== 'dashboard') hideReturnPrompt();
       syncBackInterceptState();
@@ -10326,23 +10393,27 @@
         settings: document.getElementById('viewSettings')
       };
       Object.keys(views).forEach((k) => {
-        if (views[k]) {
-          const off = k !== normalized;
-          views[k].classList.toggle('hidden', off);
-          views[k].classList.remove('tab-settling');
-          if (!off && views[k].classList.contains('parked')) {
-            if (Pager.drawing && Pager.drawing.el === views[k]) Pager.drawing = null;
-            views[k].classList.remove('parked'); views[k].__parkToken = (views[k].__parkToken || 0) + 1; views[k].__parked = null;
+        const el = views[k];
+        if (!el) return;
+        const off = k !== normalized;
+        el.classList.remove('tab-settling');
+        if (!off) {
+          el.classList.remove('hidden');
+          if (el.classList.contains('parked')) {
+            if (Pager.drawing && Pager.drawing.el === el) Pager.drawing = null;
+            el.classList.remove('parked'); el.__parkToken = (el.__parkToken || 0) + 1; el.__parked = null;
           }
-          const el = views[k];
-          if (!off) {
-            el.inert = false;
-            el.setAttribute('aria-hidden', 'false');
-          } else {
-            if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
-            el.inert = true;
-            el.setAttribute('aria-hidden', 'true');
+          if (el.inert) el.inert = false;
+          el.setAttribute('aria-hidden', 'false');
+        } else {
+          if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+          // Invalidate stale parked geometry from a previous activeTab so chained swipes (e.g. Hub -> Logs -> Settings)
+          // never reuse an old anchor offset or leave `.hidden` stuck on a parked neighbour.
+          if (el.classList.contains('parked') && (!el.__parked || el.__parked.anchorTab !== normalized)) {
+            Pager.unpark(el);
           }
+          el.classList.toggle('hidden', !el.classList.contains('parked'));
+          el.setAttribute('aria-hidden', 'true');
         }
       });
 
@@ -10364,16 +10435,36 @@
         const targetScroll = (anim && typeof anim.scroll === 'number')
           ? anim.scroll
           : Math.min(Math.max(0, document.documentElement.scrollHeight - window.innerHeight), Math.max(0, tabScrollPositions[normalized] || 0));
-        jumpScroll(targetScroll);
+        if (Math.abs((window.scrollY || 0) - targetScroll) >= 1) {
+          jumpScroll(targetScroll);
+        }
         syncAppScrolled();
       }
       if (normalized === 'settings') {
-        whenIdle(() => renderNotificationButton(), 1200);
+        whenIdle(() => renderNotificationButton(), 1400);
       }
-      if (previous !== normalized && views[previous] && Math.abs(TAB_ORDER.indexOf(previous) - TAB_ORDER.indexOf(normalized)) === 1) {
-        requestAnimationFrame(() => {
-          if (activeTab === normalized && !tabAnimating && !Pager.neighbour) Pager.park(previous, false);
-        });
+      if (previous !== normalized && !REDUCED_MOTION) {
+        const normIdx = TAB_ORDER.indexOf(normalized);
+        const immediateNeighbours = TAB_ORDER.filter((t, i) => t !== normalized && Math.abs(i - normIdx) === 1);
+        // Park `previous` on the next animation frame, and any second immediate neighbour (e.g. `settings` right after
+        // landing on `stats` from `dashboard`) on the following frame so chained swipes are already pre-parked!
+        immediateNeighbours.sort((a, b) => (a === previous ? -1 : b === previous ? 1 : 0));
+        const firstNb = immediateNeighbours[0];
+        const secondNb = immediateNeighbours[1];
+        if (firstNb) {
+          requestAnimationFrame(() => {
+            if (activeTab === normalized && !tabAnimating && !Pager.neighbour && !gestureDragActive) {
+              Pager.park(firstNb, false);
+              if (secondNb) {
+                requestAnimationFrame(() => {
+                  if (activeTab === normalized && !tabAnimating && !Pager.neighbour && !gestureDragActive) {
+                    Pager.park(secondNb, false);
+                  }
+                });
+              }
+            }
+          });
+        }
       }
       parkSoon();
       if (previous !== normalized) queueTabPrerender();

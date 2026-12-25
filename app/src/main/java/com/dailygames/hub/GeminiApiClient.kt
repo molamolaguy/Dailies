@@ -51,6 +51,8 @@ object GeminiApiClient {
     internal const val DEFAULT_MAX_OUTPUT_TOKENS = 4_096
 
     internal const val RICH_BOARD_TEXT_FOR_503_SLIM_CHARS = 200
+    internal const val VISUAL_CLUE_MARKER = "Visual canvas/media clue: present"
+    private const val CONNECTION_WARM_TTL_MS = 45_000L
 
     const val HELIUM_PROFILE_ID = "api:gemini-helium"
     const val HELIUM_MODEL_ID = "gemini-helium"
@@ -384,6 +386,13 @@ object GeminiApiClient {
     @Volatile
     internal var testOverrideJpegBase64: String? = null
 
+    private val lastWarmConnectionAtMs = AtomicLong(0L)
+    private val prewarmInFlight = AtomicBoolean(false)
+
+    internal fun markConnectionWarm() {
+        lastWarmConnectionAtMs.set(monotonicMs())
+    }
+
     internal fun resetTestConfig() {
         apiBaseUrl = DEFAULT_API_BASE
         preferInteractionsForHelium = true
@@ -394,6 +403,8 @@ object GeminiApiClient {
         heliumMaxThinkingDurationMs = DEFAULT_HELIUM_MAX_THINKING_DURATION_MS
         maxRetryDelayCapMs = DEFAULT_MAX_RETRY_DELAY_CAP_MS
         testOverrideJpegBase64 = null
+        lastWarmConnectionAtMs.set(0L)
+        prewarmInFlight.set(false)
     }
 
     /** Derives the official Gemini Interactions API endpoint (`/v1beta/interactions`) from [apiBaseUrl]. */
@@ -657,10 +668,63 @@ object GeminiApiClient {
     }
 
     /**
-     * Streams a multimodal response from the Gemini Developer API over SSE.
-     * Prioritizes `gemini-helium` with multi-layer in-place self-healing (never falling back away from Helium)
-     * and reports the exact served `modelVersion` via [onModelUsed].
+     * Pre-establishes a warm TCP + TLS 1.3 keep-alive socket in Android's [HttpURLConnection] pool
+     * when the AI overlay opens so hitting Send skips the ~200–700ms DNS + TLS handshake.
+     * Debounced with a 45s warm-pool TTL so active conversations pay zero extra calls.
      */
+    suspend fun prewarmConnection(apiKey: String, profileId: String): Boolean = withContext(Dispatchers.IO) {
+        val key = sanitizeApiKey(apiKey)
+        if (key.isEmpty()) return@withContext false
+        val now = monotonicMs()
+        val lastWarm = lastWarmConnectionAtMs.get()
+        if (lastWarm > 0L && (now - lastWarm) in 0L until CONNECTION_WARM_TTL_MS) {
+            return@withContext true
+        }
+        if (!prewarmInFlight.compareAndSet(false, true)) return@withContext false
+        try {
+            val effective = effectiveProfileId(profileId, hasApiKey = true)
+            val spec = specForProfile(effective) ?: HELIUM_SPEC
+            val url = URL("$apiBaseUrl/${spec.modelId}")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Connection", "keep-alive")
+                setRequestProperty("x-goog-api-key", key)
+            }
+            val code = conn.responseCode
+            // Drain the tiny metadata body so Android's HttpURLConnection recycles the keep-alive TLS socket cleanly!
+            runCatching {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.use { ins ->
+                    val buf = ByteArray(512)
+                    while (ins.read(buf) > 0) { /* drain */ }
+                }
+            }
+            if (code in 200..499) {
+                markConnectionWarm()
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            prewarmInFlight.set(false)
+        }
+    }
+
+    /** Encodes [bitmap] off the UI thread ahead of time (e.g. during card-open pre-capture) so Send starts in 0ms. */
+    fun encodePrimarySnapshotBase64(bitmap: Bitmap): String? =
+        encodeJpegBase64(bitmap, MAX_IMAGE_EDGE, JPEG_QUALITY)
+
+    /**
+     * Streams a multimodal response from the Gemini Developer API over SSE.
+     * Prioritizes `gemini-helium` with multi-layer in-place self-healing and last-resort cross-pool
+     * brownout failover, and reports the exact served `modelVersion` via [onModelUsed].
+     */
+    @JvmOverloads
     fun streamHint(
         apiKey: String,
         profileId: String,
@@ -674,7 +738,8 @@ object GeminiApiClient {
         onReasoning: (() -> Unit)? = null,
         onThoughtSignature: ((String, String) -> Unit)? = null,
         onModelUsed: ((String, String) -> Unit)? = null,
-        onRetry: ((ApiModelSpec, Int) -> Unit)? = null
+        onRetry: ((ApiModelSpec, Int) -> Unit)? = null,
+        preEncodedJpegBase64: String? = null
     ): Flow<String> = flow {
         val key = sanitizeApiKey(apiKey)
         if (key.isEmpty()) {
@@ -683,7 +748,8 @@ object GeminiApiClient {
         val effectiveProfile = effectiveProfileId(profileId, hasApiKey = true)
         val primarySpec = specForProfile(effectiveProfile) ?: HELIUM_SPEC
         val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
-        val primaryJpegBase64 = validBitmap?.let { encodeJpegBase64(it, MAX_IMAGE_EDGE, JPEG_QUALITY) }
+        val primaryJpegBase64 = preEncodedJpegBase64?.takeIf { it.isNotEmpty() }
+            ?: validBitmap?.let { encodeJpegBase64(it, MAX_IMAGE_EDGE, JPEG_QUALITY) }
             ?: testOverrideJpegBase64
         val cleanPageText = sanitizeJsonText(pageText)
         val cleanUserRequest = sanitizeJsonText(userRequest)
@@ -1033,7 +1099,8 @@ object GeminiApiClient {
                 }
 
                 val shedImageForCongestion = (priorHttpCode == 503 || priorHttpCode == 429) &&
-                    cleanPageText.length >= RICH_BOARD_TEXT_FOR_503_SLIM_CHARS
+                    cleanPageText.length >= RICH_BOARD_TEXT_FOR_503_SLIM_CHARS &&
+                    !cleanPageText.contains(VISUAL_CLUE_MARKER)
                 val useTextOnlyUnary = retriedTextOnly || shedImageForCongestion
                 val unaryParts = when {
                     useTextOnlyUnary -> textOnlyUserParts
@@ -1064,6 +1131,9 @@ object GeminiApiClient {
                         mediaResolution = unaryMediaResolution
                     )
                     if (unaryRes.visibleText.isNotEmpty()) {
+                        if (unaryRes.hasThoughtActivity) {
+                            onReasoning?.invoke()
+                        }
                         val finalModelId = unaryRes.modelVersion?.takeIf { it.isNotBlank() } ?: servedModelId
                         onModelUsed?.invoke(finalModelId, displayNameForModelId(finalModelId, spec))
                         unaryRes.thoughtSignature?.takeIf { it.isNotBlank() }?.let { sig ->
@@ -1330,7 +1400,13 @@ object GeminiApiClient {
                 stepTypesByIndex?.put(idx, st)
             }
             val sig = stepObj?.optString("signature", "")?.takeIf { it.isNotEmpty() }
-            return SseChunkResult("", true, sig, modelVersion = serverModel)
+            return SseChunkResult(
+                visibleText = "",
+                hasActivity = true,
+                thoughtSignature = sig,
+                modelVersion = serverModel,
+                hasThoughtActivity = st == "thought" || sig != null
+            )
         }
 
         if (eventType == "step.delta" || eventType == "content.delta") {
@@ -1339,21 +1415,24 @@ object GeminiApiClient {
             val delta = obj.optJSONObject("delta") ?: return SseChunkResult("", true, null, modelVersion = serverModel)
             return when (delta.optString("type", "")) {
                 "text" -> {
-                    val visible = if (stepType == "thought") "" else delta.optString("text", "")
+                    val isThought = stepType == "thought"
+                    val visible = if (isThought) "" else delta.optString("text", "")
                     SseChunkResult(
                         visibleText = visible,
                         hasActivity = true,
                         thoughtSignature = null,
-                        modelVersion = serverModel
+                        modelVersion = serverModel,
+                        hasThoughtActivity = isThought
                     )
                 }
                 "thought_signature" -> SseChunkResult(
                     visibleText = "",
                     hasActivity = true,
                     thoughtSignature = delta.optString("signature", "").takeIf { it.isNotEmpty() },
-                    modelVersion = serverModel
+                    modelVersion = serverModel,
+                    hasThoughtActivity = true
                 )
-                else -> SseChunkResult("", true, null, modelVersion = serverModel)
+                else -> SseChunkResult("", true, null, modelVersion = serverModel, hasThoughtActivity = stepType == "thought")
             }
         }
 
@@ -1364,10 +1443,12 @@ object GeminiApiClient {
             if (steps != null) {
                 val sb = StringBuilder()
                 var latestSig: String? = null
+                var sawThought = false
                 for (i in 0 until steps.length()) {
                     val step = steps.optJSONObject(i) ?: continue
                     when (step.optString("type", "")) {
                         "thought" -> {
+                            sawThought = true
                             val sig = step.optString("signature", "")
                             if (sig.isNotEmpty()) latestSig = sig
                         }
@@ -1389,7 +1470,8 @@ object GeminiApiClient {
                     hasActivity = steps.length() > 0 || serverModel != null,
                     thoughtSignature = latestSig,
                     modelVersion = serverModel,
-                    finishReason = interactionObj?.optString("status", "").orEmpty().uppercase(Locale.US)
+                    finishReason = interactionObj?.optString("status", "").orEmpty().uppercase(Locale.US),
+                    hasThoughtActivity = sawThought || latestSig != null
                 )
             }
 
@@ -1397,10 +1479,12 @@ object GeminiApiClient {
             if (outputs != null) {
                 val sb = StringBuilder()
                 var latestSig: String? = null
+                var sawThought = false
                 for (i in 0 until outputs.length()) {
                     val outItem = outputs.optJSONObject(i) ?: continue
                     when (outItem.optString("type", "")) {
                         "thought" -> {
+                            sawThought = true
                             val sig = outItem.optString("signature", "")
                             if (sig.isNotEmpty()) latestSig = sig
                         }
@@ -1412,7 +1496,8 @@ object GeminiApiClient {
                     hasActivity = outputs.length() > 0 || serverModel != null,
                     thoughtSignature = latestSig,
                     modelVersion = serverModel,
-                    finishReason = interactionObj?.optString("status", "").orEmpty().uppercase(Locale.US)
+                    finishReason = interactionObj?.optString("status", "").orEmpty().uppercase(Locale.US),
+                    hasThoughtActivity = sawThought || latestSig != null
                 )
             }
         }
@@ -1466,10 +1551,10 @@ object GeminiApiClient {
         val maxThinkingCeilingMs = AtomicLong(startMs + preUploadAllowanceMs + stage2HeartbeatMs)
         val watchdogDeadlineMs = AtomicLong(startMs + preUploadAllowanceMs)
 
-        fun refreshThinkingHeartbeat() {
+        fun refreshThinkingHeartbeat(notifyReasoning: Boolean = true) {
             val refreshed = (monotonicMs() + stage2HeartbeatMs).coerceAtMost(maxThinkingCeilingMs.get())
             watchdogDeadlineMs.updateAndGet { prev -> maxOf(prev, refreshed) }
-            if (reasoningNotified.compareAndSet(false, true)) {
+            if (notifyReasoning && reasoningNotified.compareAndSet(false, true)) {
                 onReasoning?.invoke()
             }
         }
@@ -1530,7 +1615,8 @@ object GeminiApiClient {
                 throw classifyHttpFailure(code, errBody, spec.displayName, retryAfterHeader)
             }
 
-            refreshThinkingHeartbeat()
+            if (!forceFreshConnection) markConnectionWarm()
+            refreshThinkingHeartbeat(notifyReasoning = false)
 
             suspend fun applyParsed(parsed: SseChunkResult) {
                 parsed.modelVersion?.let(onServerModelVersion)
@@ -1541,7 +1627,7 @@ object GeminiApiClient {
                     }
                     onChunk(parsed.visibleText)
                 } else if (parsed.hasActivity && !firstVisibleTokenReceived.get()) {
-                    refreshThinkingHeartbeat()
+                    refreshThinkingHeartbeat(notifyReasoning = parsed.hasThoughtActivity)
                 }
             }
 
@@ -1659,10 +1745,10 @@ object GeminiApiClient {
         val watchdogDeadlineMs = AtomicLong(startMs + preUploadAllowanceMs)
         var latestFinishReason = ""
 
-        fun refreshThinkingHeartbeat() {
+        fun refreshThinkingHeartbeat(notifyReasoning: Boolean = true) {
             val refreshed = (monotonicMs() + stage2HeartbeatMs).coerceAtMost(maxThinkingCeilingMs.get())
             watchdogDeadlineMs.updateAndGet { prev -> maxOf(prev, refreshed) }
-            if (reasoningNotified.compareAndSet(false, true)) {
+            if (notifyReasoning && reasoningNotified.compareAndSet(false, true)) {
                 onReasoning?.invoke()
             }
         }
@@ -1729,7 +1815,8 @@ object GeminiApiClient {
                 throw classifyHttpFailure(code, errBody, spec.displayName, retryAfterHeader)
             }
 
-            refreshThinkingHeartbeat()
+            if (!forceFreshConnection) markConnectionWarm()
+            refreshThinkingHeartbeat(notifyReasoning = false)
 
             suspend fun applyParsedResult(parsed: SseChunkResult) {
                 parsed.modelVersion?.let(onServerModelVersion)
@@ -1743,7 +1830,7 @@ object GeminiApiClient {
                     }
                     onChunk(parsed.visibleText)
                 } else if (parsed.hasActivity && !firstVisibleTokenReceived.get()) {
-                    refreshThinkingHeartbeat()
+                    refreshThinkingHeartbeat(notifyReasoning = parsed.hasThoughtActivity)
                 }
             }
 
@@ -1827,6 +1914,7 @@ object GeminiApiClient {
             val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return SseChunkResult("", false, null)
             val sb = StringBuilder()
             var anyActivity = false
+            var anyThought = false
             var latestSig: String? = null
             var latestVer: String? = null
             var latestFinish = ""
@@ -1835,6 +1923,7 @@ object GeminiApiClient {
                 val res = parseSseChunk(elem.toString(), modelLabel)
                 if (res.visibleText.isNotEmpty()) sb.append(res.visibleText)
                 if (res.hasActivity) anyActivity = true
+                if (res.hasThoughtActivity) anyThought = true
                 if (!res.thoughtSignature.isNullOrBlank()) latestSig = res.thoughtSignature
                 if (!res.modelVersion.isNullOrBlank()) latestVer = res.modelVersion
                 if (res.finishReason.isNotEmpty()) latestFinish = res.finishReason
@@ -1844,7 +1933,8 @@ object GeminiApiClient {
                 hasActivity = anyActivity,
                 thoughtSignature = latestSig,
                 modelVersion = latestVer,
-                finishReason = latestFinish
+                finishReason = latestFinish,
+                hasThoughtActivity = anyThought
             )
         }
         return parseSseChunk(trimmed, modelLabel)
@@ -1865,7 +1955,8 @@ object GeminiApiClient {
         val hasActivity: Boolean,
         val thoughtSignature: String?,
         val modelVersion: String? = null,
-        val finishReason: String = ""
+        val finishReason: String = "",
+        val hasThoughtActivity: Boolean = false
     )
 
     private fun isInvalidApiKeyError(apiMsg: String, rawBody: String): Boolean =
@@ -1961,7 +2052,8 @@ object GeminiApiClient {
             hasActivity = sawThought || hasMetaActivity || parts != null,
             thoughtSignature = latestSignature,
             modelVersion = serverModelVersion,
-            finishReason = finishReason
+            finishReason = finishReason,
+            hasThoughtActivity = sawThought || latestSignature != null
         )
     }
 
