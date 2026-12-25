@@ -1,3 +1,19 @@
+# Dailies 1.16.13
+
+Hardens **Gemini Helium** (`gemini-helium`) against Google AI Studio Free Tier `503` high-demand spikes in **Agentic Assistance** with spaced spike-riding backoff (`1.6s → 3.6s` + jitter, zero latency penalty on healthy `t = 0ms` requests), `2×–4×` lighter multimodal vision prefill token slots (`560` → `280` → `0` tokens on rich DOM puzzle boards), and automatic last-resort brownout failover across separate Free Tier TPU pools (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash-lite`) while keeping **Gemini Helium** primary on every turn. It installs over 1.16.12 and keeps all your games, scores, API key, and settings. If you're on 1.16.12, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Gemini Helium (`gemini-helium`) `503` High-Demand Spike Resilience, Vision Prefill Slimming & Last-Resort Brownout Failover.**
+  - **Spaced `503` spike-riding backoff & fixed unary gap**: Healthy requests continue firing immediately (`t = 0ms`) over `POST /v1beta/interactions` on `gemini-helium`. When Google returns `503` high demand, retries now wait `1.6s → 3.6s → 6.5s` (+ jitter, honoring explicit server `Retry-After` / `retryDelay` headers) across `/v1beta/interactions` → `:streamGenerateContent` → unary `:generateContent` instead of burning all 3 attempts inside `< 0.8s`, giving 3–6s Free Tier capacity dips enough time to clear on Gemini Helium itself.
+  - **Progressive vision prefill token slimming (`1,120 → 560 → 280 → 0` tokens)**: Set explicit `"resolution": "medium"` (`560` vision tokens vs. the `1,120`-token unspecified default) on initial `/v1beta/interactions` screenshots, stepped down to `"MEDIA_RESOLUTION_LOW"` (`280` tokens, `640px` JPEG) + `"MINIMAL"` thinking on `503` Retry #1, and shed the redundant screenshot to **text-only (`0` vision tokens)** on final Helium unary Retry #2 whenever `<board_context>` already captured rich DOM puzzle text (`>= 200` chars) while preserving the `280`-token image for visual/canvas games.
+  - **Automatic last-resort cross-pool brownout failover**: Kept `Gemini Helium` primary on every new turn (`Auto` and legacy saved Hydrogen profiles still route directly to `api:gemini-helium`), while adding a single-turn escape hatch across separate Free Tier model pools (`gemini-4-hydrogen` with `"MINIMAL" → "LOW"` thinking clamping → `gemini-3.8-flash` → `gemini-3.5-flash-lite`) strictly after all 3 `gemini-helium` attempts fail with `503`/`429` or hit Helium's daily RPD limit.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.12
 
 Eliminates duplicate answers and multi-second response delays in **Agentic Assistance** by routing **Gemini Helium** (`gemini-helium`) directly to Google AI Studio's low-latency `/v1beta/interactions` endpoint on the first attempt, cancelling throttled `32ms` live-render frames on stream completion, and dropping unused thought-summary & double-rescale overhead. It installs over 1.16.11 and keeps all your games, scores, API key, and settings. If you're on 1.16.11, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

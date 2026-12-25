@@ -122,37 +122,48 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun fallbackChainFor_neverFallsBackAwayFromHeliumAndUpgradesNonHeliumToHelium() {
+    fun fallbackChainFor_keepsHeliumPrimaryAndAddsLastResortSeparatePoolEscapeHatches() {
         val helium = GeminiApiClient.specForProfile("api:gemini-helium")!!
         assertEquals(
-            listOf("api:gemini-helium"),
-            GeminiApiClient.fallbackChainFor(helium).map { it.profileId }
+            listOf("gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(helium).map { it.modelId }
         )
-        assertEquals(null, GeminiApiClient.fallbackSpecFor(helium))
+        assertEquals("gemini-4-hydrogen", GeminiApiClient.fallbackSpecFor(helium)?.modelId)
+        assertEquals("Gemini 4 Hydrogen", GeminiApiClient.displayNameForModelId("models/gemini-4-hydrogen-001"))
+        assertEquals("Gemini 4 Hydrogen", GeminiNanoHelper.formatModelName("gemini-4-hydrogen"))
 
-        // Legacy Hydrogen profile maps directly to Helium and also never falls back to other models
+        // Legacy saved Hydrogen profile still normalizes directly to Gemini Helium as primary!
         val migratedHydrogen = GeminiApiClient.specForProfile("api:gemini-4-hydrogen")!!
         assertEquals("api:gemini-helium", migratedHydrogen.profileId)
+        assertEquals("gemini-helium", migratedHydrogen.modelId)
+
+        // Non-Helium manual selections fail over upward to Gemini Helium first, then separate brownout pools
+        val flash38 = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
         assertEquals(
-            listOf("api:gemini-helium"),
-            GeminiApiClient.fallbackChainFor(migratedHydrogen).map { it.profileId }
+            listOf("gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"),
+            GeminiApiClient.fallbackChainFor(flash38).map { it.modelId }
         )
 
-        // Non-Helium manual selections fail over upward to Gemini Helium and stay there
-        for (id in listOf("api:gemini-3.8-flash", "api:gemini-3.6-flash", "api:gemini-3.5-flash-lite")) {
-            val spec = GeminiApiClient.specForProfile(id)!!
-            assertEquals(
-                listOf(id, "api:gemini-helium"),
-                GeminiApiClient.fallbackChainFor(spec).map { it.profileId }
-            )
+        // Strict Helium-only mode remains configurable for isolated tests
+        GeminiApiClient.enableCrossModelFallbackForHelium = false
+        try {
+            assertEquals(listOf("gemini-helium"), GeminiApiClient.fallbackChainFor(helium).map { it.modelId })
+            assertEquals(null, GeminiApiClient.fallbackSpecFor(helium))
+        } finally {
+            GeminiApiClient.resetTestConfig()
         }
     }
 
     @Test
-    fun buildGenerationConfigJson_usesRightSized4kOutputOmitsThoughtSummariesByDefaultAndOmitsTemperatureOnHelium() {
+    fun buildGenerationConfigJson_usesRightSized4kOutputMediaResolutionAndClampsThinkingPerModelFamily() {
         val helium = GeminiApiClient.HELIUM_SPEC
-        val heliumHigh = GeminiApiClient.buildGenerationConfigJson(helium, "HIGH")
+        val heliumHigh = GeminiApiClient.buildGenerationConfigJson(
+            helium,
+            "HIGH",
+            mediaResolution = "MEDIA_RESOLUTION_MEDIUM"
+        )
         assertEquals(4_096, heliumHigh.getInt("maxOutputTokens"))
+        assertEquals("MEDIA_RESOLUTION_MEDIUM", heliumHigh.getString("mediaResolution"))
         assertEquals("HIGH", heliumHigh.getJSONObject("thinkingConfig").getString("thinkingLevel"))
         assertFalse(heliumHigh.getJSONObject("thinkingConfig").has("includeThoughts"))
         assertFalse(heliumHigh.has("temperature"))
@@ -164,11 +175,32 @@ class AgenticAssistanceTest {
         assertEquals(4_096, heliumDefault.getInt("maxOutputTokens"))
         assertFalse(heliumDefault.has("thinkingConfig"))
         assertFalse(heliumDefault.has("temperature"))
+        assertFalse(heliumDefault.has("mediaResolution"))
+
+        // Gemini 4 Hydrogen clamps MINIMAL -> LOW (since Gemini 4 supports LOW..XHIGH) and omits temperature
+        val hydrogenMinimalClamped = GeminiApiClient.buildGenerationConfigJson(
+            GeminiApiClient.HYDROGEN_FALLBACK_SPEC,
+            "MINIMAL",
+            mediaResolution = "MEDIA_RESOLUTION_LOW"
+        )
+        assertEquals("LOW", hydrogenMinimalClamped.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertEquals("MEDIA_RESOLUTION_LOW", hydrogenMinimalClamped.getString("mediaResolution"))
+        assertFalse(hydrogenMinimalClamped.has("temperature"))
+        val hydrogenNoThinking = GeminiApiClient.buildGenerationConfigJson(GeminiApiClient.HYDROGEN_FALLBACK_SPEC, null)
+        assertFalse(hydrogenNoThinking.has("temperature"))
+
+        // Interactions API image blocks explicitly set 560-token "medium" initially and 280-token "low" on retry
+        val medInteractions = GeminiApiClient.buildInteractionsInputJson(emptyList(), "YmFzZTY0", "Where?", "medium")
+        assertEquals("medium", medInteractions.getJSONObject(0).getString("resolution"))
+        val lowInteractions = GeminiApiClient.buildInteractionsInputJson(emptyList(), "YmFzZTY0", "Where?", "low")
+        assertEquals("low", lowInteractions.getJSONObject(0).getString("resolution"))
 
         val flash = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
         val flashNoThinking = GeminiApiClient.buildGenerationConfigJson(flash, null)
         assertEquals(4_096, flashNoThinking.getInt("maxOutputTokens"))
         assertTrue(flashNoThinking.has("temperature"))
+        val flashXhighClamped = GeminiApiClient.buildGenerationConfigJson(flash, "XHIGH")
+        assertEquals("HIGH", flashXhighClamped.getJSONObject("thinkingConfig").getString("thinkingLevel"))
 
         assertEquals("MEDIUM", GeminiApiClient.stepDownThinkingLevel("HIGH", isHelium = true))
         assertEquals("LOW", GeminiApiClient.stepDownThinkingLevel("MEDIUM", isHelium = true))
@@ -183,7 +215,7 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun parseRetryDelayMs_honorsRetryAfterHeaderRpcRetryDelayAndFastLowLatencyBackoff() {
+    fun parseRetryDelayMs_honorsExplicitServerHintsAndSpaced503SpikeRidingBackoff() {
         assertEquals(3_000L, GeminiApiClient.parseRetryDelayMs("3", "", 429, 0))
         assertEquals(
             1_500L,
@@ -194,10 +226,13 @@ class AgenticAssistanceTest {
                 0
             )
         )
-        assertEquals(1_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
-        assertEquals(3_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 1))
-        assertEquals(650L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
-        assertEquals(1_600L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 1))
+        assertEquals(0L, GeminiApiClient.parseExplicitServerRetryDelayMs(null, "{}"))
+        assertEquals(2_200L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
+        assertEquals(4_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 1))
+        assertEquals(7_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 2))
+        assertEquals(1_600L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
+        assertEquals(3_600L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 1))
+        assertEquals(6_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 2))
     }
 
     @Test
@@ -698,7 +733,7 @@ class AgenticAssistanceTest {
 
             assertEquals("Solved on Helium after retries!", out.toString())
             assertFalse(fallbackTriggered)
-            assertEquals(listOf(1), retryAttempts)
+            assertEquals(listOf(1, 2), retryAttempts)
             // Every single attempt stayed strictly on gemini-helium!
             assertEquals(
                 listOf(
@@ -1015,31 +1050,49 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_heliumFailsFastOnDailyQuotaAndSurfacesExactServerErrorInsteadOfMaskingWithTimeout() = kotlinx.coroutines.runBlocking {
-        val mode = java.util.concurrent.atomic.AtomicReference("DAILY_QUOTA")
+    fun liveHttp_heliumFailsFastOnDailyQuotaFailsOverAcrossPoolsAndSurfacesExactServerError() = kotlinx.coroutines.runBlocking {
+        val mode = java.util.concurrent.atomic.AtomicReference("DAILY_QUOTA_ALL_POOLS")
         val callCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val requestedPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
 
         server.createContext("/") { ex ->
             val n = callCount.incrementAndGet()
+            val path = ex.requestURI.path
+            requestedPaths.add(path)
             ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
-            if (mode.get() == "DAILY_QUOTA") {
-                val err = """{"error":{"code":429,"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}""".toByteArray(Charsets.UTF_8)
-                ex.sendResponseHeaders(429, err.size.toLong())
-                ex.responseBody.use { it.write(err) }
-            } else {
-                if (n == 1) {
-                    // First attempt (/v1beta/interactions) stalls and triggers watchdog timeout
-                    try {
-                        Thread.sleep(900)
-                    } catch (_: InterruptedException) {}
-                    runCatching { ex.close() }
-                } else {
-                    // Subsequent calls return concrete 503 high demand from Google
-                    val err = """{"error":{"code":503,"message":"This model is currently experiencing high demand."}}""".toByteArray(Charsets.UTF_8)
-                    ex.sendResponseHeaders(503, err.size.toLong())
+            when (mode.get()) {
+                "DAILY_QUOTA_ALL_POOLS" -> {
+                    val err = """{"error":{"code":429,"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}""".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(429, err.size.toLong())
                     ex.responseBody.use { it.write(err) }
+                }
+                "HELIUM_DAILY_QUOTA_HYDROGEN_OK" -> {
+                    if (path == "/v1beta/interactions") {
+                        val err = """{"error":{"code":429,"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}""".toByteArray(Charsets.UTF_8)
+                        ex.sendResponseHeaders(429, err.size.toLong())
+                        ex.responseBody.use { it.write(err) }
+                    } else {
+                        val sse = ("""data: {"modelVersion":"gemini-4-hydrogen","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Answered on Hydrogen after Helium RPD cap!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                        ex.responseHeaders.add("Content-Type", "text/event-stream")
+                        ex.sendResponseHeaders(200, sse.size.toLong())
+                        ex.responseBody.use { it.write(sse) }
+                    }
+                }
+                else -> {
+                    if (n == 1) {
+                        // First attempt (/v1beta/interactions) stalls and triggers watchdog timeout
+                        try {
+                            Thread.sleep(900)
+                        } catch (_: InterruptedException) {}
+                        runCatching { ex.close() }
+                    } else {
+                        // Subsequent calls return concrete 503 high demand from Google
+                        val err = """{"error":{"code":503,"message":"This model is currently experiencing high demand."}}""".toByteArray(Charsets.UTF_8)
+                        ex.sendResponseHeaders(503, err.size.toLong())
+                        ex.responseBody.use { it.write(err) }
+                    }
                 }
             }
         }
@@ -1050,7 +1103,8 @@ class AgenticAssistanceTest {
             GeminiApiClient.heliumStage1ConnectTimeoutMs = 250L
             GeminiApiClient.maxRetryDelayCapMs = 20L
 
-            // 1. Daily quota exhaustion on primary /v1beta/interactions must fail fast in 1 request with 0 futile retries!
+            // 1. Daily quota exhaustion on Helium fails fast in 1 request per pool (0 internal retries!)
+            //    and surfaces Gemini Helium's primary RPD diagnostic if every pool is exhausted.
             var dailyRetries = 0
             var dailyMsg = ""
             try {
@@ -1066,11 +1120,42 @@ class AgenticAssistanceTest {
             } catch (e: Throwable) {
                 dailyMsg = e.message.orEmpty()
             }
-            assertEquals(1, callCount.get())
+            assertEquals(
+                listOf(
+                    "/v1beta/interactions",
+                    "/v1beta/models/gemini-4-hydrogen:streamGenerateContent",
+                    "/v1beta/models/gemini-3.8-flash:streamGenerateContent",
+                    "/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent"
+                ),
+                requestedPaths
+            )
             assertEquals(0, dailyRetries)
-            assertTrue(dailyMsg.contains("daily free-tier request limit reached"))
+            assertTrue("Expected Gemini Helium RPD diagnostic, got: $dailyMsg", dailyMsg.contains("Gemini Helium daily free-tier request limit reached"))
 
-            // 2. Concrete 503 high-demand reason from later attempts must NOT be hidden behind Attempt 1's timeout!
+            // 2. When only Gemini Helium's RPD is exhausted, Hydrogen's separate Free Tier pool answers in 1 hop!
+            requestedPaths.clear()
+            callCount.set(0)
+            mode.set("HELIUM_DAILY_QUOTA_HYDROGEN_OK")
+            val rpdFallbackOut = StringBuilder()
+            var rpdFallbackModel = ""
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Clue",
+                gameName = "Wordle",
+                userRequest = "Guess?",
+                onModelUsed = { _, label -> rpdFallbackModel = label }
+            ).collect { rpdFallbackOut.append(it) }
+            assertEquals("Answered on Hydrogen after Helium RPD cap!", rpdFallbackOut.toString())
+            assertEquals("Gemini 4 Hydrogen", rpdFallbackModel)
+            assertEquals(
+                listOf("/v1beta/interactions", "/v1beta/models/gemini-4-hydrogen:streamGenerateContent"),
+                requestedPaths
+            )
+
+            // 3. Concrete 503 high-demand reason from Helium attempts is preserved instead of Attempt 1's timeout!
+            requestedPaths.clear()
             callCount.set(0)
             mode.set("TIMEOUT_THEN_503")
             var highDemandMsg = ""
@@ -1086,7 +1171,186 @@ class AgenticAssistanceTest {
             } catch (e: Throwable) {
                 highDemandMsg = e.message.orEmpty()
             }
-            assertTrue("Expected high-demand 503 message, got: $highDemandMsg", highDemandMsg.contains("experiencing high demand on Google's servers (503)"))
+            assertTrue(
+                "Expected Gemini Helium high-demand 503 message, got: $highDemandMsg",
+                highDemandMsg.contains("Gemini Helium is experiencing high demand on Google's servers (503)")
+            )
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumRidesOut503SpikesSlimsVisionAndFailsOverToSeparatePoolsDuringSustainedBrownout() = kotlinx.coroutines.runBlocking {
+        val mode = java.util.concurrent.atomic.AtomicReference("TRANSIENT_2X_503_RECOVER_ON_HELIUM_UNARY")
+        val callSequence = java.util.Collections.synchronizedList(mutableListOf<Pair<String, org.json.JSONObject>>())
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            val bodyJson = org.json.JSONObject(ex.requestBody.bufferedReader(Charsets.UTF_8).readText())
+            callSequence.add(path to bodyJson)
+
+            val err503 = """{"error":{"code":503,"message":"This model is currently experiencing high demand."}}""".toByteArray(Charsets.UTF_8)
+            when (mode.get()) {
+                "TRANSIENT_2X_503_RECOVER_ON_HELIUM_UNARY" -> {
+                    if (path == "/v1beta/models/gemini-helium:generateContent") {
+                        val ok = """{"modelVersion":"models/gemini-helium-001","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Recovered on Gemini Helium unary!"}]}}]}""".toByteArray(Charsets.UTF_8)
+                        ex.responseHeaders.add("Content-Type", "application/json")
+                        ex.sendResponseHeaders(200, ok.size.toLong())
+                        ex.responseBody.use { it.write(ok) }
+                    } else {
+                        ex.responseHeaders.add("Content-Type", "application/json")
+                        ex.sendResponseHeaders(503, err503.size.toLong())
+                        ex.responseBody.use { it.write(err503) }
+                    }
+                }
+                "SUSTAINED_HELIUM_AND_HYDROGEN_503_FLASH_OK" -> {
+                    if (path == "/v1beta/models/gemini-3.8-flash:streamGenerateContent") {
+                        val sse = ("""data: {"modelVersion":"models/gemini-3.8-flash-001","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Solved via 3.8 Flash during Helium brownout!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                        ex.responseHeaders.add("Content-Type", "text/event-stream")
+                        ex.sendResponseHeaders(200, sse.size.toLong())
+                        ex.responseBody.use { it.write(sse) }
+                    } else {
+                        ex.responseHeaders.add("Content-Type", "application/json")
+                        ex.sendResponseHeaders(503, err503.size.toLong())
+                        ex.responseBody.use { it.write(err503) }
+                    }
+                }
+                else -> {
+                    val sse = ("""event: step.start""" + "\n" +
+                        """data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}""" + "\n\n" +
+                        """event: step.delta""" + "\n" +
+                        """data: {"index":0,"delta":{"type":"text","text":"Back on primary Gemini Helium!"},"event_type":"step.delta"}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "text/event-stream")
+                    ex.sendResponseHeaders(200, sse.size.toLong())
+                    ex.responseBody.use { it.write(sse) }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 25L
+            GeminiApiClient.testOverrideJpegBase64 = "ZmFrZV9qcGVnX2J5dGVz"
+
+            val richDomBoardText = "Remaining words on board: " +
+                "APPLE, BANANA, CHERRY, DATE, ELDERBERRY, FIG, GRAPE, HONEYDEW, " +
+                "KIWI, LEMON, MANGO, NECTARINE, ORANGE, PAPAYA, QUINCE, RASPBERRY. " +
+                "Solved Group 1 (Yellow): CITRUS FRUITS. Mistakes remaining: 3 of 4."
+            assertTrue(richDomBoardText.length >= GeminiApiClient.RICH_BOARD_TEXT_FOR_503_SLIM_CHARS)
+
+            // Scenario A: 2-attempt 503 spike clears on Attempt #3 (unary Gemini Helium) with progressive vision slimming!
+            val retriesA = mutableListOf<Int>()
+            val fallbacksA = mutableListOf<String>()
+            var modelLabelA = ""
+            val outA = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = richDomBoardText,
+                gameName = "Connections",
+                userRequest = "Give me one group",
+                onRetry = { _, attempt -> retriesA.add(attempt) },
+                onFallback = { spec -> fallbacksA.add(spec.modelId) },
+                onModelUsed = { _, label -> modelLabelA = label }
+            ).collect { outA.append(it) }
+
+            assertEquals("Recovered on Gemini Helium unary!", outA.toString())
+            assertEquals("Gemini Helium", modelLabelA)
+            assertEquals(listOf(1, 2), retriesA)
+            assertTrue("Should stay 100% on Gemini Helium when unary recovers!", fallbacksA.isEmpty())
+            assertEquals(
+                listOf(
+                    "/v1beta/interactions",
+                    "/v1beta/models/gemini-helium:streamGenerateContent",
+                    "/v1beta/models/gemini-helium:generateContent"
+                ),
+                callSequence.map { it.first }
+            )
+            // Verify progressive vision token slimming across the 3 Helium attempts:
+            // Attempt 1 (/v1beta/interactions): image present with `"resolution": "medium"` (560 tokens vs 1,120 default)
+            val req1Input = callSequence[0].second.getJSONArray("input")
+            assertEquals("image", req1Input.getJSONObject(0).getString("type"))
+            assertEquals("medium", req1Input.getJSONObject(0).getString("resolution"))
+            // Attempt 2 (:streamGenerateContent): image present with `"mediaResolution": "MEDIA_RESOLUTION_LOW"` (280 tokens) + MINIMAL thinking
+            val req2Gen = callSequence[1].second.getJSONObject("generationConfig")
+            assertEquals("MEDIA_RESOLUTION_LOW", req2Gen.getString("mediaResolution"))
+            assertEquals("MINIMAL", req2Gen.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+            val req2Parts = callSequence[1].second.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+            assertEquals(2, req2Parts.length()) // inline_data + text
+            // Attempt 3 (:generateContent): rich DOM board text >= 200 chars -> shed redundant image to 0 vision tokens!
+            val req3Gen = callSequence[2].second.getJSONObject("generationConfig")
+            assertFalse(req3Gen.has("mediaResolution"))
+            val req3Parts = callSequence[2].second.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+            assertEquals(1, req3Parts.length()) // text-only!
+            assertTrue(req3Parts.getJSONObject(0).getString("text").contains("APPLE, BANANA"))
+
+            // Scenario B: Sustained 503 brownout across all 3 Helium attempts AND Hydrogen -> fails over cleanly to 3.8 Flash!
+            // Also use short canvas-game text (< 200 chars) to verify visual games KEEP the 280-token image on every attempt!
+            callSequence.clear()
+            mode.set("SUSTAINED_HELIUM_AND_HYDROGEN_503_FLASH_OK")
+            val fallbacksB = mutableListOf<String>()
+            var modelLabelB = ""
+            val outB = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Round 3 / 5", // < 200 chars (visual/canvas panorama game)
+                gameName = "Farflung",
+                userRequest = "What country is this?",
+                onFallback = { spec -> fallbacksB.add(spec.modelId) },
+                onModelUsed = { _, label -> modelLabelB = label }
+            ).collect { outB.append(it) }
+
+            assertEquals("Solved via 3.8 Flash during Helium brownout!", outB.toString())
+            assertEquals("Gemini 3.8 Flash", modelLabelB)
+            assertEquals(listOf("gemini-4-hydrogen", "gemini-3.8-flash"), fallbacksB)
+            assertEquals(
+                listOf(
+                    "/v1beta/interactions",
+                    "/v1beta/models/gemini-helium:streamGenerateContent",
+                    "/v1beta/models/gemini-helium:generateContent",
+                    "/v1beta/models/gemini-4-hydrogen:streamGenerateContent",
+                    "/v1beta/models/gemini-3.8-flash:streamGenerateContent"
+                ),
+                callSequence.map { it.first }
+            )
+            // Visual game (< 200 chars) kept image on Helium unary (#3), Hydrogen (#4, clamped to LOW!), and 3.8 Flash (#5, MINIMAL!)
+            val unaryVisualParts = callSequence[2].second.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+            assertEquals(2, unaryVisualParts.length())
+            assertEquals("MEDIA_RESOLUTION_LOW", callSequence[2].second.getJSONObject("generationConfig").getString("mediaResolution"))
+
+            val hydrogenGen = callSequence[3].second.getJSONObject("generationConfig")
+            assertEquals("LOW", hydrogenGen.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+            assertEquals("MEDIA_RESOLUTION_LOW", hydrogenGen.getString("mediaResolution"))
+            assertFalse(hydrogenGen.has("temperature"))
+
+            val flashGen = callSequence[4].second.getJSONObject("generationConfig")
+            assertEquals("MINIMAL", flashGen.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+            assertEquals("MEDIA_RESOLUTION_LOW", flashGen.getString("mediaResolution"))
+
+            // Scenario C: Next turn starts RIGHT BACK on primary Gemini Helium (/v1beta/interactions)!
+            callSequence.clear()
+            mode.set("HELIUM_HEALTHY_AGAIN")
+            var modelLabelC = ""
+            val outC = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Round 4 / 5",
+                gameName = "Farflung",
+                userRequest = "Where now?",
+                onModelUsed = { _, label -> modelLabelC = label }
+            ).collect { outC.append(it) }
+            assertEquals("Back on primary Gemini Helium!", outC.toString())
+            assertEquals("Gemini Helium", modelLabelC)
+            assertEquals(listOf("/v1beta/interactions"), callSequence.map { it.first })
         } finally {
             GeminiApiClient.resetTestConfig()
             server.stop(0)
