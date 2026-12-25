@@ -5,13 +5,11 @@ cdn.datatables.net
 content.ingbank.pl
 download.adguard.com
 injections.adguard.org
-krebsonsecurity.com
 local.adguard.org
 login.gaijin.net
 pgpartner.com
 puma.112.2o7.net
 redirect.disqus.com
-s-plugins.wordpress.org
 s1.wp.com
 stats.britishbaseball.org.uk
 thumbor.thedailymeal.com
