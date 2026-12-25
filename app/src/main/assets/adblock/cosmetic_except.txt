@@ -1,5 +1,4 @@
 *	.ADV320_50_100
-*	.ad-box
 *	.ad-space
 *	.ad-top-728
 *	.ads_banner
@@ -145,6 +144,7 @@ animevietsub.id	.ad-space:not(.textads)
 animevietsub.id	.ad_unit
 animezone.pl	.myTestAd
 anobii.com	.advertisment
+anobii.com	.sponsored-ad
 anonymousemail.me	.adsense
 anonymousemail.me	ins.adsbygoogle[data-ad-client]
 anonymousemail.me	ins.adsbygoogle[data-ad-slot]
@@ -169,6 +169,7 @@ area.waffi.cloud	.adzone
 arkadium.com	display-ad-component
 arkadium.com	div[class^="Ad-adContainer"]
 aruble.net	.ad-placement
+aruble.net	.sponsored_ad
 ascii.jp	.adrect
 asianhobbyist.com	#adSense
 asiaon.top	#ad-top
@@ -355,7 +356,6 @@ catb.org	#banner-ad
 cdn.m-78.jp	.ad-panel
 cdromance.com	ins.adsbygoogle[data-ad-client]
 cdromance.com	ins.adsbygoogle[data-ad-slot]
-celebsepna.com	#adSense
 ceneo.pl	.ado-top-billboard
 cercopes-z.com	ins.adsbygoogle[data-ad-client]
 cercopes-z.com	ins.adsbygoogle[data-ad-slot]
@@ -367,7 +367,7 @@ chaturflix.cam	.sponsored-ad
 cheapassgamer.com	.top.ad
 cheapovegas.com	a[href*="/www/delivery/"]
 cheatography.com	#bottomAd
-check-plagiarism.com	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+check-plagiarism.com	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 cheddar.tv	.cnx-player-wrapper
 chimicamo.org	#adSense
 chron.com	[name^="google_ads_iframe"]
@@ -469,6 +469,7 @@ deployhappiness.com	.category-ad:not(html):not(body)
 desirefx.me	#adSense
 desktophut.com	#adSense
 detik.com	.banner_reg
+deve-point.com	.google-ad
 developers.google.com	#google-ads
 dez.ro	#ad-carousel
 di.se	.di_panorama-wrapper, .site-header__panorama, .di_panorama__isAdLabel, .discount-box, .campaign-ad-box, .di_start__teaser-placeholder, .di_teaser-flak-planbokskoll, .di_teaser-flak-container--native, .native-box, .bandit-box__teaser--native, a[href*="/brandstudio"], .service-box, .brand-studio-box, .native-article
@@ -497,6 +498,8 @@ dogva.com	.node-ad
 domhouse.it	ins.adsbygoogle[data-ad-slot]
 domodedovo.ru	#adBanner1
 domodedovo.ru	#adLink1
+donghuaworld.com	.ad-space:not(.textads)
+donghuaworld.com	.adunit
 doodle.com	.AdsLayout
 doodle.com	.AdsSlot
 doodle.com	.googleAd
@@ -535,6 +538,8 @@ durhamregion.com	.textAd
 durhamregion.com	.text_ad
 durhamregion.com	.text_ads
 dust-sounds.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
+dzapk.com	.ad-unit:not(.textads)
+dzapk.com	.google-ads
 e-jpccs.jp	#advertise
 e-jpccs.jp	#rightad
 earmilk.com	#adSense
@@ -542,7 +547,7 @@ earth.com	[class^="s2nPlayer"]
 easytutoriel.com	#adSense
 ebates.ca	.google-ads
 ebaumsworld.com	.promoAd
-ebay.*	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+ebay.*	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 ebay.co.uk	.adv
 ebay.com	.adv
 ebay.de	.adv
@@ -628,14 +633,15 @@ falpus.com	.ad-inner
 falpus.com	.ads-container
 faq.ph	#adSense
 faravirusi.com	.category-ad:not(html):not(body)
+fareeqx.com	.ad-slot
 faskil.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
 fastjobs.sg	.adbox
-fastssh.com	.ad-box:not(#ad-banner):not(:empty)
 fastssh.com	.ad-wrapper
 fbsub.de	.advertiser
 fcbarcelona.dk	#article_ad
 fenlandcitizen.co.uk	.mpu
 fetchpik.com	.ad-unit:not(.textads)
+fextralife.com	.affiliate:not(body)
 ff14-tools.com	.ad-slot
 fiatclub.eu	.reklama
 filecr.com	.ad-unit:not(.textads)
@@ -680,6 +686,7 @@ flat-ads.com	.ad-img
 flightaware.com	.sticky-footer-ad
 flightview.com	.ad-160-600
 fluidtopics.com	div.rendered[id][class*=" "]:not([id*="captcha"]):not(.cell-container)
+focus-news.net	#ads-container
 fontawesome.com	.fa-ad
 fontspace.com	.container-ads
 fooak.com	.ad-inner
@@ -713,7 +720,7 @@ freevocabulary.com	#adWrap
 freevoipdeal.com	.content_ads
 freevpn4you.net	#adBanner:not([style^="position: absolute; left: -5000px"]):not([data-testid="adBlockTest"])
 freevpshere.com	#leaderboard.ad
-freevpshere.com	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+freevpshere.com	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 freewebcart.com	.ad-wrap:not(#google_ads_iframe_checktag)
 freexcafe.com	a[href^="http://refer.ccbill.com/cgi-bin/clicks.cgi?"]
 friendproject.net	.ad-top
@@ -773,7 +780,7 @@ gktoday.in	#adSense
 gktoday.in	#google-ads
 gktoday.in	.adsense
 gktoday.in	.sponsored
-globalnews.ca	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+globalnews.ca	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 globalsecurity.org	#adtop
 globaltv.com	.topAds
 globsads.com	[href^="http://globsads.com/"]
@@ -1079,7 +1086,6 @@ gumtree.co.za	.menu-ads
 gumtree.com.au	[data-ad-name]
 gwiazdy.wp.pl	.pub_300x250
 gwiazdy.wp.pl	.text_ads
-gyanitheme.com	.banner-728x90
 haafedk2.com	.ad-unit:not(.textads)
 haafedk2.com	.adzone
 haafedkgsm.com	.ad-unit:not(.textads)
@@ -1148,7 +1154,6 @@ honor.com	.ad-wrap:not(#google_ads_iframe_checktag)
 hotcars.com	.AdSense
 houseofblogger.com	.showads
 houstonchronicle.com	[name^="google_ads_iframe"]
-howdy.id	.ad-box:not(#ad-banner):not(:empty)
 howdy.id	.ad-wrapper
 howtogeek.com	.ad-current
 howtogeek.com	.ad-zone-container
@@ -1179,7 +1184,6 @@ ianseo.net	.ad-container
 ianseo.net	.ad-left
 icube.ru	.top-banners
 idalponse.blogspot.com	#adcontent
-idilyazar.com	.ads_wrapper
 idownloadblog.com	.custom-ad
 idownloadblog.com	.header-ad
 iedrc.org	.home-ad
@@ -1313,8 +1317,7 @@ jixo.online	.ads-container
 jkmk.net	#adSense
 jneurosci.org	.region-ad-top
 job-draft.com	.top-banners
-job.inshokuten.com	.ad-area:not(.text-ad)
-job.inshokuten.com	.ad-box:not(#ad-banner):not(:empty)
+job.inshokuten.com	.ad-area:not(.ad-box, .text-ad)
 job.inshokuten.com	.ad-content
 job.inshokuten.com	.ad-title
 jobnoid.net	.ad-unit:not(.textads)
@@ -1530,7 +1533,7 @@ microsoftsecurityinsights.com	iframe[width="100%"][height="90"]
 middletownpress.com	[name^="google_ads_iframe"]
 milf300.com	.ads-link
 milfordmirror.com	[name^="google_ads_iframe"]
-minecraft-heads.com	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+minecraft-heads.com	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 minkch.com	.header-ad
 minorpatch.com	.AdBox
 mirrorace.com	.uk-margin-bottom
@@ -1625,7 +1628,6 @@ muskokaregion.com	.text_ads
 muzines.co.uk	.ad_main
 mxplayer.in	[id^="div-gpt-ad"]
 mxplayer.in	div[id^="div-gpt-"]
-myfxbook.com	.ad-box:not(#ad-banner):not(:empty)
 myfxbook.com	a[href^="https://pubads.g.doubleclick.net/"]
 myhouseabroad.com	.ad_item
 myip.ms	.google_ads
@@ -1654,6 +1656,9 @@ mypolitics.pl	.fade-enter-done
 mysanantonio.com	[name^="google_ads_iframe"]
 mystore.com	[href^="https://mystore.com/"] > img
 mytempsms.com	#container-ad
+myupload.us	.pub_300x250:not(html,body,:empty)
+myupload.us	.text-ad:not(html,body,:empty)
+myupload.us	.textAd:not(html,body,:empty)
 namesecure.com	.adHolder
 napolivillage.com	.td-ad-background-link
 nareshalka.com	#adModal
@@ -1671,7 +1676,7 @@ neos-easygames.com	#ad_block
 neowin.net	#ipsLayout_contentWrapper > .ipsResponsive_hidePhone
 net11.cc	.ad-unit:not(.textads)
 netafull.net	.category-ad:not(html):not(body)
-netmile.co.jp	.ad-area:not(.text-ad)
+netmile.co.jp	.ad-area:not(.ad-box, .text-ad)
 netspeed.com.tr	#adWrapper
 nettimokki.com	.ad_caption
 new.lewd.ninja	.stargate
@@ -1840,6 +1845,7 @@ omglyrics.com	#adSense
 on4t.com	.ad-container
 onlinemschool.com	#oms_left
 onliner.by	[id*="ScriptRoot"]
+onlymilfporn.com	.ad-link
 onurcici.com	#adSense
 onvasortir.com	#my-smartadserver
 oogiri-chaya.com	.adsText
@@ -1921,7 +1927,6 @@ parrysound.com	.text-ads
 parrysound.com	.textAd
 parrysound.com	.text_ad
 parrysound.com	.text_ads
-participation.dtect.io	.ad-box:not(#ad-banner):not(:empty)
 paulandshark.com	div[data-banner-name]
 payskip.org	.AdBox7
 pbs.org	.banner-ad
@@ -2093,7 +2098,6 @@ reviewjournal.com	.pbs__player
 revimedia.com	a[href*=".revimedia.com/"]
 riderplanet-usa.com	#ad_1
 riflegear.com	.featuredAds
-rimworldbase.com	.ad-box:not(#ad-banner):not(:empty)
 rmmedia.ru	iframe[width="100%"][height="90"]
 roblox.com	#Skyscraper-Abp-Left
 roblox.com	#Skyscraper-Abp-Right
@@ -2158,6 +2162,8 @@ se.pl	.sponsored-article
 search.conduit.com	.ads_wrapper
 seattlepi.com	[name^="google_ads_iframe"]
 secure.hulu.com	.ad-root
+seen.st	._ap_adrecover_ad
+seen.st	.ad--p2
 semprot.com	.adUnit
 semprot.com	.adVertical
 semprotyuk.com	.adVertical
@@ -2166,7 +2172,6 @@ seslimakale.com	.post-ad
 seura.fi	.nativead
 sexbjcam.com	.google-ad
 sexgayhot.com	#adSense
-sexgr.net	.ad-box:not(#ad-banner):not(:empty)
 seznam.cz	.adMiddle
 sfchronicle.com	[name^="google_ads_iframe"]
 sfgate.com	[name^="google_ads_iframe"]
@@ -2224,7 +2229,6 @@ smart-flash.jp	.rightAds
 smartadserver.de	a[href*=".smartadserver.com"]
 smarteranalyst.com	#adSense
 smartwebsolutions.org	.adsense-container
-snay.io	.ad-box:not(#ad-banner):not(:empty)
 snopes.com	.ad-caption
 snopes.com	.advertise_text
 snopes.com	.home_ad_bottom
@@ -2245,7 +2249,7 @@ so-net.ne.jp	.ad-outside
 softoxin.com	.ad_block
 softwaresblue.com	.ad_box:not(.text-ad)
 softwaresolutionshere.com	#leaderboard.ad
-softwaresolutionshere.com	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+softwaresolutionshere.com	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 solobari.it	.adSense
 songlyrics.com	.footer-ad
 sonichits.com	.right-ad
@@ -2344,7 +2348,6 @@ suffolknews.co.uk	.mpu
 sun-sentinel.com	.cnx-player-wrapper
 suntory.co.jp	#page_ad
 supersummary.com	.sidebar-ads-container
-surfline.com	.ad-box:not(#ad-banner):not(:empty)
 surl.li	.ads-card
 suzukiclub.cz	.reklama
 svapo.it	.ad-placement
@@ -2369,6 +2372,7 @@ taboolanews.com	.trc_related_container div[data-item-syndicated="true"]
 takken-k.co.jp	.ad_box:not(.text-ad)
 tamrieltradecentre.com	ins.adsbygoogle[data-ad-client]
 tamrieltradecentre.com	ins.adsbygoogle[data-ad-slot]
+tanja7.com	.ad-slot
 tap4porn.cc	#ad-250
 tap4porn.cc	.ad-slot
 tap4porn.cc	.ad-space:not(.textads)
@@ -2398,7 +2402,7 @@ tarikhema.org	.bsac-container
 tech.wp.pl	* > DIV[style*="max-width: 100%;"]
 tech.wp.pl	.pub_300x250
 tech.wp.pl	.text_ads
-techedubyte.com	.ad-placeholder:not(#filter_ads_by_classname):not(#detect_ad_empire):not(#detect):not(.adsbox)
+techedubyte.com	.ad-placeholder:not(#detect, #detect_ad_empire, #filter_ads_by_classname, .adsbox)
 techedubyte.com	.ad-slot
 techedubyte.com	[data-ad-manager-id]
 techedubyte.com	[data-ad-module]
@@ -2411,8 +2415,6 @@ technoarabi.com	[data-ad-manager-id]
 technoarabi.com	[data-ad-module]
 technoarabi.com	[data-ad-width]
 technoarabi.com	ins.adsbygoogle[data-ad-slot]
-technoashwath.com	#ad-top
-technoashwath.com	.largeAd
 technons.com	.ad-unit:not(.textads)
 technons.com	.ad_wrapper
 technopat.net	.td-ad-background-link
@@ -2608,6 +2610,8 @@ tvtropes.org	.sb-fad-unit
 tvtropes.org	.square_fad
 tvtropes.org	.tvtropes-ad-unit
 twitch.tv	.pl-overlay
+twitter-kentei-2026.pages.dev	.adbox
+twitter-kentei-2026.pages.dev	.adtop
 twitter.com	iframe[width="100%"][height="120"]:not([src*="bandcamp.com"], [src*="player-widget.mixcloud.com"])
 tygodnikpowszechny.pl	.block-simpleads
 tyla.com	div[class*="margin-Advert"]
@@ -2622,18 +2626,12 @@ uncrn.org	.ad-unit:not(.textads)
 unicorn.gt.tc	.ad-unit:not(.textads)
 unilad.com	div[class*="margin-Advert"]
 unlockapk.com	.showads
-upfiles-urls.com	.ad-inner
-upfiles-urls.com	.ads-container
 upfiles.app	.ad-inner
 upfiles.app	.ads-container
-upfion.com	.ad-inner
-upfion.com	.ads-container
 uploadmall.com	.AdSense
 uploadmall.com	.Adsense
 uploadmall.com	.adSense
 uploadmall.com	iframe[width="728"][height="90"]
-upplinks.net	.ad-inner
-upplinks.net	.ads-container
 uprot.net	.ad_space
 uprotector.xyz	#DividerAd
 upshrink.com	#ads-text
@@ -2722,7 +2720,6 @@ waterloochronicle.ca	.textAd
 waterloochronicle.ca	.text_ad
 waterloochronicle.ca	.text_ads
 weatherwx.com	.adbutton
-webbtelescope.org	.ad-box:not(#ad-banner):not(:empty)
 webike-china.cn	.ad_box:not(.text-ad)
 webike-china.cn	.ad_title
 webike.ae	.ad_box:not(.text-ad)
@@ -2797,7 +2794,6 @@ webike.sg	.ad_box:not(.text-ad)
 webike.sg	.ad_title
 webike.tw	.ad_box:not(.text-ad)
 webike.tw	.ad_title
-websaver.ca	.ad-box:not(#ad-banner):not(:empty)
 weddingbee.com	.ads-top
 weekand.com	[name^="google_ads_iframe"]
 wegotads.co.za	.ad-source
@@ -2843,7 +2839,6 @@ winaero.com	#jkhskdfsdf-iycc-5
 winaero.com	.windia:not(.thank-you-adguard)
 windguru.cz	div.rendered[id][class*=" "]:not([id*="captcha"]):not(.cell-container)
 winscreener.live	.ad-block
-woiden.id	.ad-box:not(#ad-banner):not(:empty)
 woiden.id	.ad-wrapper
 wololo.net	#adSense
 womenoftrek.com	iframe[width="468"][height="60"]

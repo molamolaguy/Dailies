@@ -1,13 +1,9 @@
 acid2.acidtests.org
 acid3.acidtests.org
-app.sendgrid.com
 auth.gfx.ms
 clientlogin.cdn.skype.com
-content.googleapis.com
-content.newegg.com
 dashboard.jwplayer.com
 go.redirectingat.com
-googledrive.com
 huntington.com
 ingdirect.com.au
 injections.adguard.com
@@ -22,9 +18,7 @@ redactor.creatium.io
 router.asus.com
 routerlogin.com
 routerlogin.net
-securitykiss.com
 swedbank.ee
-sync.maxthon.com
 tagmanager.google.com
 target.my.com
 tiles.mapbox.com

@@ -47,7 +47,6 @@ ani4u.org	generic
 apkmirror.com	generic
 apkmoddone.phongroblox.com	generic
 app.axenthost.com	generic
-app.sendgrid.com	all
 appdn.net	generic
 apple.com	generic
 artnet.com	generic
@@ -95,8 +94,6 @@ coinadster.com	generic
 condorsoft.co	generic
 console.cloud.google.com	generic
 contacts.google.com	generic
-content.googleapis.com	all
-content.newegg.com	all
 content.st	generic
 copypastecharacter.com	generic
 cpmlink.net	generic
@@ -105,6 +102,7 @@ cryptowin.io	generic
 curiositystream.com	generic
 cuttty.com	generic
 cwtv.com	generic
+danet.vn	generic
 dashboard.jwplayer.com	all
 decrypt.day	generic
 deezer.com	generic
@@ -132,8 +130,10 @@ extractpics.com	generic
 fansonlinehub.com	generic
 fastmail.com	generic
 faucetcrypto.com	generic
+fcportables.com	generic
 festyy.com	generic
 figma.com	generic
+filecatchers.com	generic
 filecheck.ru	all
 filespace.com	generic
 filmweb.pl	generic
@@ -165,7 +165,6 @@ github.com	generic
 gitlab.com	generic
 gmail.com	generic
 go.redirectingat.com	all
-googledrive.com	all
 hgtv.ca	generic
 hidencloud.com	generic
 history.com	generic
@@ -174,7 +173,6 @@ hoyts.com.au	generic
 huntington.com	all
 icloud.com	generic
 ilpuntotecnico.com	generic
-indiansgetfucked.com	generic
 ingdirect.com.au	all
 injections.adguard.com	all
 innerfidelity.com	all
@@ -189,7 +187,6 @@ kingofdown.com	generic
 kingofshrink.com	generic
 komorkomania.pl	generic
 learnmania.org	generic
-leeapk.com	generic
 libero.it	generic
 linkjust.com	generic
 linkneverdie.com	generic
@@ -219,7 +216,6 @@ meet.google.com	generic
 megaup.net	generic
 metabomb.net	generic
 milfzr.com	generic
-miniminiplus.pl	generic
 mitsubishiclub.cz	generic
 mivo.com	generic
 money.pl	generic
@@ -237,7 +233,6 @@ netflix.com	generic
 nfl.com	generic
 notebooklm.google.com	generic
 nu.nl	generic
-nulledteam.com	generic
 o2.pl	generic
 oisd.nl	generic
 oklivetv.com	generic
@@ -247,7 +242,6 @@ onlinemschool.com	generic
 open.spotify.com	generic
 openpoint.com.tw	generic
 optout.networkadvertising.org	all
-outlookindia.com	generic
 pandora.com	generic
 paramountplus.com	generic
 parenting.pl	generic
@@ -281,13 +275,10 @@ saabcentral.com	generic
 sc2casts.com	generic
 schemeflood.com	generic
 sciencechannel.com	generic
-securitykiss.com	all
-sh.st	generic
 shinden.pl	generic
 shipstation.com	generic
 shutterbug.com	all
 sickworldmusic.com	generic
-simple.ripley.cl	generic
 simpmusic.org	generic
 slack.com	generic
 so-magazyn.pl	generic
@@ -303,10 +294,10 @@ startpage.com	generic
 stereophile.com	all
 stream.googleapiscdn.com	generic
 streamlive.to	generic
+suikora.com	generic
 superpsx.com	generic
 surfguru.com	generic
 swedbank.ee	all
-sync.maxthon.com	all
 tagmanager.google.com	all
 tailscale.com	generic
 target.my.com	all
@@ -323,7 +314,6 @@ testufo.com	generic
 textfree.us	generic
 thebookee.net	generic
 thefreedictionary.com	generic
-thenextweb.com	generic
 therichest.com	generic
 theseotools.net	generic
 tickets.oebb.at	generic
