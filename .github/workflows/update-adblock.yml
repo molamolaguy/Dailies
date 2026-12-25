@@ -1,7 +1,7 @@
 name: Update ad-block lists
 
-# Weekly: download the latest public filter lists, rebuild the bundled ad-block data, and open a
-# pull request if anything changed. Nothing ships until the pull request is reviewed and merged.
+# Weekly: download the latest public filter lists, rebuild the bundled ad-block data, run the full
+# verification suite, open/update the pull request, and automatically squash-merge it into main.
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -11,50 +11,117 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: update-adblock-lists
+  cancel-in-progress: true
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
       - name: Download the filter lists
         run: tools/fetch_adblock_lists.sh "$RUNNER_TEMP/lists"
       - name: Rebuild app/src/main/assets/adblock
         run: python3 tools/build_adblock.py "$RUNNER_TEMP/lists"
       - name: Builder tests
         run: python3 tools/test_build_adblock.py
+      - name: Check for ad-block changes or pending pull request
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_PAT || github.token }}
+        run: |
+          OPEN_PR="$(gh pr list -R "${{ github.repository }}" --head automation/adblock-lists --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$(git status --porcelain app/src/main/assets/adblock/)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "open_pr=$OPEN_PR" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        uses: gradle/actions/setup-gradle@v6
+      - name: Pick Gradle
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        run: |
+          want="$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties)"
+          if command -v gradle > /dev/null && gradle --version 2> /dev/null | grep -q "^Gradle $want\$"; then
+            echo "Using the runner's Gradle $want"; echo "GRADLE=gradle" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE=./gradlew" >> "$GITHUB_ENV"
+            for i in 1 2 3 4 5 6; do ./gradlew --no-daemon --version > /dev/null && exit 0; echo "Gradle download failed, retrying in $((i * 20))s"; sleep $((i * 20)); done; exit 1
+          fi
+      - uses: actions/setup-node@v5
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        with:
+          node-version: '22'
       - name: Install Android platform 37 (the runner already has the Android SDK)
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" --install "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Android ad-block unit tests
+      - name: Hub JS & Web PWA checks
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
         run: |
-          ok=0
-          for i in 1 2 3 4 5 6; do
-            if ./gradlew --no-daemon --version > /dev/null; then ok=1; break; fi
-            echo "Gradle download failed, retrying in $((i * 20))s"
-            sleep $((i * 20))
-          done
-          [ "$ok" = 1 ] || { echo "::error::Gradle download failed after 6 attempts"; exit 1; }
-          ./gradlew --no-daemon testDebugUnitTest --tests com.dailygames.hub.AdBlockEngineTest --tests com.dailygames.hub.CosmeticFiltersTest
-      - name: Open a pull request
+          node --test app/src/test/js/*.test.js
+          node web/build.mjs dist-web && node web/check-build.mjs dist-web
+          rm -rf dist-web
+      - name: Android unit tests, lint, debug and release builds
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        run: $GRADLE --no-daemon testDebugUnitTest testHubJs lintDebug assembleDebug -PallowDebugSignedRelease=true assembleRelease
+      - name: Open or update pull request
+        id: cpr
+        if: steps.check.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.AUTOMATION_PAT || github.token }}
           branch: automation/adblock-lists
           delete-branch: true
+          author: molamolaguy <71855489+molamolaguy@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           commit-message: Update the bundled ad-block lists
           title: Update the bundled ad-block lists
           body: |
-            Weekly refresh of the ad-block data in `app/src/main/assets/adblock/` from EasyList,
+            Automated weekly refresh of the ad-block data in `app/src/main/assets/adblock/` from EasyList,
             EasyPrivacy, AdGuard Base, HaGeZi Pro, StevenBlack and the Public Suffix List
             (`tools/fetch_adblock_lists.sh` + `tools/build_adblock.py`). See `sources.json` for the new counts.
-            CI builds and tests the app on this pull request before it can be merged.
+            Verified automatically by unit tests, JS/PWA checks, Android Lint, and debug/release APK builds.
           add-paths: app/src/main/assets/adblock/
+      - name: Auto-merge ad-block pull request
+        if: steps.check.outputs.changed == 'true' || steps.check.outputs.open_pr != ''
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMATION_PAT || github.token }}
+          CPR_NUM: ${{ steps.cpr.outputs.pull-request-number }}
+          EXISTING_PR: ${{ steps.check.outputs.open_pr }}
+        run: |
+          PR_NUM="${CPR_NUM:-$EXISTING_PR}"
+          if [ -z "$PR_NUM" ]; then
+            PR_NUM="$(gh pr list -R "${{ github.repository }}" --head automation/adblock-lists --state open --json number --jq '.[0].number // empty')"
+          fi
+          if [ -z "$PR_NUM" ]; then
+            echo "No open ad-block pull request to merge."
+            exit 0
+          fi
+          echo "Auto-merging ad-block PR #$PR_NUM..."
+          for attempt in 1 2 3 4 5 6 7 8; do
+            STATE="$(gh pr view "$PR_NUM" -R "${{ github.repository }}" --json state --jq .state 2>/dev/null || echo "")"
+            if [ "$STATE" = "MERGED" ]; then
+              echo "PR #$PR_NUM is merged."
+              exit 0
+            fi
+            if gh pr merge "$PR_NUM" -R "${{ github.repository }}" --squash --delete-branch; then
+              echo "Successfully auto-merged PR #$PR_NUM."
+              exit 0
+            fi
+            echo "Waiting for GitHub mergeability check (attempt $attempt/8)..."
+            sleep 5
+          done
+          echo "::error::Failed to auto-merge PR #$PR_NUM after 8 attempts"
+          exit 1
