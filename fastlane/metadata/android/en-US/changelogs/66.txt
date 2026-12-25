@@ -1,0 +1,3 @@
+• Fixed Gemini Helium timeouts & retry loops: 60s post-upload first-token budget, streaming uploads, 3.5x lighter 1080px screenshots, and fast LOW/MEDIUM adaptive thinking
+• Replaced 500ms retry bursts with spaced backoff + jitter, immediate LOW/MINIMAL + 768px retry slimming, and daily-quota fail-fast
+• Added official /v1beta/interactions Gemini Helium SSE failover on 503 high demand with clear API diagnostics
