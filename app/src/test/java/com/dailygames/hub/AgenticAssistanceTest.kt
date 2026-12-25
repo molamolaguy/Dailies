@@ -149,21 +149,25 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun buildGenerationConfigJson_usesRightSized16kOutputAndOmitsTemperatureOnHelium() {
+    fun buildGenerationConfigJson_usesRightSized4kOutputOmitsThoughtSummariesByDefaultAndOmitsTemperatureOnHelium() {
         val helium = GeminiApiClient.HELIUM_SPEC
         val heliumHigh = GeminiApiClient.buildGenerationConfigJson(helium, "HIGH")
-        assertEquals(16_384, heliumHigh.getInt("maxOutputTokens"))
+        assertEquals(4_096, heliumHigh.getInt("maxOutputTokens"))
         assertEquals("HIGH", heliumHigh.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertFalse(heliumHigh.getJSONObject("thinkingConfig").has("includeThoughts"))
         assertFalse(heliumHigh.has("temperature"))
 
+        val heliumWithThoughts = GeminiApiClient.buildGenerationConfigJson(helium, "LOW", includeThoughts = true)
+        assertTrue(heliumWithThoughts.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
+
         val heliumDefault = GeminiApiClient.buildGenerationConfigJson(helium, null)
-        assertEquals(16_384, heliumDefault.getInt("maxOutputTokens"))
+        assertEquals(4_096, heliumDefault.getInt("maxOutputTokens"))
         assertFalse(heliumDefault.has("thinkingConfig"))
         assertFalse(heliumDefault.has("temperature"))
 
         val flash = GeminiApiClient.specForProfile("api:gemini-3.8-flash")!!
         val flashNoThinking = GeminiApiClient.buildGenerationConfigJson(flash, null)
-        assertEquals(16_384, flashNoThinking.getInt("maxOutputTokens"))
+        assertEquals(4_096, flashNoThinking.getInt("maxOutputTokens"))
         assertTrue(flashNoThinking.has("temperature"))
 
         assertEquals("MEDIUM", GeminiApiClient.stepDownThinkingLevel("HIGH", isHelium = true))
@@ -171,14 +175,15 @@ class AgenticAssistanceTest {
         assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevel("LOW", isHelium = true))
         assertEquals(null, GeminiApiClient.stepDownThinkingLevel("MINIMAL", isHelium = true))
 
-        // Transient 503/429/timeout recovery drops straight to LOW on Retry 1, then MINIMAL on Retry 2
+        // Transient 503/429/timeout recovery drops immediately to MINIMAL from MEDIUM/LOW for fastest admission
         assertEquals("LOW", GeminiApiClient.stepDownThinkingLevelForTransientRetry("HIGH", isHelium = true))
-        assertEquals("LOW", GeminiApiClient.stepDownThinkingLevelForTransientRetry("MEDIUM", isHelium = true))
+        assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevelForTransientRetry("MEDIUM", isHelium = true))
         assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevelForTransientRetry("LOW", isHelium = true))
+        assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevelForTransientRetry("MINIMAL", isHelium = true))
     }
 
     @Test
-    fun parseRetryDelayMs_honorsRetryAfterHeaderRpcRetryDelayAndSpacedBackoff() {
+    fun parseRetryDelayMs_honorsRetryAfterHeaderRpcRetryDelayAndFastLowLatencyBackoff() {
         assertEquals(3_000L, GeminiApiClient.parseRetryDelayMs("3", "", 429, 0))
         assertEquals(
             1_500L,
@@ -189,17 +194,17 @@ class AgenticAssistanceTest {
                 0
             )
         )
-        assertEquals(2_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
-        assertEquals(5_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 1))
-        assertEquals(1_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
-        assertEquals(4_000L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 1))
+        assertEquals(1_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
+        assertEquals(3_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 1))
+        assertEquals(650L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
+        assertEquals(1_600L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 1))
     }
 
     @Test
-    fun chooseThinkingLevel_usesHighForExplicitMultiStepMediumForGridsAndFollowUpsAndLowBaseline() {
-        // Explicit multi-step board synthesis requests escalate to HIGH
+    fun chooseThinkingLevel_usesMinimalForHintsMediumForExplicitMultiStepAndLowBaseline() {
+        // Explicit multi-step board synthesis requests use MEDIUM (~4.5-6.5s) without slow HIGH/XHIGH stalls
         assertEquals(
-            "HIGH",
+            "MEDIUM",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Connections",
                 gameMeta = "Group sixteen words into four hidden categories.",
@@ -207,16 +212,16 @@ class AgenticAssistanceTest {
             )
         )
         assertEquals(
-            "HIGH",
+            "MEDIUM",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Crossword",
                 gameMeta = "Daily crossword",
                 userRequest = "Explain why step by step"
             )
         )
-        // Multi-constraint grids and follow-up corrections default to Helium's fast MEDIUM sweet spot
+        // Standard puzzle clues, grid cells, and follow-up turns use fast LOW baseline (~2.2-3.5s)
         assertEquals(
-            "MEDIUM",
+            "LOW",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Nintendoku",
                 gameMeta = "3x3 Nintendo grid",
@@ -224,7 +229,7 @@ class AgenticAssistanceTest {
             )
         )
         assertEquals(
-            "MEDIUM",
+            "LOW",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Farflung",
                 gameMeta = "Geography game",
@@ -232,7 +237,6 @@ class AgenticAssistanceTest {
                 hasPriorTurns = true
             )
         )
-        // Straightforward visual trivia / single-turn queries use fast LOW baseline (~3s latency)
         assertEquals(
             "LOW",
             GeminiApiClient.chooseThinkingLevel(
@@ -241,9 +245,9 @@ class AgenticAssistanceTest {
                 userRequest = "Where is this?"
             )
         )
-        // Quick spoiler-free hint requests always stay on LOW even on logic grids or follow-up turns
+        // Quick spoiler-free hint requests use ultra-fast MINIMAL (~1.2-2.0s)
         assertEquals(
-            "LOW",
+            "MINIMAL",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Connections",
                 gameMeta = "Group sixteen words into four hidden categories.",
@@ -376,8 +380,8 @@ class AgenticAssistanceTest {
             GeminiApiClient.sanitizeApiKey("Bearer AIzaSyBearerKey999")
         )
 
-        val heliumCfg = GeminiApiClient.buildGenerationConfigJson(GeminiApiClient.HELIUM_SPEC, "HIGH")
-        assertTrue(heliumCfg.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
+        val heliumCfg = GeminiApiClient.buildGenerationConfigJson(GeminiApiClient.HELIUM_SPEC, "LOW")
+        assertFalse(heliumCfg.getJSONObject("thinkingConfig").has("includeThoughts"))
 
         // '🟩' is a 2-char UTF-16 surrogate pair (\uD83D\uDFE9) at indices 3..4; truncating to 4 must not leave lone \uD83D
         val truncated = GeminiApiClient.safeTruncateUtf16("abc🟩def", 4)
@@ -404,7 +408,7 @@ class AgenticAssistanceTest {
         assertEquals("Safe puzzle clue", parsed.visibleText)
         assertEquals("", parsed.finishReason)
 
-        // 12s server retryDelay must be honored (up to 16s cap) instead of firing prematurely at 4.8s
+        // 12s server retryDelay must be honored (up to 12s cap) instead of firing prematurely
         assertEquals(
             12_000L,
             GeminiApiClient.parseRetryDelayMs(
@@ -416,6 +420,135 @@ class AgenticAssistanceTest {
         )
         assertTrue(GeminiApiClient.isDailyQuotaExhausted("""{"error":{"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}"""))
         assertFalse(GeminiApiClient.isDailyQuotaExhausted("""{"error":{"message":"Quota exceeded for metric: GenerateContentInputTokensPerModelPerMinute"}}"""))
+    }
+
+    @Test
+    fun liveHttp_heliumRoutesInteractionsFirstByDefaultWithoutDuplicatingCompletedStepsAndPivotsOn503() = kotlinx.coroutines.runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val mode = java.util.concurrent.atomic.AtomicReference("INTERACTIONS_OK")
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val connectionHeaders = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val interactionsRequestRef = java.util.concurrent.atomic.AtomicReference("")
+        val fallbackStreamRequestRef = java.util.concurrent.atomic.AtomicReference("")
+
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            paths.add(path)
+            connectionHeaders.add(ex.requestHeaders.getFirst("Connection").orEmpty())
+            val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            if (path == "/v1beta/interactions") {
+                interactionsRequestRef.set(reqBody)
+                if (mode.get() == "INTERACTIONS_503") {
+                    val err = """{"error":{"code":503,"message":"Interactions shard temporarily busy"}}""".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/json")
+                    ex.sendResponseHeaders(503, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                    return@createContext
+                }
+                ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+                ex.sendResponseHeaders(200, 0)
+                ex.responseBody.use { os ->
+                    // Include BOTH streamed step.delta chunks AND a populated `interaction.completed` `steps` + `outputs`
+                    // summary payload + thought text delta to prove streamed text is NEVER duplicated or leaked!
+                    val events = listOf(
+                        """event: interaction.created""" + "\n" + """data: {"interaction":{"id":"v1_int_fast","status":"in_progress","object":"interaction","model":"models/gemini-helium-001"},"event_type":"interaction.created"}""",
+                        """event: step.start""" + "\n" + """data: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"text","text":"INTERNAL_THOUGHT_MUST_NOT_LEAK"},"event_type":"step.delta"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"thought_signature","signature":"sig_int_primary"},"event_type":"step.delta"}""",
+                        """event: step.stop""" + "\n" + """data: {"index":0,"event_type":"step.stop"}""",
+                        """event: step.start""" + "\n" + """data: {"index":1,"step":{"type":"model_output"},"event_type":"step.start"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":1,"delta":{"type":"text","text":"Fast single "},"event_type":"step.delta"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":1,"delta":{"type":"text","text":"answer on Helium!"},"event_type":"step.delta"}""",
+                        """event: interaction.completed""" + "\n" + """data: {"interaction":{"id":"v1_int_fast","object":"interaction","status":"completed","model":"models/gemini-helium-001","steps":[{"type":"thought","signature":"sig_int_primary"},{"type":"model_output","content":[{"type":"text","text":"Fast single answer on Helium!"}]}],"outputs":[{"type":"text","text":"Fast single answer on Helium!"}]},"event_type":"interaction.completed"}""",
+                        """event: done""" + "\n" + """data: [DONE]"""
+                    )
+                    for (evt in events) {
+                        os.write((evt + "\n\n").toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                }
+            } else {
+                fallbackStreamRequestRef.set(reqBody)
+                val sse = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Instant failover to streamGenerateContent!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "text/event-stream")
+                ex.sendResponseHeaders(200, sse.size.toLong())
+                ex.responseBody.use { it.write(sse) }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 20L
+
+            var servedModel = ""
+            var servedLabel = ""
+            var savedSig = ""
+            val history = listOf(GeminiNanoHelper.ChatTurn("First clue?", "Try northern Europe."))
+            val chunks = mutableListOf<String>()
+
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Board: Round 2",
+                gameName = "Farflung",
+                userRequest = "Which country?",
+                history = history,
+                onModelUsed = { id, label ->
+                    servedModel = id
+                    servedLabel = label
+                },
+                onThoughtSignature = { sig, _ -> savedSig = sig }
+            ).collect { chunks.add(it) }
+
+            // 1. Answered on Attempt #1 via /v1beta/interactions with keep-alive, zero duplicate text, zero thought leaks!
+            assertEquals("Fast single answer on Helium!", chunks.joinToString(""))
+            assertEquals(listOf("/v1beta/interactions"), paths)
+            assertEquals("keep-alive", connectionHeaders.first().lowercase())
+            assertEquals("gemini-helium-001", servedModel)
+            assertEquals("Gemini Helium", servedLabel)
+            assertEquals("sig_int_primary", savedSig)
+
+            val intJson = org.json.JSONObject(interactionsRequestRef.get())
+            assertEquals("gemini-helium", intJson.getString("model"))
+            assertFalse(intJson.getBoolean("store"))
+            assertTrue(intJson.getBoolean("stream"))
+            val intGenCfg = intJson.getJSONObject("generation_config")
+            assertEquals(4_096, intGenCfg.getInt("max_output_tokens"))
+            assertEquals("low", intGenCfg.getString("thinking_level"))
+            assertEquals("none", intGenCfg.getString("thinking_summaries"))
+            // Stateless store=false multi-turn uses a single-turn Content[] array with <recent_conversation>
+            val inputArr = intJson.getJSONArray("input")
+            assertEquals(1, inputArr.length())
+            assertEquals("text", inputArr.getJSONObject(0).getString("type"))
+            assertTrue(inputArr.getJSONObject(0).getString("text").contains("<recent_conversation>"))
+            assertTrue(inputArr.getJSONObject(0).getString("text").contains("Player: First clue?"))
+
+            // 2. When /v1beta/interactions returns 503, pivots immediately to :streamGenerateContent at MINIMAL thinking!
+            paths.clear()
+            mode.set("INTERACTIONS_503")
+            val retries = mutableListOf<Int>()
+            val fallbackOut = StringBuilder()
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "api:gemini-helium",
+                bitmap = null,
+                pageText = "Board: Round 2",
+                gameName = "Farflung",
+                userRequest = "Which country?",
+                onRetry = { _, attempt -> retries.add(attempt) }
+            ).collect { fallbackOut.append(it) }
+
+            assertEquals("Instant failover to streamGenerateContent!", fallbackOut.toString())
+            assertEquals(listOf("/v1beta/interactions", "/v1beta/models/gemini-helium:streamGenerateContent"), paths)
+            assertEquals(listOf(1), retries)
+            val fbJson = org.json.JSONObject(fallbackStreamRequestRef.get())
+            assertEquals("MINIMAL", fbJson.getJSONObject("generationConfig").getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
     }
 
     @Test
@@ -452,6 +585,7 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.preferInteractionsForHelium = false
             GeminiApiClient.heliumStage1ConnectTimeoutMs = 750L
             GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 850L
             GeminiApiClient.heliumMaxThinkingDurationMs = 5_000L
@@ -490,10 +624,10 @@ class AgenticAssistanceTest {
 
             val sentJson = org.json.JSONObject(capturedBody.get())
             val genCfg = sentJson.getJSONObject("generationConfig")
-            assertEquals(16_384, genCfg.getInt("maxOutputTokens"))
+            assertEquals(4_096, genCfg.getInt("maxOutputTokens"))
             assertFalse(genCfg.has("temperature"))
-            assertEquals("HIGH", genCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
-            assertTrue(genCfg.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
+            assertEquals("MEDIUM", genCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+            assertFalse(genCfg.getJSONObject("thinkingConfig").has("includeThoughts"))
         } finally {
             GeminiApiClient.resetTestConfig()
             server.stop(0)
@@ -507,7 +641,6 @@ class AgenticAssistanceTest {
         val calls = java.util.concurrent.atomic.AtomicInteger(0)
         val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val thinkingLevels = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val includeThoughtsFlags = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val retryConnections = java.util.Collections.synchronizedList(mutableListOf<String>())
 
         server.createContext("/") { ex ->
@@ -518,7 +651,6 @@ class AgenticAssistanceTest {
             val thinkingCfg = reqJson.optJSONObject("generationConfig")?.optJSONObject("thinkingConfig")
             val lvl = thinkingCfg?.optString("thinkingLevel", "NONE") ?: "NONE"
             thinkingLevels.add(lvl)
-            includeThoughtsFlags.add(thinkingCfg?.optBoolean("includeThoughts", false) == true)
 
             when (n) {
                 1 -> {
@@ -535,16 +667,17 @@ class AgenticAssistanceTest {
                     ex.responseBody.use { it.write(err) }
                 }
                 else -> {
-                    val sse = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Solved on Helium after retries!"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
-                    ex.responseHeaders.add("Content-Type", "text/event-stream")
-                    ex.sendResponseHeaders(200, sse.size.toLong())
-                    ex.responseBody.use { it.write(sse) }
+                    val unary = """{"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Solved on Helium after retries!"}]}}]}""".toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("Content-Type", "application/json")
+                    ex.sendResponseHeaders(200, unary.size.toLong())
+                    ex.responseBody.use { it.write(unary) }
                 }
             }
         }
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.preferInteractionsForHelium = false
             GeminiApiClient.heliumStage1ConnectTimeoutMs = 350L
             GeminiApiClient.heliumThoughtHeartbeatTimeoutMs = 700L
             GeminiApiClient.maxRetryDelayCapMs = 60L
@@ -565,13 +698,18 @@ class AgenticAssistanceTest {
 
             assertEquals("Solved on Helium after retries!", out.toString())
             assertFalse(fallbackTriggered)
-            assertEquals(listOf(1, 2), retryAttempts)
+            assertEquals(listOf(1), retryAttempts)
             // Every single attempt stayed strictly on gemini-helium!
-            assertTrue(paths.all { it == "/v1beta/models/gemini-helium:streamGenerateContent" })
-            // Thinking started at MEDIUM (grid default), slimmed immediately to LOW on Retry 1, and MINIMAL on Retry 2
-            assertEquals(listOf("MEDIUM", "LOW", "MINIMAL"), thinkingLevels)
-            // Retries disabled thought-summary overhead so Free Tier admits them fast
-            assertEquals(listOf(true, false, false), includeThoughtsFlags)
+            assertEquals(
+                listOf(
+                    "/v1beta/models/gemini-helium:streamGenerateContent",
+                    "/v1beta/models/gemini-helium:streamGenerateContent",
+                    "/v1beta/models/gemini-helium:generateContent"
+                ),
+                paths
+            )
+            // Thinking started at LOW, slimmed immediately to MINIMAL on Retry 1 and unary safety net
+            assertEquals(listOf("LOW", "MINIMAL", "MINIMAL"), thinkingLevels)
             // Retries forced fresh sockets (`Connection: close`)
             assertTrue(retryConnections.drop(1).all { it.equals("close", ignoreCase = true) })
         } finally {
@@ -581,7 +719,7 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_heliumHeals400SignatureIncludeThoughtsAndMaxTokensInPlace() = kotlinx.coroutines.runBlocking {
+    fun liveHttp_heliumHeals400SignatureThinkingConfigAndMaxTokensInPlace() = kotlinx.coroutines.runBlocking {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         val calls = java.util.concurrent.atomic.AtomicInteger(0)
         server.createContext("/") { ex ->
@@ -589,23 +727,24 @@ class AgenticAssistanceTest {
             val bodyStr = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
             when (n) {
                 1 -> {
-                    // Reject stale thoughtSignature with HTTP 400
+                    // Reject stale thoughtSignature with HTTP 400 (and verify includeThoughts is omitted by default)
                     assertTrue(bodyStr.contains("stale_sig_1"))
+                    assertFalse(bodyStr.contains("includeThoughts"))
                     val err = """{"error":{"code":400,"message":"Invalid thoughtSignature"}}""".toByteArray(Charsets.UTF_8)
                     ex.sendResponseHeaders(400, err.size.toLong())
                     ex.responseBody.use { it.write(err) }
                 }
                 2 -> {
-                    // Verify signature stripped; now simulate 400 on includeThoughts
+                    // Verify signature stripped; now simulate 400 on thinkingConfig
                     assertFalse(bodyStr.contains("stale_sig_1"))
-                    assertTrue(bodyStr.contains("includeThoughts"))
-                    val err = """{"error":{"code":400,"message":"Invalid field includeThoughts"}}""".toByteArray(Charsets.UTF_8)
+                    assertTrue(bodyStr.contains("thinkingConfig"))
+                    val err = """{"error":{"code":400,"message":"Invalid field thinkingConfig"}}""".toByteArray(Charsets.UTF_8)
                     ex.sendResponseHeaders(400, err.size.toLong())
                     ex.responseBody.use { it.write(err) }
                 }
                 3 -> {
-                    // Verify includeThoughts stripped; now return HTTP 200 with 0 visible text & finishReason=MAX_TOKENS
-                    assertFalse(bodyStr.contains("includeThoughts"))
+                    // Verify thinkingConfig stripped; now return HTTP 200 with 0 visible text & finishReason=MAX_TOKENS
+                    assertFalse(bodyStr.contains("thinkingConfig"))
                     val emptyMax = ("""data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"thought":true,"text":"long thought"}]}}]}""" + "\n\n").toByteArray(Charsets.UTF_8)
                     ex.responseHeaders.add("Content-Type", "text/event-stream")
                     ex.sendResponseHeaders(200, emptyMax.size.toLong())
@@ -622,6 +761,7 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.preferInteractionsForHelium = false
             val history = listOf(
                 GeminiNanoHelper.ChatTurn("Turn 1", "Reply 1", thoughtSignature = "stale_sig_1", modelId = "gemini-helium")
             )
@@ -645,7 +785,7 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_heliumHandlesProxyJsonArrayAndFallsBackToUnaryGenerateContentWhenSseFails() = kotlinx.coroutines.runBlocking {
+    fun liveHttp_heliumHandles404OnInteractionsProxyJsonArrayAndFallsBackToUnaryGenerateContent() = kotlinx.coroutines.runBlocking {
         val mode = java.util.concurrent.atomic.AtomicReference("PROXY_ARRAY")
         val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
@@ -653,6 +793,12 @@ class AgenticAssistanceTest {
             val path = ex.requestURI.path
             paths.add(path)
             ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            if (path == "/v1beta/interactions") {
+                val notFound = """{"error":{"code":404,"message":"Not found"}}""".toByteArray(Charsets.UTF_8)
+                ex.sendResponseHeaders(404, notFound.size.toLong())
+                ex.responseBody.use { it.write(notFound) }
+                return@createContext
+            }
             if (mode.get() == "PROXY_ARRAY") {
                 // Simulate a proxy that stripped ?alt=sse and returned a JSON array on HTTP 200
                 val arr = """[{"modelVersion":"gemini-helium","candidates":[{"content":{"role":"model","parts":[{"text":"Proxy JSON "}]}}]},{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"array works!"}]}}]}]""".toByteArray(Charsets.UTF_8)
@@ -710,7 +856,7 @@ class AgenticAssistanceTest {
             assertEquals("Gemini Helium", unaryModel)
             assertEquals("sig_unary_ok", unarySig)
             assertEquals("/v1beta/models/gemini-helium:generateContent", paths.last())
-            assertTrue(paths.all { it.startsWith("/v1beta/models/gemini-helium:") })
+            assertTrue(paths.drop(1).all { it.startsWith("/v1beta/models/gemini-helium:") })
         } finally {
             GeminiApiClient.resetTestConfig()
             server.stop(0)
@@ -718,7 +864,7 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_deadSocketEofFastRetriesAndTestApiKeyRecoversFromTransient503() = kotlinx.coroutines.runBlocking {
+    fun liveHttp_deadSocketEofFastRetriesOnInteractionsAndTestApiKeyRecoversFromTransient503() = kotlinx.coroutines.runBlocking {
         // 1. Raw ServerSocket that drops the very first TCP connection immediately (EOFException) then serves SSE on #2
         val rawServer = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
         val acceptThread = Thread {
@@ -743,7 +889,7 @@ class AgenticAssistanceTest {
                         if (n <= 0) break
                         read += n
                     }
-                    val payload = """data: {"modelVersion":"gemini-helium","candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"Recovered from dead socket!"}]}}]}""" + "\n\n"
+                    val payload = """data: {"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Recovered from dead socket!"}}""" + "\n\n"
                     val payloadBytes = payload.toByteArray(Charsets.UTF_8)
                     val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: ${payloadBytes.size}\r\nConnection: close\r\n\r\n"
                     val os = sock.getOutputStream()
@@ -798,25 +944,22 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_heliumPivotsToInteractionsApiWhenGenerateContentPoolReturns503HighDemand() = kotlinx.coroutines.runBlocking {
+    fun liveHttp_heliumPivotsToInteractionsFallbackWhenGenerateContentFirstIsConfigured() = kotlinx.coroutines.runBlocking {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val interactionsRequestRef = java.util.concurrent.atomic.AtomicReference("")
 
         server.createContext("/") { ex ->
             val path = ex.requestURI.path
             paths.add(path)
-            val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
             if (path == "/v1beta/interactions") {
-                interactionsRequestRef.set(reqBody)
                 ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
                 ex.sendResponseHeaders(200, 0)
                 ex.responseBody.use { os ->
                     val events = listOf(
                         """event: interaction.created""" + "\n" + """data: {"interaction":{"id":"v1_int_1","status":"in_progress","object":"interaction","model":"gemini-helium"},"event_type":"interaction.created"}""",
                         """event: step.start""" + "\n" + """data: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}""",
-                        """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Checking clues..."}},"event_type":"step.delta"}""",
                         """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"thought_signature","signature":"sig_interactions_ok"},"event_type":"step.delta"}""",
                         """event: step.stop""" + "\n" + """data: {"index":0,"event_type":"step.stop"}""",
                         """event: step.start""" + "\n" + """data: {"index":1,"step":{"type":"model_output"},"event_type":"step.start"}""",
@@ -831,7 +974,6 @@ class AgenticAssistanceTest {
                     }
                 }
             } else {
-                // Simulate legacy generateContent pool returning persistent 503 high demand while AI Studio Interactions API works!
                 val err = """{"error":{"code":503,"message":"This model is currently experiencing high demand. Please try again later."}}""".toByteArray(Charsets.UTF_8)
                 ex.responseHeaders.add("Content-Type", "application/json")
                 ex.sendResponseHeaders(503, err.size.toLong())
@@ -841,13 +983,12 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.preferInteractionsForHelium = false
             GeminiApiClient.maxRetryDelayCapMs = 20L
 
             var fallbackCalled = false
             var servedModel = ""
-            var servedLabel = ""
             var savedSig = ""
-            val history = listOf(GeminiNanoHelper.ChatTurn("First clue?", "Try north."))
             val out = StringBuilder()
 
             GeminiApiClient.streamHint(
@@ -857,31 +998,16 @@ class AgenticAssistanceTest {
                 pageText = "Board text",
                 gameName = "Farflung",
                 userRequest = "Where now?",
-                history = history,
                 onFallback = { fallbackCalled = true },
-                onModelUsed = { id, label ->
-                    servedModel = id
-                    servedLabel = label
-                },
+                onModelUsed = { id, _ -> servedModel = id },
                 onThoughtSignature = { sig, _ -> savedSig = sig }
             ).collect { out.append(it) }
 
             assertEquals("Solved via Interactions API on Helium!", out.toString())
             assertFalse(fallbackCalled)
             assertEquals("gemini-helium", servedModel)
-            assertEquals("Gemini Helium", servedLabel)
             assertEquals("sig_interactions_ok", savedSig)
             assertEquals("/v1beta/interactions", paths.last())
-
-            val intJson = org.json.JSONObject(interactionsRequestRef.get())
-            assertEquals("gemini-helium", intJson.getString("model"))
-            assertFalse(intJson.getBoolean("store"))
-            assertTrue(intJson.getBoolean("stream"))
-            assertEquals("low", intJson.getJSONObject("generation_config").getString("thinking_level"))
-            // Multi-turn history serialized as official user_input / model_output Step objects
-            assertEquals(3, intJson.getJSONArray("input").length())
-            assertEquals("user_input", intJson.getJSONArray("input").getJSONObject(0).getString("type"))
-            assertEquals("model_output", intJson.getJSONArray("input").getJSONObject(1).getString("type"))
         } finally {
             GeminiApiClient.resetTestConfig()
             server.stop(0)
@@ -904,7 +1030,7 @@ class AgenticAssistanceTest {
                 ex.responseBody.use { it.write(err) }
             } else {
                 if (n == 1) {
-                    // First attempt stalls and triggers watchdog timeout
+                    // First attempt (/v1beta/interactions) stalls and triggers watchdog timeout
                     try {
                         Thread.sleep(900)
                     } catch (_: InterruptedException) {}
@@ -920,10 +1046,11 @@ class AgenticAssistanceTest {
         server.start()
         try {
             GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.heliumInteractionsConnectTimeoutMs = 250L
             GeminiApiClient.heliumStage1ConnectTimeoutMs = 250L
             GeminiApiClient.maxRetryDelayCapMs = 20L
 
-            // 1. Daily quota exhaustion must fail fast in 1 request with 0 futile retries!
+            // 1. Daily quota exhaustion on primary /v1beta/interactions must fail fast in 1 request with 0 futile retries!
             var dailyRetries = 0
             var dailyMsg = ""
             try {
