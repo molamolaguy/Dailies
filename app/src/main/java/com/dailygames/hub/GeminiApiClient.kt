@@ -50,6 +50,8 @@ object GeminiApiClient {
     internal const val HELIUM_MAX_OUTPUT_TOKENS = 4_096
     internal const val DEFAULT_MAX_OUTPUT_TOKENS = 4_096
 
+    internal const val RICH_BOARD_TEXT_FOR_503_SLIM_CHARS = 200
+
     const val HELIUM_PROFILE_ID = "api:gemini-helium"
     const val HELIUM_MODEL_ID = "gemini-helium"
     const val FALLBACK_PROFILE_ID = HELIUM_PROFILE_ID
@@ -61,6 +63,17 @@ object GeminiApiClient {
         val label: String,
         val shortName: String,
         val subtitle: String
+    )
+
+    // Separate Free Tier TPU pool used strictly as an automatic last-resort escape hatch when
+    // `gemini-helium` exhausts all in-place `503`/`429` retries during a sustained server brownout.
+    internal val HYDROGEN_FALLBACK_SPEC = ApiModelSpec(
+        profileId = "api:gemini-4-hydrogen",
+        modelId = "gemini-4-hydrogen",
+        displayName = "Gemini 4 Hydrogen",
+        label = "Gemini 4 Hydrogen (API)",
+        shortName = "Hydrogen",
+        subtitle = "Frontier reasoning fallback pool (free tier)"
     )
 
     val MODELS: List<ApiModelSpec> = listOf(
@@ -98,7 +111,9 @@ object GeminiApiClient {
         )
     )
 
-    val HELIUM_SPEC: ApiModelSpec get() = MODELS.first()
+    val HELIUM_SPEC: ApiModelSpec get() = MODELS[0]
+    internal val FLASH_3_8_SPEC: ApiModelSpec get() = MODELS[1]
+    internal val FLASH_3_5_LITE_SPEC: ApiModelSpec get() = MODELS[3]
 
     fun isApiProfile(profileId: String?): Boolean =
         profileId != null && profileId.startsWith("api:")
@@ -108,9 +123,14 @@ object GeminiApiClient {
         return clean == HELIUM_MODEL_ID || clean.startsWith("$HELIUM_MODEL_ID-")
     }
 
+    internal fun isGemini4Model(modelIdOrProfile: String?): Boolean {
+        val clean = modelIdOrProfile?.trim()?.lowercase(Locale.US)?.removePrefix("api:")?.removePrefix("models/").orEmpty()
+        return clean.startsWith("gemini-4")
+    }
+
     /**
      * Resolves the effective profile to execute. When an API key is saved and the user is on
-     * default `auto`, routes directly to [HELIUM_PROFILE_ID] so Gemini Helium is always used.
+     * default `auto`, routes directly to [HELIUM_PROFILE_ID] so Gemini Helium is always primary.
      */
     fun effectiveProfileId(selectedProfileId: String?, hasApiKey: Boolean): String {
         val norm = GeminiNanoHelper.normalizeProfileId(selectedProfileId)
@@ -138,13 +158,16 @@ object GeminiApiClient {
 
     /**
      * Maps an exact `modelVersion` / `modelId` reported by the Gemini API (e.g. `"gemini-helium"`,
-     * `"models/gemini-helium-001"`, `"gemini-3.8-flash-001"`) to a human-readable model name that
-     * accurately reflects the exact model that generated the response.
+     * `"models/gemini-helium-001"`, `"gemini-4-hydrogen"`, `"gemini-3.8-flash-001"`) to a human-readable
+     * model name that accurately reflects the exact model that generated the response.
      */
     fun displayNameForModelId(rawModelId: String?, fallbackSpec: ApiModelSpec? = null): String {
         val clean = rawModelId?.trim()?.removePrefix("models/")?.removePrefix("api:").orEmpty()
         if (clean.isEmpty()) return fallbackSpec?.displayName ?: "Gemini Helium"
         val lower = clean.lowercase(Locale.US)
+        if (lower == HYDROGEN_FALLBACK_SPEC.modelId || lower.startsWith("${HYDROGEN_FALLBACK_SPEC.modelId}-")) {
+            return HYDROGEN_FALLBACK_SPEC.displayName
+        }
         MODELS.firstOrNull { lower == it.modelId || lower.startsWith("${it.modelId}-") }?.let { spec ->
             return spec.displayName
         }
@@ -341,6 +364,9 @@ object GeminiApiClient {
     internal var preferInteractionsForHelium: Boolean = true
 
     @Volatile
+    internal var enableCrossModelFallbackForHelium: Boolean = true
+
+    @Volatile
     internal var heliumInteractionsConnectTimeoutMs: Long = DEFAULT_HELIUM_INTERACTIONS_CONNECT_TIMEOUT_MS
 
     @Volatile
@@ -355,14 +381,19 @@ object GeminiApiClient {
     @Volatile
     internal var maxRetryDelayCapMs: Long = DEFAULT_MAX_RETRY_DELAY_CAP_MS
 
+    @Volatile
+    internal var testOverrideJpegBase64: String? = null
+
     internal fun resetTestConfig() {
         apiBaseUrl = DEFAULT_API_BASE
         preferInteractionsForHelium = true
+        enableCrossModelFallbackForHelium = true
         heliumInteractionsConnectTimeoutMs = DEFAULT_HELIUM_INTERACTIONS_CONNECT_TIMEOUT_MS
         heliumStage1ConnectTimeoutMs = DEFAULT_HELIUM_STAGE1_CONNECT_TIMEOUT_MS
         heliumThoughtHeartbeatTimeoutMs = DEFAULT_HELIUM_THOUGHT_HEARTBEAT_TIMEOUT_MS
         heliumMaxThinkingDurationMs = DEFAULT_HELIUM_MAX_THINKING_DURATION_MS
         maxRetryDelayCapMs = DEFAULT_MAX_RETRY_DELAY_CAP_MS
+        testOverrideJpegBase64 = null
     }
 
     /** Derives the official Gemini Interactions API endpoint (`/v1beta/interactions`) from [apiBaseUrl]. */
@@ -405,6 +436,21 @@ object GeminiApiClient {
         return "LOW"
     }
 
+    /**
+     * Clamps [level] to the thinking levels supported by [modelId]:
+     * - `gemini-helium`: `MINIMAL`, `LOW`, `MEDIUM`, `HIGH`, `XHIGH`
+     * - `gemini-4-*` (e.g. `gemini-4-hydrogen`): `LOW`, `MEDIUM`, `HIGH`, `XHIGH` (`MINIMAL` clamps to `LOW`)
+     * - `gemini-3.*` (`3.8-flash`, `3.6-flash`, `3.5-flash-lite`): `MINIMAL`, `LOW`, `MEDIUM`, `HIGH`
+     */
+    internal fun clampThinkingLevelForModel(level: String?, modelId: String): String? {
+        val upper = level?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
+        return when {
+            isHeliumModel(modelId) -> upper
+            isGemini4Model(modelId) -> if (upper == "MINIMAL") "LOW" else upper
+            else -> if (upper == "XHIGH") "HIGH" else upper
+        }
+    }
+
     /** Steps down thinking level by one tier (`XHIGH -> HIGH -> MEDIUM -> LOW -> MINIMAL`). */
     internal fun stepDownThinkingLevel(current: String?, isHelium: Boolean): String? = when (current?.uppercase(Locale.US)) {
         "XHIGH" -> "HIGH"
@@ -416,7 +462,7 @@ object GeminiApiClient {
 
     /**
      * Fast retry step-down for transient 503/429/timeout recovery on Helium: drops immediately to
-     * `"MINIMAL"` (lowest latency & smallest Free Tier compute slot) from `"LOW"`/`"MINIMAL"`, or `"LOW"` from higher tiers.
+     * `"MINIMAL"` (lowest latency & smallest Free Tier compute slot) from `"MEDIUM"`/`"LOW"`/`"MINIMAL"`.
      */
     internal fun stepDownThinkingLevelForTransientRetry(current: String?, isHelium: Boolean): String? = when (current?.uppercase(Locale.US)) {
         "XHIGH", "HIGH" -> "LOW"
@@ -426,17 +472,27 @@ object GeminiApiClient {
 
     /**
      * Failover policy:
-     * - **Gemini Helium NEVER falls back to any other model** (`listOf(HELIUM_SPEC)`): routed first to Google's
-     *   low-latency `/v1beta/interactions` endpoint, with instant in-place failover to `:streamGenerateContent`
-     *   and unary `:generateContent` on Gemini Helium.
-     * - If a user manually selected a non-Helium model (3.8 Flash / 3.6 Flash / Flash-Lite) and it fails,
-     *   it upgrades to Gemini Helium (and then stays on Helium).
+     * - **Gemini Helium is always primary** (`t = 0ms` `/v1beta/interactions` -> spaced `:streamGenerateContent`
+     *   -> spaced unary `:generateContent` across ~5.5–6.5s so transient `503` spikes clear on Helium).
+     * - **Last-resort brownout failover**: ONLY if `gemini-helium` fails all 3 attempts with `503`/`429`
+     *   (and [enableCrossModelFallbackForHelium] is enabled), fails over across separate Free Tier TPU pools:
+     *   `gemini-4-hydrogen` -> `gemini-3.8-flash` -> `gemini-3.5-flash-lite` for that single turn, then
+     *   automatically returns to `gemini-helium` on the next turn.
      */
     fun fallbackChainFor(spec: ApiModelSpec): List<ApiModelSpec> {
         return if (spec.profileId == HELIUM_PROFILE_ID) {
-            listOf(spec)
+            if (enableCrossModelFallbackForHelium) {
+                listOf(spec, HYDROGEN_FALLBACK_SPEC, FLASH_3_8_SPEC, FLASH_3_5_LITE_SPEC)
+            } else {
+                listOf(spec)
+            }
         } else {
-            listOf(spec, HELIUM_SPEC)
+            if (enableCrossModelFallbackForHelium) {
+                listOf(spec, HELIUM_SPEC, HYDROGEN_FALLBACK_SPEC, FLASH_3_5_LITE_SPEC)
+                    .distinctBy { it.modelId }
+            } else {
+                listOf(spec, HELIUM_SPEC)
+            }
         }
     }
 
@@ -447,20 +503,26 @@ object GeminiApiClient {
     internal fun buildGenerationConfigJson(
         spec: ApiModelSpec,
         thinkingLevel: String?,
-        includeThoughts: Boolean = false
+        includeThoughts: Boolean = false,
+        mediaResolution: String? = null
     ): JSONObject {
         val helium = isHeliumModel(spec.modelId)
+        val gemini4 = isGemini4Model(spec.modelId)
+        val clampedThinking = clampThinkingLevelForModel(thinkingLevel, spec.modelId)
         return JSONObject().apply {
             put("maxOutputTokens", if (helium) HELIUM_MAX_OUTPUT_TOKENS else DEFAULT_MAX_OUTPUT_TOKENS)
-            if (thinkingLevel != null) {
+            if (!mediaResolution.isNullOrBlank()) {
+                put("mediaResolution", mediaResolution)
+            }
+            if (clampedThinking != null) {
                 put("thinkingConfig", JSONObject().apply {
-                    put("thinkingLevel", thinkingLevel)
+                    put("thinkingLevel", clampedThinking)
                     if (includeThoughts) {
                         put("includeThoughts", true)
                     }
                 })
-            } else if (!helium) {
-                // Gemini Helium omits custom sampling parameters (temperature / topP / topK).
+            } else if (!helium && !gemini4) {
+                // Gemini Helium and Gemini 4 models omit custom sampling parameters (temperature / topP / topK).
                 put("temperature", 0.35)
             }
         }
@@ -469,7 +531,8 @@ object GeminiApiClient {
     internal fun isDailyQuotaExhausted(errorBody: String): Boolean =
         errorBody.isNotEmpty() && DAILY_QUOTA_RE.containsMatchIn(errorBody)
 
-    internal fun parseRetryDelayMs(retryAfterHeader: String?, errorBody: String, httpCode: Int, attempt: Int): Long {
+    /** Extracts an explicit server-requested delay (`Retry-After` header or RPC `retryDelay`), or `0L` if absent. */
+    internal fun parseExplicitServerRetryDelayMs(retryAfterHeader: String?, errorBody: String): Long {
         val cap = maxRetryDelayCapMs.coerceAtLeast(50L)
         val floor = 300L.coerceAtMost(cap)
         retryAfterHeader?.trim()?.toLongOrNull()?.let { secs ->
@@ -478,17 +541,26 @@ object GeminiApiClient {
         RPC_RETRY_DELAY_RE.find(errorBody)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { secs ->
             if (secs > 0.0) return (secs * 1_000.0).toLong().coerceIn(floor, cap)
         }
+        return 0L
+    }
+
+    internal fun parseRetryDelayMs(retryAfterHeader: String?, errorBody: String, httpCode: Int, attempt: Int): Long {
+        val explicit = parseExplicitServerRetryDelayMs(retryAfterHeader, errorBody)
+        if (explicit > 0L) return explicit
+        val cap = maxRetryDelayCapMs.coerceAtLeast(50L)
         val base = if (httpCode == 429) {
             when (attempt) {
-                0 -> 1_800L
-                1 -> 3_800L
-                else -> 6_500L
+                0 -> 2_200L
+                1 -> 4_500L
+                else -> 7_500L
             }
         } else {
+            // Spaced 503 spike-riding backoff (`1.6s -> 3.6s -> 6.5s` + jitter): rides out 3–8s Free Tier
+            // capacity dips on Gemini Helium without burning 3 requests of RPM/RPD inside <1s.
             when (attempt) {
-                0 -> 650L
-                1 -> 1_600L
-                else -> 3_000L
+                0 -> 1_600L
+                1 -> 3_600L
+                else -> 6_500L
             }
         }
         return base.coerceAtMost(cap)
@@ -612,6 +684,7 @@ object GeminiApiClient {
         val primarySpec = specForProfile(effectiveProfile) ?: HELIUM_SPEC
         val validBitmap = bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val primaryJpegBase64 = validBitmap?.let { encodeJpegBase64(it, MAX_IMAGE_EDGE, JPEG_QUALITY) }
+            ?: testOverrideJpegBase64
         val cleanPageText = sanitizeJsonText(pageText)
         val cleanUserRequest = sanitizeJsonText(userRequest)
         val cleanGameName = sanitizeJsonText(gameName)
@@ -652,12 +725,17 @@ object GeminiApiClient {
 
         val specsToTry = fallbackChainFor(primarySpec)
         var lastError: Throwable? = null
+        var primarySpecError: Throwable? = null
+        var priorModelFailedWithCongestion = false
 
-        for ((idx, spec) in specsToTry.withIndex()) {
+        specLoop@ for ((idx, spec) in specsToTry.withIndex()) {
             currentCoroutineContext().ensureActive()
             val isHelium = isHeliumModel(spec.modelId)
             val hasNextFallback = idx + 1 < specsToTry.size
             if (idx > 0) {
+                if (priorModelFailedWithCongestion && (primarySpecError as? RetriableApiException)?.isDailyQuota != true) {
+                    delay(350L.coerceAtMost(maxRetryDelayCapMs))
+                }
                 onFallback?.invoke(spec)
             }
             onModelUsed?.invoke(spec.modelId, spec.displayName)
@@ -670,17 +748,20 @@ object GeminiApiClient {
             var deadSocketFastRetried = false
             var retriedWithoutSigs = false
             var retriedDefaultThinking = false
-            var retriedCompactImage = false
+            var retriedCompactImage = idx > 0 && priorModelFailedWithCongestion && primaryJpegBase64 != null
             var retriedTextOnly = false
             var emptyStreamRetries = 0
-            var currentThinkingLevel: String? = initialThinkingLevel
+            var currentThinkingLevel: String? = if (idx > 0 && priorModelFailedWithCongestion) {
+                clampThinkingLevelForModel("MINIMAL", spec.modelId)
+            } else {
+                clampThinkingLevelForModel(initialThinkingLevel, spec.modelId)
+            }
             var eligibleForHeliumFallback = false
             var interactionsPrimaryAttempted = false
             var interactionsPrimaryErr: Throwable? = null
 
             // Primary low-latency path for Gemini Helium: call Google AI Studio's official `/v1beta/interactions`
-            // endpoint FIRST (t = 0ms, HTTP keep-alive, no thought-summary overhead). Flushes `interaction.created`
-            // immediately on connect and avoids congested legacy `:streamGenerateContent` queues.
+            // endpoint FIRST (t = 0ms, HTTP keep-alive, 560-token `"medium"` image resolution, no thought summaries).
             if (isHelium && preferInteractionsForHelium) {
                 interactionsPrimaryAttempted = true
                 var interactionsDeadSocketRetried = false
@@ -695,6 +776,7 @@ object GeminiApiClient {
                             systemInstruction = systemInstruction,
                             history = history,
                             jpegBase64 = primaryJpegBase64,
+                            imageResolution = "medium",
                             userPromptText = userPromptText,
                             thinkingLevel = currentThinkingLevel,
                             forceFreshConnection = interactionsDeadSocketRetried,
@@ -730,7 +812,14 @@ object GeminiApiClient {
                             delay(120L.coerceAtMost(maxRetryDelayCapMs))
                             continue
                         }
-                        if ((e as? RetriableApiException)?.isDailyQuota == true || emittedAny) {
+                        if (emittedAny) throw e
+                        if ((e as? RetriableApiException)?.isDailyQuota == true) {
+                            if (idx == 0) primarySpecError = e
+                            lastError = e
+                            if (hasNextFallback) {
+                                priorModelFailedWithCongestion = true
+                                continue@specLoop
+                            }
                             throw e
                         }
                         interactionsPrimaryErr = e
@@ -738,9 +827,9 @@ object GeminiApiClient {
                     }
                 }
 
-                // Seamless in-place failover to `:streamGenerateContent` (still 100% Gemini Helium!):
+                // Seamless in-place failover to `:streamGenerateContent` on Gemini Helium:
                 // - HTTP 404 (e.g. local unit-test mock servers that only stub `/v1beta/models/...`): pivot in 0ms silently.
-                // - Transient 503/429/400/timeout/empty: slim thinking to MINIMAL + compact image and pivot after brief jitter.
+                // - Transient 503/429/5xx: slim thinking to MINIMAL + 280-token `low` 640px image and ride out the spike.
                 val primaryErrCode = (interactionsPrimaryErr as? RetriableApiException)?.httpCode ?: 0
                 if (primaryErrCode != 404) {
                     stepDownThinkingLevelForTransientRetry(currentThinkingLevel, isHelium = true)?.let {
@@ -752,9 +841,10 @@ object GeminiApiClient {
                     transientRetries = MAX_HELIUM_TRANSIENT_RETRIES
                     attemptNumber = 1
                     onRetry?.invoke(spec, 1)
-                    if (primaryErrCode == 429 || primaryErrCode == 503) {
+                    if (primaryErrCode == 429 || primaryErrCode == 503 || primaryErrCode in 500..599) {
+                        val waitCode = if (primaryErrCode == 429) 429 else 503
                         val baseWait = (interactionsPrimaryErr as? RetriableApiException)?.retryDelayMs?.takeIf { it > 0L }
-                            ?: parseRetryDelayMs(null, "", primaryErrCode, 0)
+                            ?: parseRetryDelayMs(null, "", waitCode, 0)
                         delay(addRetryJitterMs(baseWait))
                     }
                 }
@@ -777,7 +867,12 @@ object GeminiApiClient {
                     includeThoughtSignatures = includeSigs,
                     targetModelId = spec.modelId
                 )
-                val activeThinkingLevel = if (retriedDefaultThinking) null else currentThinkingLevel
+                val activeThinkingLevel = if (retriedDefaultThinking) null else clampThinkingLevelForModel(currentThinkingLevel, spec.modelId)
+                val activeMediaResolution = when {
+                    retriedDefaultThinking || retriedTextOnly || primaryJpegBase64 == null -> null
+                    retriedCompactImage -> "MEDIA_RESOLUTION_LOW"
+                    else -> "MEDIA_RESOLUTION_MEDIUM"
+                }
 
                 try {
                     val lastFinishReason = streamSingleModel(
@@ -787,6 +882,7 @@ object GeminiApiClient {
                         contents = activeContents,
                         thinkingLevel = activeThinkingLevel,
                         includeThoughts = false,
+                        mediaResolution = activeMediaResolution,
                         forceFreshConnection = forceFreshConnection,
                         enableWatchdog = isHelium || hasNextFallback,
                         onReasoning = onReasoning,
@@ -880,7 +976,6 @@ object GeminiApiClient {
                     val maxRetriesForSpec = when {
                         isDailyExhausted -> 0
                         isHelium -> MAX_HELIUM_TRANSIENT_RETRIES
-                        idx == 0 -> 1
                         else -> 0
                     }
                     if (!emittedAny && isTransient && !is404 && transientRetries < maxRetriesForSpec) {
@@ -890,7 +985,7 @@ object GeminiApiClient {
                             ?: parseRetryDelayMs(null, "", code, attemptIdx)
                         val waitMs = addRetryJitterMs(baseWaitMs)
 
-                        // On ANY transient failure on Helium, slim immediately to MINIMAL + compact 640px image.
+                        // On ANY transient failure on Helium, slim immediately to MINIMAL + 280-token 640px image.
                         if (isHelium) {
                             stepDownThinkingLevelForTransientRetry(currentThinkingLevel, isHelium = true)?.let {
                                 currentThinkingLevel = it
@@ -908,31 +1003,47 @@ object GeminiApiClient {
                         eligibleForHeliumFallback = true
                         break
                     }
+                    if (idx == 0) primarySpecError = preferMostDiagnosticError(e, null, interactionsPrimaryErr) ?: e
                     val canFallback = hasNextFallback && !emittedAny && isTransient
-                    if (!canFallback) throw e
+                    if (!canFallback) throw (if (idx == 0) (primarySpecError ?: e) else (preferMostDiagnosticError(e, null, primarySpecError) ?: e))
                     lastError = e
+                    priorModelFailedWithCongestion = true
                     break
                 }
             }
 
-            // Multi-endpoint Gemini Helium safety net (100% Gemini Helium — never downgrades to another model):
-            // 1. Unary `:generateContent` (bypasses middlebox SSE buffering / chunked stream drops).
-            // 2. `/v1beta/interactions` fallback if `preferInteractionsForHelium` was disabled.
+            // Multi-endpoint Gemini HeliumAttempt #3 safety net before cross-model brownout failover:
+            // 1. Spaced backoff on BOTH `503` and `429` (`~3.6–4.3s` on `503`) so multi-second spikes clear on Helium.
+            // 2. Slims prefill to text-only if `<board_context>` already captured rich DOM board text (>= 200 chars),
+            //    or 280-token `MEDIA_RESOLUTION_LOW` 640px image for visual/canvas games.
             if (isHelium && !emittedAny && eligibleForHeliumFallback) {
                 currentCoroutineContext().ensureActive()
-                val priorHttpCode = (lastError as? RetriableApiException)?.httpCode ?: 0
-                if (priorHttpCode == 429) {
+                val priorHttpCode = (lastError as? RetriableApiException)?.httpCode
+                    ?: (interactionsPrimaryErr as? RetriableApiException)?.httpCode
+                    ?: 0
+                if (priorHttpCode == 429 || priorHttpCode == 503 || priorHttpCode in 500..599) {
+                    val unaryAttemptNum = if (interactionsPrimaryAttempted) 2 else (transientRetries + 1)
+                    onRetry?.invoke(spec, unaryAttemptNum)
+                    val waitCode = if (priorHttpCode == 429) 429 else 503
+                    val explicitServerDelay = (lastError as? RetriableApiException)?.retryDelayMs?.takeIf { it > 0L }
                     val cooldownMs = addRetryJitterMs(
-                        (lastError as? RetriableApiException)?.retryDelayMs?.takeIf { it > 0L }
-                            ?: parseRetryDelayMs(null, "", 429, transientRetries)
+                        explicitServerDelay ?: parseRetryDelayMs(null, "", waitCode, attempt = 1)
                     )
                     delay(cooldownMs)
                 }
 
+                val shedImageForCongestion = (priorHttpCode == 503 || priorHttpCode == 429) &&
+                    cleanPageText.length >= RICH_BOARD_TEXT_FOR_503_SLIM_CHARS
+                val useTextOnlyUnary = retriedTextOnly || shedImageForCongestion
                 val unaryParts = when {
-                    retriedTextOnly -> textOnlyUserParts
+                    useTextOnlyUnary -> textOnlyUserParts
                     primaryJpegBase64 != null -> compactUserParts
                     else -> primaryUserParts
+                }
+                val unaryMediaResolution = if (useTextOnlyUnary || primaryJpegBase64 == null || retriedDefaultThinking) {
+                    null
+                } else {
+                    "MEDIA_RESOLUTION_LOW"
                 }
                 val unaryContents = buildContentsJson(
                     history = history,
@@ -949,7 +1060,8 @@ object GeminiApiClient {
                         spec = spec,
                         systemInstruction = systemInstruction,
                         contents = unaryContents,
-                        thinkingLevel = fallbackThinking
+                        thinkingLevel = fallbackThinking,
+                        mediaResolution = unaryMediaResolution
                     )
                     if (unaryRes.visibleText.isNotEmpty()) {
                         val finalModelId = unaryRes.modelVersion?.takeIf { it.isNotBlank() } ?: servedModelId
@@ -968,11 +1080,12 @@ object GeminiApiClient {
                     unaryFailure = unaryErr
                 }
 
+                var interactionsFallbackFailure: Throwable? = null
                 val unaryDailyExhausted = (unaryFailure as? RetriableApiException)?.isDailyQuota == true
                 if (!unaryDailyExhausted && !interactionsPrimaryAttempted) {
                     val unaryCode = (unaryFailure as? RetriableApiException)?.httpCode ?: 0
                     if (unaryCode == 429 || unaryCode == 503) {
-                        delay(750L.coerceAtMost(maxRetryDelayCapMs))
+                        delay(addRetryJitterMs(parseRetryDelayMs(null, "", unaryCode, attempt = 1)))
                     }
                     try {
                         var interactionsModelId = servedModelId
@@ -982,7 +1095,8 @@ object GeminiApiClient {
                             spec = spec,
                             systemInstruction = systemInstruction,
                             history = history,
-                            jpegBase64 = if (retriedTextOnly) null else compactJpegBase64,
+                            jpegBase64 = if (useTextOnlyUnary) null else compactJpegBase64,
+                            imageResolution = "low",
                             userPromptText = userPromptText,
                             thinkingLevel = fallbackThinking,
                             forceFreshConnection = true,
@@ -1010,16 +1124,29 @@ object GeminiApiClient {
                     } catch (e: NonRetriableApiException) {
                         throw e
                     } catch (interactionsErr: Throwable) {
-                        throw (preferMostDiagnosticError(lastError, unaryFailure, interactionsErr) ?: interactionsErr)
+                        interactionsFallbackFailure = interactionsErr
                     }
                 }
 
-                val bestErr = preferMostDiagnosticError(lastError, unaryFailure, interactionsPrimaryErr)
-                if (bestErr != null) throw bestErr
+                val bestHeliumErr = preferMostDiagnosticError(
+                    lastError,
+                    unaryFailure,
+                    interactionsFallbackFailure ?: interactionsPrimaryErr
+                )
+                if (idx == 0 && bestHeliumErr != null) {
+                    primarySpecError = bestHeliumErr
+                }
+                if (hasNextFallback && bestHeliumErr !is NonRetriableApiException) {
+                    lastError = bestHeliumErr ?: lastError
+                    priorModelFailedWithCongestion = true
+                    continue@specLoop
+                }
+                if (bestHeliumErr != null) throw bestHeliumErr
                 return@flow
             }
         }
-        if (lastError != null) throw lastError
+        val finalErr = preferMostDiagnosticError(lastError, null, primarySpecError) ?: lastError
+        if (finalErr != null) throw finalErr
     }.flowOn(Dispatchers.IO)
 
     private fun preferMostDiagnosticError(
@@ -1046,9 +1173,15 @@ object GeminiApiClient {
         spec: ApiModelSpec,
         systemInstruction: String,
         contents: JSONArray,
-        thinkingLevel: String?
+        thinkingLevel: String?,
+        mediaResolution: String? = null
     ): SseChunkResult = coroutineScope {
-        val genConfig = buildGenerationConfigJson(spec, thinkingLevel, includeThoughts = false)
+        val genConfig = buildGenerationConfigJson(
+            spec = spec,
+            thinkingLevel = thinkingLevel,
+            includeThoughts = false,
+            mediaResolution = mediaResolution
+        )
         val body = JSONObject().apply {
             put("systemInstruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
@@ -1104,14 +1237,16 @@ object GeminiApiClient {
 
     /**
      * Builds a stateless (`store = false`) `Content[]` input array for `/v1beta/interactions`.
-     * Embedding recent turns inside `<recent_conversation>` rather than replaying synthetic `model_output`
-     * `Step` objects avoids HTTP 400 missing-thought-signature rejections on stateless multi-turn chats
-     * while giving Gemini Helium full conversation continuity alongside the live screenshot & board state.
+     * Sets explicit per-image `"resolution"` (`"medium"` = 560 tokens vs 1,120 default; `"low"` = 280 tokens
+     * on congestion retries) and embeds recent turns inside `<recent_conversation>` to avoid HTTP 400
+     * missing-thought-signature rejections on stateless multi-turn chats.
      */
+    @JvmOverloads
     internal fun buildInteractionsInputJson(
         history: List<GeminiNanoHelper.ChatTurn>,
         jpegBase64: String?,
-        userPromptText: String
+        userPromptText: String,
+        imageResolution: String? = "medium"
     ): JSONArray {
         val validTurns = history.takeLast(4).mapNotNull { turn ->
             val u = sanitizeJsonText(turn.user.trim())
@@ -1138,6 +1273,9 @@ object GeminiApiClient {
                     put("type", "image")
                     put("data", jpegBase64)
                     put("mime_type", "image/jpeg")
+                    if (!imageResolution.isNullOrBlank()) {
+                        put("resolution", imageResolution)
+                    }
                 })
             }
             put(JSONObject().apply {
@@ -1289,6 +1427,7 @@ object GeminiApiClient {
         systemInstruction: String,
         history: List<GeminiNanoHelper.ChatTurn>,
         jpegBase64: String?,
+        imageResolution: String?,
         userPromptText: String,
         thinkingLevel: String?,
         forceFreshConnection: Boolean,
@@ -1297,16 +1436,17 @@ object GeminiApiClient {
         onServerModelVersion: (String) -> Unit,
         onChunk: suspend (String) -> Unit
     ) = coroutineScope {
+        val clampedThinking = clampThinkingLevelForModel(thinkingLevel, spec.modelId)
         val body = JSONObject().apply {
             put("model", spec.modelId)
             if (systemInstruction.isNotBlank()) {
                 put("system_instruction", systemInstruction)
             }
-            put("input", buildInteractionsInputJson(history, jpegBase64, userPromptText))
+            put("input", buildInteractionsInputJson(history, jpegBase64, userPromptText, imageResolution = imageResolution))
             put("generation_config", JSONObject().apply {
                 put("max_output_tokens", HELIUM_MAX_OUTPUT_TOKENS)
-                if (thinkingLevel != null) {
-                    put("thinking_level", thinkingLevel.lowercase(Locale.US))
+                if (clampedThinking != null) {
+                    put("thinking_level", clampedThinking.lowercase(Locale.US))
                     put("thinking_summaries", "none")
                 }
             })
@@ -1482,6 +1622,7 @@ object GeminiApiClient {
         contents: JSONArray,
         thinkingLevel: String?,
         includeThoughts: Boolean,
+        mediaResolution: String? = null,
         forceFreshConnection: Boolean,
         enableWatchdog: Boolean,
         onReasoning: (() -> Unit)?,
@@ -1490,7 +1631,12 @@ object GeminiApiClient {
         onChunk: suspend (String) -> Unit
     ): String = coroutineScope {
         val isHelium = isHeliumModel(spec.modelId)
-        val genConfig = buildGenerationConfigJson(spec, thinkingLevel, includeThoughts = includeThoughts)
+        val genConfig = buildGenerationConfigJson(
+            spec,
+            thinkingLevel,
+            includeThoughts = includeThoughts,
+            mediaResolution = mediaResolution
+        )
         val body = JSONObject().apply {
             put("systemInstruction", JSONObject().apply {
                 put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
@@ -1753,7 +1899,7 @@ object GeminiApiClient {
         if (code == 404 || code == 408 || code == 429 || code in 500..599) {
             val daily = code == 429 && isDailyQuotaExhausted(rawBody)
             val hintDelay = if ((code == 429 || code == 503) && !daily) {
-                parseRetryDelayMs(retryAfterHeader, rawBody, code, attempt = 0)
+                parseExplicitServerRetryDelayMs(retryAfterHeader, rawBody)
             } else 0L
             return RetriableApiException(code, msg, hintDelay, isDailyQuota = daily)
         }

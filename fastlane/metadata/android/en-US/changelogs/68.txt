@@ -1,0 +1,3 @@
+• Added spaced 503 spike-riding backoff (1.6s → 3.6s + jitter) and closed the 0ms unary retry gap on Gemini Helium
+• Cut vision prefill load by 2×–4× via medium/low resolution slimming and text-only final retries on DOM boards
+• Added automatic last-resort brownout failover across separate Free Tier pools while keeping Gemini Helium primary
