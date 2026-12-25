@@ -149,15 +149,15 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun buildGenerationConfigJson_uses64kOutputAndOmitsTemperatureOnHelium() {
+    fun buildGenerationConfigJson_usesRightSized16kOutputAndOmitsTemperatureOnHelium() {
         val helium = GeminiApiClient.HELIUM_SPEC
         val heliumHigh = GeminiApiClient.buildGenerationConfigJson(helium, "HIGH")
-        assertEquals(65_536, heliumHigh.getInt("maxOutputTokens"))
+        assertEquals(16_384, heliumHigh.getInt("maxOutputTokens"))
         assertEquals("HIGH", heliumHigh.getJSONObject("thinkingConfig").getString("thinkingLevel"))
         assertFalse(heliumHigh.has("temperature"))
 
         val heliumDefault = GeminiApiClient.buildGenerationConfigJson(helium, null)
-        assertEquals(65_536, heliumDefault.getInt("maxOutputTokens"))
+        assertEquals(16_384, heliumDefault.getInt("maxOutputTokens"))
         assertFalse(heliumDefault.has("thinkingConfig"))
         assertFalse(heliumDefault.has("temperature"))
 
@@ -170,10 +170,15 @@ class AgenticAssistanceTest {
         assertEquals("LOW", GeminiApiClient.stepDownThinkingLevel("MEDIUM", isHelium = true))
         assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevel("LOW", isHelium = true))
         assertEquals(null, GeminiApiClient.stepDownThinkingLevel("MINIMAL", isHelium = true))
+
+        // Transient 503/429/timeout recovery drops straight to LOW on Retry 1, then MINIMAL on Retry 2
+        assertEquals("LOW", GeminiApiClient.stepDownThinkingLevelForTransientRetry("HIGH", isHelium = true))
+        assertEquals("LOW", GeminiApiClient.stepDownThinkingLevelForTransientRetry("MEDIUM", isHelium = true))
+        assertEquals("MINIMAL", GeminiApiClient.stepDownThinkingLevelForTransientRetry("LOW", isHelium = true))
     }
 
     @Test
-    fun parseRetryDelayMs_honorsRetryAfterHeaderAndRpcRetryDelay() {
+    fun parseRetryDelayMs_honorsRetryAfterHeaderRpcRetryDelayAndSpacedBackoff() {
         assertEquals(3_000L, GeminiApiClient.parseRetryDelayMs("3", "", 429, 0))
         assertEquals(
             1_500L,
@@ -184,13 +189,15 @@ class AgenticAssistanceTest {
                 0
             )
         )
-        assertEquals(1_100L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
-        assertEquals(500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
+        assertEquals(2_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 0))
+        assertEquals(5_500L, GeminiApiClient.parseRetryDelayMs(null, "{}", 429, 1))
+        assertEquals(1_800L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 0))
+        assertEquals(4_000L, GeminiApiClient.parseRetryDelayMs(null, "{}", 503, 1))
     }
 
     @Test
-    fun chooseThinkingLevel_usesHighForGridsAndFollowUpsMediumBaselineAndLowForHints() {
-        // Logic grids, word matrices, and multi-constraint games use HIGH
+    fun chooseThinkingLevel_usesHighForExplicitMultiStepMediumForGridsAndFollowUpsAndLowBaseline() {
+        // Explicit multi-step board synthesis requests escalate to HIGH
         assertEquals(
             "HIGH",
             GeminiApiClient.chooseThinkingLevel(
@@ -202,14 +209,22 @@ class AgenticAssistanceTest {
         assertEquals(
             "HIGH",
             GeminiApiClient.chooseThinkingLevel(
+                gameName = "Crossword",
+                gameMeta = "Daily crossword",
+                userRequest = "Explain why step by step"
+            )
+        )
+        // Multi-constraint grids and follow-up corrections default to Helium's fast MEDIUM sweet spot
+        assertEquals(
+            "MEDIUM",
+            GeminiApiClient.chooseThinkingLevel(
                 gameName = "Nintendoku",
                 gameMeta = "3x3 Nintendo grid",
                 userRequest = "What fits top-right?"
             )
         )
-        // Follow-up turns / corrections escalate to HIGH even on geography games
         assertEquals(
-            "HIGH",
+            "MEDIUM",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Farflung",
                 gameMeta = "Geography game",
@@ -217,16 +232,16 @@ class AgenticAssistanceTest {
                 hasPriorTurns = true
             )
         )
-        // Visual trivia / geography uses MEDIUM baseline so clues are verified
+        // Straightforward visual trivia / single-turn queries use fast LOW baseline (~3s latency)
         assertEquals(
-            "MEDIUM",
+            "LOW",
             GeminiApiClient.chooseThinkingLevel(
                 gameName = "Farflung",
                 gameMeta = "Geography game",
                 userRequest = "Where is this?"
             )
         )
-        // Quick spoiler-free hint requests stay on LOW even on logic grids or follow-up turns
+        // Quick spoiler-free hint requests always stay on LOW even on logic grids or follow-up turns
         assertEquals(
             "LOW",
             GeminiApiClient.chooseThinkingLevel(
@@ -475,7 +490,7 @@ class AgenticAssistanceTest {
 
             val sentJson = org.json.JSONObject(capturedBody.get())
             val genCfg = sentJson.getJSONObject("generationConfig")
-            assertEquals(65_536, genCfg.getInt("maxOutputTokens"))
+            assertEquals(16_384, genCfg.getInt("maxOutputTokens"))
             assertFalse(genCfg.has("temperature"))
             assertEquals("HIGH", genCfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
             assertTrue(genCfg.getJSONObject("thinkingConfig").getBoolean("includeThoughts"))
@@ -486,12 +501,13 @@ class AgenticAssistanceTest {
     }
 
     @Test
-    fun liveHttp_heliumRecoversFromStalledShard429And503InPlaceWithoutEverFallingBack() = kotlinx.coroutines.runBlocking {
+    fun liveHttp_heliumRecoversFromStalledShardAnd429InPlaceWithImmediateSlimmingWithoutFallingBack() = kotlinx.coroutines.runBlocking {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
         server.executor = java.util.concurrent.Executors.newCachedThreadPool()
         val calls = java.util.concurrent.atomic.AtomicInteger(0)
         val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
         val thinkingLevels = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val includeThoughtsFlags = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val retryConnections = java.util.Collections.synchronizedList(mutableListOf<String>())
 
         server.createContext("/") { ex ->
@@ -499,10 +515,10 @@ class AgenticAssistanceTest {
             paths.add(ex.requestURI.path)
             retryConnections.add(ex.requestHeaders.getFirst("Connection").orEmpty())
             val reqJson = org.json.JSONObject(ex.requestBody.bufferedReader(Charsets.UTF_8).readText())
-            val lvl = reqJson.optJSONObject("generationConfig")
-                ?.optJSONObject("thinkingConfig")
-                ?.optString("thinkingLevel", "NONE") ?: "NONE"
+            val thinkingCfg = reqJson.optJSONObject("generationConfig")?.optJSONObject("thinkingConfig")
+            val lvl = thinkingCfg?.optString("thinkingLevel", "NONE") ?: "NONE"
             thinkingLevels.add(lvl)
+            includeThoughtsFlags.add(thinkingCfg?.optBoolean("includeThoughts", false) == true)
 
             when (n) {
                 1 -> {
@@ -516,12 +532,6 @@ class AgenticAssistanceTest {
                     val err = """{"error":{"code":429,"message":"Resource exhausted","details":[{"retryDelay":"0.05s"}]}}""".toByteArray(Charsets.UTF_8)
                     ex.responseHeaders.add("Content-Type", "application/json")
                     ex.sendResponseHeaders(429, err.size.toLong())
-                    ex.responseBody.use { it.write(err) }
-                }
-                3 -> {
-                    val err = """{"error":{"code":503,"message":"Temporarily overloaded"}}""".toByteArray(Charsets.UTF_8)
-                    ex.responseHeaders.add("Content-Type", "application/json")
-                    ex.sendResponseHeaders(503, err.size.toLong())
                     ex.responseBody.use { it.write(err) }
                 }
                 else -> {
@@ -555,11 +565,13 @@ class AgenticAssistanceTest {
 
             assertEquals("Solved on Helium after retries!", out.toString())
             assertFalse(fallbackTriggered)
-            assertEquals(listOf(1, 2, 3), retryAttempts)
+            assertEquals(listOf(1, 2), retryAttempts)
             // Every single attempt stayed strictly on gemini-helium!
             assertTrue(paths.all { it == "/v1beta/models/gemini-helium:streamGenerateContent" })
-            // Thinking stepped down HIGH -> MEDIUM (after timeout) -> LOW (after 429)
-            assertEquals(listOf("HIGH", "MEDIUM", "LOW", "LOW"), thinkingLevels)
+            // Thinking started at MEDIUM (grid default), slimmed immediately to LOW on Retry 1, and MINIMAL on Retry 2
+            assertEquals(listOf("MEDIUM", "LOW", "MINIMAL"), thinkingLevels)
+            // Retries disabled thought-summary overhead so Free Tier admits them fast
+            assertEquals(listOf(true, false, false), includeThoughtsFlags)
             // Retries forced fresh sockets (`Connection: close`)
             assertTrue(retryConnections.drop(1).all { it.equals("close", ignoreCase = true) })
         } finally {
@@ -782,6 +794,175 @@ class AgenticAssistanceTest {
             runCatching { rawServer.close() }
             keyServer.stop(0)
             acceptThread.join(1_000L)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumPivotsToInteractionsApiWhenGenerateContentPoolReturns503HighDemand() = kotlinx.coroutines.runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val interactionsRequestRef = java.util.concurrent.atomic.AtomicReference("")
+
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.path
+            paths.add(path)
+            val reqBody = ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            if (path == "/v1beta/interactions") {
+                interactionsRequestRef.set(reqBody)
+                ex.responseHeaders.add("Content-Type", "text/event-stream; charset=utf-8")
+                ex.sendResponseHeaders(200, 0)
+                ex.responseBody.use { os ->
+                    val events = listOf(
+                        """event: interaction.created""" + "\n" + """data: {"interaction":{"id":"v1_int_1","status":"in_progress","object":"interaction","model":"gemini-helium"},"event_type":"interaction.created"}""",
+                        """event: step.start""" + "\n" + """data: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Checking clues..."}},"event_type":"step.delta"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":0,"delta":{"type":"thought_signature","signature":"sig_interactions_ok"},"event_type":"step.delta"}""",
+                        """event: step.stop""" + "\n" + """data: {"index":0,"event_type":"step.stop"}""",
+                        """event: step.start""" + "\n" + """data: {"index":1,"step":{"type":"model_output"},"event_type":"step.start"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":1,"delta":{"type":"text","text":"Solved via "},"event_type":"step.delta"}""",
+                        """event: step.delta""" + "\n" + """data: {"index":1,"delta":{"type":"text","text":"Interactions API on Helium!"},"event_type":"step.delta"}""",
+                        """event: interaction.completed""" + "\n" + """data: {"interaction":{"id":"v1_int_1","status":"completed","model":"gemini-helium"},"event_type":"interaction.completed"}""",
+                        """event: done""" + "\n" + """data: [DONE]"""
+                    )
+                    for (evt in events) {
+                        os.write((evt + "\n\n").toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+                }
+            } else {
+                // Simulate legacy generateContent pool returning persistent 503 high demand while AI Studio Interactions API works!
+                val err = """{"error":{"code":503,"message":"This model is currently experiencing high demand. Please try again later."}}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(503, err.size.toLong())
+                ex.responseBody.use { it.write(err) }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.maxRetryDelayCapMs = 20L
+
+            var fallbackCalled = false
+            var servedModel = ""
+            var servedLabel = ""
+            var savedSig = ""
+            val history = listOf(GeminiNanoHelper.ChatTurn("First clue?", "Try north."))
+            val out = StringBuilder()
+
+            GeminiApiClient.streamHint(
+                apiKey = "AIzaSyValidTestKey12345",
+                profileId = "auto",
+                bitmap = null,
+                pageText = "Board text",
+                gameName = "Farflung",
+                userRequest = "Where now?",
+                history = history,
+                onFallback = { fallbackCalled = true },
+                onModelUsed = { id, label ->
+                    servedModel = id
+                    servedLabel = label
+                },
+                onThoughtSignature = { sig, _ -> savedSig = sig }
+            ).collect { out.append(it) }
+
+            assertEquals("Solved via Interactions API on Helium!", out.toString())
+            assertFalse(fallbackCalled)
+            assertEquals("gemini-helium", servedModel)
+            assertEquals("Gemini Helium", servedLabel)
+            assertEquals("sig_interactions_ok", savedSig)
+            assertEquals("/v1beta/interactions", paths.last())
+
+            val intJson = org.json.JSONObject(interactionsRequestRef.get())
+            assertEquals("gemini-helium", intJson.getString("model"))
+            assertFalse(intJson.getBoolean("store"))
+            assertTrue(intJson.getBoolean("stream"))
+            assertEquals("low", intJson.getJSONObject("generation_config").getString("thinking_level"))
+            // Multi-turn history serialized as official user_input / model_output Step objects
+            assertEquals(3, intJson.getJSONArray("input").length())
+            assertEquals("user_input", intJson.getJSONArray("input").getJSONObject(0).getString("type"))
+            assertEquals("model_output", intJson.getJSONArray("input").getJSONObject(1).getString("type"))
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun liveHttp_heliumFailsFastOnDailyQuotaAndSurfacesExactServerErrorInsteadOfMaskingWithTimeout() = kotlinx.coroutines.runBlocking {
+        val mode = java.util.concurrent.atomic.AtomicReference("DAILY_QUOTA")
+        val callCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+
+        server.createContext("/") { ex ->
+            val n = callCount.incrementAndGet()
+            ex.requestBody.bufferedReader(Charsets.UTF_8).readText()
+            if (mode.get() == "DAILY_QUOTA") {
+                val err = """{"error":{"code":429,"message":"Quota exceeded for metric: GenerateRequestsPerDayPerProjectPerModel"}}""".toByteArray(Charsets.UTF_8)
+                ex.sendResponseHeaders(429, err.size.toLong())
+                ex.responseBody.use { it.write(err) }
+            } else {
+                if (n == 1) {
+                    // First attempt stalls and triggers watchdog timeout
+                    try {
+                        Thread.sleep(900)
+                    } catch (_: InterruptedException) {}
+                    runCatching { ex.close() }
+                } else {
+                    // Subsequent calls return concrete 503 high demand from Google
+                    val err = """{"error":{"code":503,"message":"This model is currently experiencing high demand."}}""".toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(503, err.size.toLong())
+                    ex.responseBody.use { it.write(err) }
+                }
+            }
+        }
+        server.start()
+        try {
+            GeminiApiClient.apiBaseUrl = "http://127.0.0.1:${server.address.port}/v1beta/models"
+            GeminiApiClient.heliumStage1ConnectTimeoutMs = 250L
+            GeminiApiClient.maxRetryDelayCapMs = 20L
+
+            // 1. Daily quota exhaustion must fail fast in 1 request with 0 futile retries!
+            var dailyRetries = 0
+            var dailyMsg = ""
+            try {
+                GeminiApiClient.streamHint(
+                    apiKey = "AIzaSyValidTestKey12345",
+                    profileId = "api:gemini-helium",
+                    bitmap = null,
+                    pageText = "Clue",
+                    gameName = "Wordle",
+                    userRequest = "Guess?",
+                    onRetry = { _, _ -> dailyRetries++ }
+                ).collect {}
+            } catch (e: Throwable) {
+                dailyMsg = e.message.orEmpty()
+            }
+            assertEquals(1, callCount.get())
+            assertEquals(0, dailyRetries)
+            assertTrue(dailyMsg.contains("daily free-tier request limit reached"))
+
+            // 2. Concrete 503 high-demand reason from later attempts must NOT be hidden behind Attempt 1's timeout!
+            callCount.set(0)
+            mode.set("TIMEOUT_THEN_503")
+            var highDemandMsg = ""
+            try {
+                GeminiApiClient.streamHint(
+                    apiKey = "AIzaSyValidTestKey12345",
+                    profileId = "api:gemini-helium",
+                    bitmap = null,
+                    pageText = "Clue",
+                    gameName = "Wordle",
+                    userRequest = "Guess?"
+                ).collect {}
+            } catch (e: Throwable) {
+                highDemandMsg = e.message.orEmpty()
+            }
+            assertTrue("Expected high-demand 503 message, got: $highDemandMsg", highDemandMsg.contains("experiencing high demand on Google's servers (503)"))
+        } finally {
+            GeminiApiClient.resetTestConfig()
+            server.stop(0)
         }
     }
 }

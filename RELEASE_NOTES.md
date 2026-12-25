@@ -1,3 +1,20 @@
+# Dailies 1.16.11
+
+Fixes **Gemini Helium** (`gemini-helium`) timeouts, retry loops, and Free Tier `503`/`429` congestion in the in-game **Agentic Assistance** helper so Helium responds quickly and reliably on mobile without ever downgrading to other models. It installs over 1.16.10 and keeps all your games, scores, API key, and settings. If you're on 1.16.10, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Gemini Helium (`gemini-helium`) Reliability, Fast Mobile Payloads & Interactions API Failover.**
+  - **Eliminated premature `18s` pre-upload disconnects**: Added `setFixedLengthStreamingMode` streaming uploads on all Gemini `POST` requests so Android's `HttpURLConnection` streams screenshots directly onto the socket instead of buffering them inside `responseCode`, and armed a full **`60s` post-upload first-token budget** (`45s` thought heartbeat / `95s` thinking cap) **only after** image upload finishes so mobile upload + multimodal Vision prefill never triggers false timeouts.
+  - **3.5× lighter screenshots & right-sized adaptive thinking**: Scaled default screenshots to crisp `1080px` (`JPEG 82`, ~130 KB vs. ~550 KB `1600px`) with `768px` (`JPEG 76`) compact retries, right-sized `maxOutputTokens` to `16,384` to avoid Free Tier `64K` output-slot rejections, and tuned adaptive thinking (`LOW` for hints and single-clue/visual turns, `MEDIUM` for multi-constraint logic grids and follow-ups, `HIGH` for explicit multi-step board solves).
+  - **Stopped retry storms & added immediate payload slimming**: Replaced rapid `500ms` 4-retry bursts with at most **2 spaced retries** using exponential backoff + jitter (`1.8s → 4.0s` on `503`/timeout, `2.5s → 5.5s` on `429`, honoring `Retry-After` / `retryDelay`, and failing fast with `0` retries on daily quota exhaustion), immediately stepping down to `LOW`/`MINIMAL` thinking, `768px` images, and zero thought-summary overhead on Retry 1.
+  - **Official `/v1beta/interactions` Gemini Helium failover & clear diagnostics**: Added automatic failover to Google AI Studio's primary GA **Interactions API** (`/v1beta/interactions`, `model = "gemini-helium"`, `store = false`, `stream = true`) whenever legacy `:streamGenerateContent` / `:generateContent` pools return `503` high demand, while surfacing exact Google API status diagnostics (`503` high demand, `429` minute vs. daily quota, `403` access details) instead of masking them behind earlier timeouts.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.10
 
 Upgrades **Agentic Assistance** in the WebView player to use free-tier **Gemini Helium** (`gemini-helium`) exclusively by default (upgrading all **Gemini 4 Hydrogen** profiles to Helium with zero downgrade fallbacks, `65,536`-token unified output, live thought-stream keep-alives, multi-layer timeout & `400`/`429` self-healing, and exact served model labels), and delivers a comprehensive 66-file codebase audit across storage reliability, NYT Games sync, share/link/OCR parsers, ad-blocking & prewarming, WebView game scripts, and UI responsiveness. It installs over 1.16.9 and keeps all your games, scores, API key, and settings. If you're on 1.16.9, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
