@@ -1,3 +1,19 @@
+# Dailies 1.16.12
+
+Eliminates duplicate answers and multi-second response delays in **Agentic Assistance** by routing **Gemini Helium** (`gemini-helium`) directly to Google AI Studio's low-latency `/v1beta/interactions` endpoint on the first attempt, cancelling throttled `32ms` live-render frames on stream completion, and dropping unused thought-summary & double-rescale overhead. It installs over 1.16.11 and keeps all your games, scores, API key, and settings. If you're on 1.16.11, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).
+
+## Changes
+- **Single-Answer Transcript Rendering & Interactions-First Gemini Helium Speedup.**
+  - **Eliminated duplicate AI answers**: Cancelled any pending `32ms` throttled `postDelayed` live-stream render before recording the completed turn into `geminiHistory`, and restricted `/v1beta/interactions` `steps`/`outputs` summary parsing strictly to non-SSE unary payloads (`event_type == ""`) while filtering `thought` step text deltas so streamed replies are never rendered twice.
+  - **Interactions-first routing (`t = 0ms`)**: Promoted Google AI Studio's official **`POST /v1beta/interactions`** endpoint (`model = "gemini-helium"`, `store = false`, `stream = true`, HTTP `keep-alive`) to **Attempt #1** instead of sitting behind 4 slow/congested legacy `:streamGenerateContent` / `:generateContent` calls, with instant in-place failover to `:streamGenerateContent` and unary `:generateContent` on `gemini-helium` (zero model downgrades) and stateless `<recent_conversation>` multi-turn context.
+  - **2–4s interactive latency**: Disabled unused server thought-summary generation (`includeThoughts = false`), tuned adaptive thinking (`MINIMAL` for quick spoiler-free hints, `LOW` baseline for standard clues & visual trivia, `MEDIUM` strictly for explicit full-board multi-step requests), right-sized `maxOutputTokens` to `4,096`, scaled `PixelCopy` screenshots directly to `896px` (`JPEG 78`, single-pass hardware scaling), pruned hidden DOM subtrees in `O(1)` via `NodeFilter.FILTER_REJECT`, and matched `"end of file"` `SocketException`s for `120ms` dead-socket recovery.
+
+## Requirements
+- Android 7.0 or newer (on-device Agentic Assistance requires Android 8.0+ with Android AICore; Gemini API models work on Android 7.0+).
+- Signing certificate SHA-256: `5F:1C:D5:43:10:F2:A0:B3:10:13:39:7B:C3:2E:34:C2:B4:02:80:10:FF:C3:2E:F9:F9:1F:17:7E:68:B9:1A:BF`
+
+---
+
 # Dailies 1.16.11
 
 Fixes **Gemini Helium** (`gemini-helium`) timeouts, retry loops, and Free Tier `503`/`429` congestion in the in-game **Agentic Assistance** helper so Helium responds quickly and reliably on mobile without ever downgrading to other models. It installs over 1.16.10 and keeps all your games, scores, API key, and settings. If you're on 1.16.10, you can install it from **Settings → About → Check now** (or by pulling down on the Daily Hub).

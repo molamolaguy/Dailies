@@ -1653,7 +1653,7 @@
     // State schema 4: resetZone 'utc' is kept as UTC (v3 and earlier flattened it to a local time,
     // which drifted by an hour at every DST change). State is stored natively without size caps.
     const STATE_SCHEMA_VERSION = 4;
-    const APP_VERSION = '1.16.11';
+    const APP_VERSION = '1.16.12';
     const HISTORY_PAGE_SIZE = 8; // entries per page in the Score History block (compact rows, grouped by day)
 
     const TIME_FMT_12 = (() => {
@@ -6064,6 +6064,10 @@
 
     // ---- What's new (1.8.0): shown once after an update ----
     const WHATS_NEW = {
+      '1.16.12': [
+        ['sparkle', 'Instant Interactions-First Gemini Helium', 'Routed Gemini Helium directly to Google AI Studio\'s official /v1beta/interactions endpoint on Attempt #1 over HTTP keep-alive, cut unused thought-summary and double-rescale overhead, and tuned MINIMAL/LOW/MEDIUM adaptive thinking for ~2–4s responses.'],
+        ['wrench', 'Eliminated Duplicate AI Answers', 'Cancelled pending 32ms throttled live-stream UI frames before recording completed turns into history and guarded Interactions SSE summary events so replies are never rendered twice.']
+      ],
       '1.16.11': [
         ['sparkle', 'Reliable, Fast Gemini Helium', 'Eliminated premature 18s pre-upload disconnects with streaming uploads and a 60s post-upload first-token budget, scaled default screenshots to 1080px (3.5× lighter), and tuned fast LOW/MEDIUM adaptive thinking so Gemini Helium responds in seconds.'],
         ['wrench', 'Interactions API Failover & No Retry Storms', 'Added automatic failover to Google AI Studio\'s official /v1beta/interactions endpoint on Gemini Helium during 503 high-demand windows, replaced 500ms retry bursts with spaced backoff + jitter and immediate LOW/MINIMAL retry slimming, and surfaced clear API diagnostics.']

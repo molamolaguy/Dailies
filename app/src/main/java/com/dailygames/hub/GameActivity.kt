@@ -3671,9 +3671,16 @@ class GameActivity : ComponentActivity() {
 
             var lastRenderAt = 0L
             var pendingRenderRunnable: Runnable? = null
-            fun updateLiveReply(text: String, scrollDown: Boolean = true, liveLabel: String? = null) {
+            var liveStreamFinished = false
+            fun cancelPendingLiveRender() {
+                pendingRenderRunnable?.let { container.removeCallbacks(it) }
+                pendingRenderRunnable = null
+            }
+            fun updateLiveReply(text: String, scrollDown: Boolean = true, liveLabel: String? = null, immediate: Boolean = false) {
+                if (liveStreamFinished) return
                 val doRender = Runnable {
                     pendingRenderRunnable = null
+                    if (liveStreamFinished || seq != geminiRequestSeq || isFinishing || isDestroyed) return@Runnable
                     lastRenderAt = SystemClock.elapsedRealtime()
                     val sv = geminiScrollView
                     val child = sv?.getChildAt(0)
@@ -3689,11 +3696,11 @@ class GameActivity : ComponentActivity() {
                     }
                 }
                 val elapsed = SystemClock.elapsedRealtime() - lastRenderAt
-                if (elapsed >= 32L || text.length < 40 || text == "Thinking...") {
-                    pendingRenderRunnable?.let { container.removeCallbacks(it) }
+                if (immediate || elapsed >= 32L || text.length < 40 || text == "Thinking...") {
+                    cancelPendingLiveRender()
                     doRender.run()
                 } else {
-                    pendingRenderRunnable?.let { container.removeCallbacks(it) }
+                    cancelPendingLiveRender()
                     pendingRenderRunnable = doRender
                     container.postDelayed(doRender, 32L - elapsed)
                 }
@@ -3710,10 +3717,10 @@ class GameActivity : ComponentActivity() {
                         setActiveGeminiModelLabel(activeDisplayName)
                         val apiKey = GamePrefs.agenticApiKey(this@GameActivity)
                         if (apiKey.isEmpty()) {
-                            updateLiveReply("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.")
+                            updateLiveReply("Add your Google AI Studio API key in Settings → Game Enhancements → Agentic Assistance.", immediate = true)
                             return@launch
                         }
-                        updateLiveReply("Thinking...", liveLabel = activeDisplayName)
+                        updateLiveReply("Thinking...", liveLabel = activeDisplayName, immediate = true)
                         val sb = StringBuilder()
                         var latestSig: String? = null
                         try {
@@ -3776,8 +3783,10 @@ class GameActivity : ComponentActivity() {
                             if (seq == geminiRequestSeq) {
                                 val finalReply = sb.toString().trim()
                                 if (finalReply.isEmpty()) {
-                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 } else {
+                                    liveStreamFinished = true
+                                    cancelPendingLiveRender()
                                     setActiveGeminiModelLabel(activeDisplayName)
                                     recordGeminiTurn(userPrompt, finalReply, latestSig, latestModelId, activeDisplayName)
                                     renderGeminiTranscript()
@@ -3790,10 +3799,12 @@ class GameActivity : ComponentActivity() {
                             if (seq == geminiRequestSeq) {
                                 val partial = sb.toString().trim()
                                 if (partial.isNotEmpty()) {
+                                    cancelPendingLiveRender()
                                     recordGeminiTurn(userPrompt, partial, latestSig, latestModelId, activeDisplayName)
-                                    updateLiveReply("$partial\n\n[Connection interrupted]", liveLabel = activeDisplayName)
+                                    liveStreamFinished = true
+                                    renderGeminiTranscript(liveUserPrompt = null, liveAssistantText = "[Connection interrupted]")
                                 } else {
-                                    updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.")
+                                    updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
                         }
@@ -3870,8 +3881,10 @@ class GameActivity : ComponentActivity() {
                             if (seq == geminiRequestSeq) {
                                 val finalReply = fbSb.toString().trim()
                                 if (finalReply.isEmpty()) {
-                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 } else {
+                                    liveStreamFinished = true
+                                    cancelPendingLiveRender()
                                     setActiveGeminiModelLabel(fbDisplayName)
                                     recordGeminiTurn(userPrompt, finalReply, fbSig, fbModelId, fbDisplayName)
                                     renderGeminiTranscript()
@@ -3883,8 +3896,10 @@ class GameActivity : ComponentActivity() {
                         } catch (e: Throwable) {
                             val partial = fbSb.toString().trim()
                             if (seq == geminiRequestSeq && partial.isNotEmpty()) {
+                                cancelPendingLiveRender()
                                 recordGeminiTurn(userPrompt, partial, fbSig, fbModelId, fbDisplayName)
-                                updateLiveReply("$partial\n\n[Connection interrupted]", liveLabel = fbDisplayName)
+                                liveStreamFinished = true
+                                renderGeminiTranscript(liveUserPrompt = null, liveAssistantText = "[Connection interrupted]")
                             } else {
                                 throw e
                             }
@@ -3901,7 +3916,7 @@ class GameActivity : ComponentActivity() {
                                 throw e
                             } catch (e: Throwable) {
                                 if (seq == geminiRequestSeq) {
-                                    updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.")
+                                    updateLiveReply(e.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
                             return@launch
@@ -3912,7 +3927,7 @@ class GameActivity : ComponentActivity() {
                     var nanoModelId = status.modelName.trim().ifEmpty { "gemini-nano" }
                     var nanoDisplayName = GeminiNanoHelper.formatModelName(status.modelName)
                     setActiveGeminiModelLabel(nanoDisplayName)
-                    updateLiveReply("Thinking...", liveLabel = nanoDisplayName)
+                    updateLiveReply("Thinking...", liveLabel = nanoDisplayName, immediate = true)
                     val sb = StringBuilder()
                     val watchForRefusal = fallbackApiKey.isNotEmpty() && !GeminiNanoHelper.wantsHintOnly(userPrompt)
                     var refusalEscalated = false
@@ -3957,14 +3972,18 @@ class GameActivity : ComponentActivity() {
                             val finalReply = sb.toString().trim()
                             if (watchForRefusal && GeminiNanoHelper.isDirectAnswerRefusal(finalReply, userPrompt)) {
                                 sb.clear()
+                                cancelPendingLiveRender()
                                 streamApiFallback("$nanoDisplayName declined")
                             } else if (finalReply.isEmpty()) {
                                 if (fallbackApiKey.isNotEmpty() && !triedFallback) {
+                                    cancelPendingLiveRender()
                                     streamApiFallback(nanoDisplayName)
                                 } else {
-                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.")
+                                    updateLiveReply("I couldn't read enough detail from the screen. Try asking a more specific question.", immediate = true)
                                 }
                             } else {
+                                liveStreamFinished = true
+                                cancelPendingLiveRender()
                                 setActiveGeminiModelLabel(nanoDisplayName)
                                 recordGeminiTurn(userPrompt, finalReply, null, nanoModelId, nanoDisplayName)
                                 renderGeminiTranscript()
@@ -3973,6 +3992,7 @@ class GameActivity : ComponentActivity() {
                         }
                     } catch (_: NanoRefusalEscalationException) {
                         sb.clear()
+                        cancelPendingLiveRender()
                         if (seq == geminiRequestSeq && fallbackApiKey.isNotEmpty() && !triedFallback) {
                             try {
                                 streamApiFallback("$nanoDisplayName declined")
@@ -3980,7 +4000,7 @@ class GameActivity : ComponentActivity() {
                                 throw fe
                             } catch (fe: Throwable) {
                                 if (seq == geminiRequestSeq) {
-                                    updateLiveReply(fe.message ?: "Couldn't reach Gemini API. Try again.")
+                                    updateLiveReply(fe.message ?: "Couldn't reach Gemini API. Try again.", immediate = true)
                                 }
                             }
                         }
@@ -3989,25 +4009,30 @@ class GameActivity : ComponentActivity() {
                     } catch (e: Throwable) {
                         val partial = sb.toString().trim()
                         if (seq == geminiRequestSeq && partial.isEmpty() && fallbackApiKey.isNotEmpty() && !triedFallback) {
+                            cancelPendingLiveRender()
                             try {
                                 streamApiFallback("$nanoDisplayName busy")
                             } catch (fe: kotlinx.coroutines.CancellationException) {
                                 throw fe
                             } catch (fe: Throwable) {
                                 if (seq == geminiRequestSeq) {
-                                    updateLiveReply(fe.message ?: GeminiNanoHelper.describeError(e))
+                                    updateLiveReply(fe.message ?: GeminiNanoHelper.describeError(e), immediate = true)
                                 }
                             }
                         } else if (seq == geminiRequestSeq) {
                             if (partial.isNotEmpty() && (!watchForRefusal || partial.length >= 85)) {
+                                cancelPendingLiveRender()
                                 recordGeminiTurn(userPrompt, partial, null, nanoModelId, nanoDisplayName)
-                                updateLiveReply("$partial\n\n[Connection interrupted]", liveLabel = nanoDisplayName)
+                                liveStreamFinished = true
+                                renderGeminiTranscript(liveUserPrompt = null, liveAssistantText = "[Connection interrupted]")
                             } else {
-                                updateLiveReply(GeminiNanoHelper.describeError(e))
+                                updateLiveReply(GeminiNanoHelper.describeError(e), immediate = true)
                             }
                         }
                     }
                 } finally {
+                    liveStreamFinished = true
+                    cancelPendingLiveRender()
                     if (seq == geminiRequestSeq) {
                         setGeminiStreamingState(false)
                     }
@@ -4058,7 +4083,7 @@ class GameActivity : ComponentActivity() {
         }
         val useCloudApi = GeminiApiClient.isApiProfile(GamePrefs.effectiveAgenticModel(this)) ||
             GamePrefs.hasAgenticApiKey(this)
-        val maxEdge = if (useCloudApi) 1600 else 768
+        val maxEdge = if (useCloudApi) 896 else 768
 
         val card = geminiCard
         val pill = collapsedBarPill
@@ -4088,7 +4113,7 @@ class GameActivity : ComponentActivity() {
                 onCaptured(fallback)
             }
         }
-        mainHandler.postDelayed(timeoutRunnable, 1_500L)
+        mainHandler.postDelayed(timeoutRunnable, 900L)
 
         fun deliverOnce(bmp: Bitmap?) {
             mainHandler.removeCallbacks(timeoutRunnable)
@@ -4145,7 +4170,7 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    private fun fallbackDrawWebView(maxEdge: Int = 1600): Bitmap? {
+    private fun fallbackDrawWebView(maxEdge: Int = 896): Bitmap? {
         if (!::webView.isInitialized) return null
         val w = webView.width
         val h = webView.height
@@ -4183,7 +4208,7 @@ class GameActivity : ComponentActivity() {
         // Fallback timeout so capturedBitmap can never leak if evaluateJavascript drops its callback on navigation/destroy.
         val timeoutRunnable = Runnable { deliverOnce(ExtractedGameContext("", "")) }
         if (::container.isInitialized) {
-            container.postDelayed(timeoutRunnable, 1_500L)
+            container.postDelayed(timeoutRunnable, 900L)
         }
         val js = """
             (function(){
@@ -4207,29 +4232,20 @@ class GameActivity : ComponentActivity() {
                     .replace(/\n{3,}/g, '\n\n')
                     .trim();
                 }
-                var visCache = typeof WeakMap === 'function' ? new WeakMap() : null;
-                function isVis(el) {
+                function isSelfVis(el) {
                   if (!el || el.nodeType !== 1) return false;
-                  if (visCache && visCache.has(el)) return visCache.get(el);
-                  var ok = true;
-                  var cur = el;
-                  for (var d = 0; cur && cur.nodeType === 1 && d < 24; d++) {
-                    if (visCache && visCache.has(cur)) { ok = visCache.get(cur); break; }
-                    if (cur.hasAttribute('hidden') || cur.getAttribute('aria-hidden') === 'true') { ok = false; break; }
-                    var cs = (cur.ownerDocument && cur.ownerDocument.defaultView || window).getComputedStyle(cur);
-                    if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) <= 0.03) { ok = false; break; }
-                    cur = cur.parentElement;
-                  }
-                  if (visCache) visCache.set(el, ok);
-                  return ok;
+                  if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return false;
+                  var cs = (el.ownerDocument && el.ownerDocument.defaultView || window).getComputedStyle(el);
+                  if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) <= 0.03) return false;
+                  return true;
                 }
                 function addCue(s) {
                   var clean = cleanLine(s);
                   if (clean.length < 2 || clean.length > 110 || chromeLabel.test(clean)) return;
                   if (cueSet) { if (cueSet.has(clean)) return; cueSet.add(clean); }
-                  if (cues.length < 96) cues.push(clean);
+                  if (cues.length < 80) cues.push(clean);
                 }
-                for (var r = 0; r < roots.length && r < 50; r++) {
+                for (var r = 0; r < roots.length && r < 30; r++) {
                   var root = roots[r];
                   var walkerRoot = root.body || root.documentElement || root;
                   var all = [];
@@ -4238,21 +4254,28 @@ class GameActivity : ComponentActivity() {
                       acceptNode: function(n) {
                         var t = String(n.tagName || '').toUpperCase();
                         if (t === 'STYLE' || t === 'SCRIPT' || t === 'NOSCRIPT' || t === 'TEMPLATE') return NodeFilter.FILTER_REJECT;
+                        var clsAttr = typeof n.className === 'string' ? n.className : (n.getAttribute && n.getAttribute('class') || '');
+                        var idCls = ((n.id || '') + ' ' + clsAttr).toLowerCase();
+                        if (idCls.indexOf('cookie') >= 0 || idCls.indexOf('onetrust') >= 0) return NodeFilter.FILTER_REJECT;
+                        if (!isSelfVis(n)) return NodeFilter.FILTER_REJECT;
                         return NodeFilter.FILTER_ACCEPT;
                       }
                     });
                     var wn;
-                    while ((wn = tw.nextNode()) && all.length < 2500) all.push(wn);
+                    while ((wn = tw.nextNode()) && all.length < 1600) all.push(wn);
                   } else if (root.querySelectorAll) {
-                    all = root.querySelectorAll('*');
+                    var q = root.querySelectorAll('*');
+                    for (var qi = 0; qi < q.length && all.length < 1600; qi++) {
+                      if (isSelfVis(q[qi])) all.push(q[qi]);
+                    }
                   }
                   for (var i = 0; i < all.length; i++) {
                     var el = all[i];
-                    if (el.shadowRoot && roots.length < 50 && roots.indexOf(el.shadowRoot) < 0) {
+                    if (el.shadowRoot && roots.length < 30 && roots.indexOf(el.shadowRoot) < 0) {
                       roots.push(el.shadowRoot);
                     }
                     var tag = String(el.tagName || '').toUpperCase();
-                    if ((tag === 'IFRAME' || tag === 'FRAME') && roots.length < 50 && isVis(el)) {
+                    if ((tag === 'IFRAME' || tag === 'FRAME') && roots.length < 30) {
                       try {
                         var idoc = el.contentDocument;
                         if (idoc && roots.indexOf(idoc) < 0) roots.push(idoc);
@@ -4260,13 +4283,9 @@ class GameActivity : ComponentActivity() {
                       continue;
                     }
                     if (skipTag.test(tag)) continue;
-                    var clsAttr = typeof el.className === 'string' ? el.className : (el.getAttribute && el.getAttribute('class') || '');
-                    var idCls = ((el.id || '') + ' ' + clsAttr).toLowerCase();
-                    if (idCls.indexOf('cookie') >= 0 || idCls.indexOf('onetrust') >= 0) continue;
-                    if (!isVis(el)) continue;
                     if (tag === 'TEXT') {
                       var svgTxt = cleanLine(el.textContent);
-                      if (svgTxt && svgTxt.length <= 40 && !chromeLabel.test(svgTxt) && svgLabels.length < 340) {
+                      if (svgTxt && svgTxt.length <= 40 && !chromeLabel.test(svgTxt) && svgLabels.length < 240) {
                         var sr = el.getBoundingClientRect ? el.getBoundingClientRect() : { top: 0, left: 0 };
                         svgLabels.push({ t: svgTxt, y: Math.round((sr.top || 0) / 8), x: Math.round(sr.left || 0) });
                       }
@@ -4299,10 +4318,10 @@ class GameActivity : ComponentActivity() {
                   if (r > 0) {
                     if (root.body) {
                       var ib = cleanMultiline(root.body.innerText);
-                      if (ib) textParts.push(ib.slice(0, 1400));
+                      if (ib) textParts.push(ib.slice(0, 1200));
                     } else if (root.textContent) {
                       var st = cleanMultiline(root.textContent);
-                      if (st) textParts.push(st.slice(0, 800));
+                      if (st) textParts.push(st.slice(0, 700));
                     }
                   }
                 }
@@ -4312,16 +4331,16 @@ class GameActivity : ComponentActivity() {
                 }
                 var sections = [];
                 if (inputs.length) sections.push('Typed inputs: ' + inputs.join(' | '));
-                if (cues.length) sections.push('Board / tile states: ' + cues.join('; ').slice(0, 1500));
+                if (cues.length) sections.push('Board / tile states: ' + cues.join('; ').slice(0, 1200));
                 if (svgLabels.length) {
                   svgLabels.sort(function(a, b) { return a.y !== b.y ? a.y - b.y : a.x - b.x; });
-                  sections.push('SVG board labels: ' + svgLabels.map(function(o) { return o.t; }).join(' ').slice(0, 1300));
+                  sections.push('SVG board labels: ' + svgLabels.map(function(o) { return o.t; }).join(' ').slice(0, 1000));
                 }
-                var vis = cleanMultiline(textParts.join('\n\n')).slice(0, 2400);
+                var vis = cleanMultiline(textParts.join('\n\n')).slice(0, 1800);
                 if (vis) sections.push('Visible text:\n' + vis);
                 var metaEl = document.querySelector('meta[name="description"], meta[property="og:description"]');
                 var metaDesc = metaEl ? cleanLine(metaEl.getAttribute('content')).slice(0, 220) : '';
-                return JSON.stringify({ b: sections.join('\n').slice(0, 4800), m: metaDesc });
+                return JSON.stringify({ b: sections.join('\n').slice(0, 3000), m: metaDesc });
               } catch (e) {
                 return JSON.stringify({ b: '', m: '' });
               }

@@ -384,7 +384,7 @@ class GeminiNanoHelper(@Volatile private var profileId: String = PROFILE_AUTO) {
         private const val MAX_IMAGE_EDGE = 768
         private const val COMPACT_IMAGE_EDGE = 512
         private const val MAX_NANO_PAGE_TEXT_CHARS = 1800
-        private const val MAX_API_PAGE_TEXT_CHARS = 4800
+        private const val MAX_API_PAGE_TEXT_CHARS = 3000
         private const val MAX_NANO_HISTORY_CHARS = 700
 
         private val EXPLICIT_NO_SPOILER_RE = Regex(
