@@ -104,7 +104,6 @@ cuttty.com	generic
 cwtv.com	generic
 danet.vn	generic
 dashboard.jwplayer.com	all
-decrypt.day	generic
 deezer.com	generic
 destinationamerica.com	generic
 destyy.com	generic
