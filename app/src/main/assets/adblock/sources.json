@@ -1,36 +1,36 @@
 {
- "built": "2026-12-25",
- "blocked_hosts": 338210,
- "third_party_hosts": 924,
+ "built": "2026-12-28",
+ "blocked_hosts": 333253,
+ "third_party_hosts": 902,
  "important_hosts": 0,
  "allowed_hosts": 18,
  "document_allowed_sites": 27,
- "url_rules": 22064,
+ "url_rules": 22087,
  "badfilters": 89,
- "generic_hide": 13866,
- "specific_hide": 30052,
+ "generic_hide": 13865,
+ "specific_hide": 30070,
  "hide_exceptions": 2958,
- "nohide_sites": 376,
+ "nohide_sites": 375,
  "sources": [
   {
    "file": "stevenblack_hosts",
    "licence": "MIT / CC BY 3.0 (StevenBlack/hosts)",
-   "new_hosts": 91974
+   "new_hosts": 86048
   },
   {
    "file": "hagezi_pro.txt",
    "licence": "GPL-3.0 (hagezi/dns-blocklists)",
-   "new_hosts": 227639
+   "new_hosts": 227721
   },
   {
    "file": "adguard_base.txt",
    "licence": "GPL-3.0 (AdguardTeam/AdguardFilters)",
-   "lines": 161607
+   "lines": 163550
   },
   {
    "file": "easylist_easylist_adservers.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 51192
+   "lines": 52476
   },
   {
    "file": "easylist_easylist_adservers_popup.txt",
@@ -50,7 +50,7 @@
   {
    "file": "easylist_easylist_allowlist_general_hide.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 348
+   "lines": 349
   },
   {
    "file": "easylist_easylist_allowlist_popup.txt",
@@ -75,12 +75,12 @@
   {
    "file": "easylist_easylist_general_hide.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 13682
+   "lines": 13681
   },
   {
    "file": "easylist_easylist_specific_block.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 948
+   "lines": 952
   },
   {
    "file": "easylist_easylist_specific_block_popup.txt",
@@ -90,12 +90,12 @@
   {
    "file": "easylist_easylist_specific_hide.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 9238
+   "lines": 9241
   },
   {
    "file": "easylist_easylist_thirdparty.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 1892
+   "lines": 1893
   },
   {
    "file": "easylist_easylist_thirdparty_popup.txt",
@@ -105,7 +105,7 @@
   {
    "file": "easyprivacy_easyprivacy_allowlist.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 597
+   "lines": 595
   },
   {
    "file": "easyprivacy_easyprivacy_allowlist_international.txt",
@@ -115,32 +115,32 @@
   {
    "file": "easyprivacy_easyprivacy_general.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 3218
+   "lines": 3220
   },
   {
    "file": "easyprivacy_easyprivacy_general_emailtrackers.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 326
+   "lines": 334
   },
   {
    "file": "easyprivacy_easyprivacy_specific.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 2696
+   "lines": 2703
   },
   {
    "file": "easyprivacy_easyprivacy_specific_international.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 2155
+   "lines": 2157
   },
   {
    "file": "easyprivacy_easyprivacy_thirdparty.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 3619
+   "lines": 3629
   },
   {
    "file": "easyprivacy_easyprivacy_thirdparty_international.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 1288
+   "lines": 1289
   },
   {
    "file": "easyprivacy_easyprivacy_trackingservers.txt",
@@ -150,17 +150,17 @@
   {
    "file": "easyprivacy_easyprivacy_trackingservers_admiral.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 2999
+   "lines": 3045
   },
   {
    "file": "easyprivacy_easyprivacy_trackingservers_international.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 967
+   "lines": 968
   },
   {
    "file": "easyprivacy_easyprivacy_trackingservers_thirdparty.txt",
    "licence": "GPL-3.0 / CC BY-SA 3.0 (easylist)",
-   "lines": 2559
+   "lines": 2560
   },
   {
    "file": "public_suffix_list.dat",

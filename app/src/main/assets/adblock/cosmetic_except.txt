@@ -583,7 +583,6 @@ elamigosedition.com	#advert-box
 elamigosedition.com	#dnn_adSky
 elamigosedition.com	#midadd
 elamigosedition.com	[id^=ad_]
-elaoffcial.com	.ad-unit:not(.textads)
 elevatortoday.com	#adSense
 elnuevoherald.com	.cnx-player-wrapper
 elnuevoherald.com	.wps-player-wrap
@@ -2848,6 +2847,7 @@ world-iptv.club	.ad-slot
 world-iptv.club	[data-ad-width]
 worldsurfleague.com	div[data-ad-targeting]
 wotcheatmods.com	#adSense
+wowcalc.net	.ad-slot
 wp.pl	#ad-column
 wp.pl	.ads
 wp.pl	.top-banners
